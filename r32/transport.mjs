@@ -87,6 +87,23 @@ export class Transport{
   }
   return feeds;
  }
+ // Separate diagnostic channel: never pass control files into mergeSignals.
+ async readControl(){
+  const read=async path=>{
+   const cached=this.cache.get(path);
+   try{
+    const r=await this.request(path,{headers:cached?.etag?{'if-none-match':cached.etag}:{}});
+    if(r.status===304&&cached)return {feed:cached.feed,sha:cached.sha,transport_status:'NOT_MODIFIED',read_at:new Date().toISOString(),error:null};
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const j=await r.json(),feed=JSON.parse(Buffer.from(j.content,'base64').toString('utf8'));
+    const sha=typeof j.sha==='string'&&/^[a-f0-9]{40}$/i.test(j.sha)?j.sha:null;
+    this.cache.set(path,{feed,sha,etag:r.headers.get('etag')});
+    return {feed,sha,transport_status:'FETCHED',read_at:new Date().toISOString(),error:null};
+   }catch(e){return {feed:null,sha:null,transport_status:'ERROR',read_at:new Date().toISOString(),error:String(e.message).slice(0,120)};}
+  };
+  const [manifest,scorecard]=await Promise.all([read('r32/control/dot-schedule.json'),read('r32/signals/scorecard.json')]);
+  return {manifest,scorecard};
+ }
  async publish(snapshot,now){
   const path='r32/local/queue.json',payload=buildQueue(snapshot,now);
   for(let attempt=0;attempt<2;attempt++){
