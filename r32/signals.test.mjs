@@ -61,3 +61,25 @@ test('discovery metadata neither authorizes nor disqualifies a separate advisory
  assert.equal(r.new_identities.length,1);assert.equal(r.buys.length,0);
  assert.equal(mergeSignals([wrap(1,[advisory()],{new_identities:[n]})],now).buys.length,1);
 });
+
+test('equal scores resolve deterministically by rank, observation time and dot',()=>{
+ const older=new Date(now-1000).toISOString();
+ const cases=[
+  [advisory('BUY',{quality_score:80,rank:3}),advisory('BUY',{quality_score:80,rank:2}),2],
+  [advisory('BUY',{quality_score:80,observed_at:older}),advisory('BUY',{quality_score:80}),2],
+  [advisory('BUY',{quality_score:80}),advisory('BUY',{quality_score:80}),1]
+ ];
+ for(const [first,second,winner] of cases){
+  const feeds=[wrap(1,[first]),wrap(2,[second])];
+  for(const order of [feeds,[...feeds].reverse()]){
+   const r=mergeSignals(order,now);
+   assert.equal(r.buys.length,1);assert.equal(r.buys[0].dot,winner);
+  }
+ }
+});
+test('SELL beats multiple scored BUYs in either feed order',()=>{
+ const feeds=[wrap(1,[advisory('BUY',{quality_score:100})]),wrap(2,[advisory('BUY',{quality_score:95})]),wrap(3,[advisory('SELL',{address_confirmation_strength:undefined})])];
+ for(const order of [feeds,[...feeds].reverse()]){
+  const r=mergeSignals(order,now);assert.equal(r.buys.length,0);assert.equal(r.sells.length,1);
+ }
+});
