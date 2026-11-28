@@ -6,12 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {Pilot} from './runtime.mjs';
 import {Transport} from './transport.mjs';
+import {watchFeeds} from './feed-watchdog.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dir=process.env.R32_DATA_DIR||path.join(process.env.LOCALAPPDATA||os.homedir(),'MemeSniperR32');
 const transport=new Transport();
 const bot=new Pilot({dir,readSignals:()=>transport.readSignals()});
 bot.diag.holder_provider=process.env.R32_HELIUS_API_KEY?.trim()?'HELIUS_CONFIGURED_NOT_YET_VERIFIED':'HOLDER_PROVIDER_REQUIRED';
-bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','recorder.mjs','signals.mjs','transport.mjs','pilot-dashboard.html']
+bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','pilot-dashboard.html']
   .map(f=>fs.readFileSync(path.join(root,f))).reduce((a,b)=>Buffer.concat([a,b]))).digest('hex');
 const host='127.0.0.1:3030',origin='http://'+host;
 const server=http.createServer((req,res)=>{
@@ -30,6 +31,24 @@ const server=http.createServer((req,res)=>{
   res.writeHead(404);res.end('{}');
 });
 let ready=false;
+const lastReceived=new Map();
+async function watchTick(){
+ await bot.guard('feed_watchdog',async()=>{
+  const {manifest,scorecard}=await transport.readControl();
+  const now=Date.now(),run=Date.parse(scorecard.feed?.run_at),read=Date.parse(scorecard.read_at);
+  const scorecardReceipt={dot:5,sha:scorecard.sha,read_at:scorecard.read_at,run_at:scorecard.feed?.run_at??null,
+   transport_status:scorecard.transport_status,error:scorecard.error,
+   fresh_valid:scorecard.feed?.version===1&&scorecard.feed?.mode==='PAPER_ONLY'&&Array.isArray(scorecard.feed?.feed_checks)&&Number.isFinite(run)&&run<=read&&now-run<=90*60000};
+  const receipts=[...(bot.diag.feed_receipts??[]),scorecardReceipt];
+  for(const r of receipts){
+   if(['FETCHED','NOT_MODIFIED'].includes(r.transport_status)&&r.sha)lastReceived.set(r.dot,{sha:r.sha,run_at:r.run_at,read_at:r.read_at,fresh_valid:r.fresh_valid});
+  }
+  const rows=watchFeeds(manifest.sha?manifest.feed:null,receipts,now).map(r=>({...r,last_received:lastReceived.get(r.dot)??null}));
+  bot.diag.feed_watchdog={checked_at:new Date(now).toISOString(),schedule_source:'OPERATOR_MANIFEST',manifest_sha:manifest.sha,
+   manifest_transport_status:manifest.transport_status,manifest_error:manifest.error,manifest_valid_until:manifest.feed?.valid_until??null,
+   dots:rows,alarm_count:rows.filter(r=>r.alarm).length};
+ });
+}
 async function publish(){
  await bot.guard('publish',async()=>{bot.diag.queue=await transport.publish(bot.scanner.snapshot(),Date.now());});
 }
@@ -40,10 +59,11 @@ async function entryTick(){
 server.listen(3030,'127.0.0.1',()=>{
  console.log('R32 LOCAL PAPER PILOT '+origin);
  if(process.env.R32_OFFLINE==='1')return;
- void (async()=>{await bot.context();await bot.scan();ready=true;await publish();await entryTick();})();
+ void (async()=>{await bot.context();await bot.scan();ready=true;await publish();await entryTick();void watchTick();})();
  setInterval(()=>void bot.scan(),60000);
  setInterval(()=>void bot.context(),300000);
  setInterval(()=>void bot.exits(),60000);
  setInterval(()=>void entryTick(),60000);
+ setInterval(()=>void watchTick(),60000);
  setInterval(()=>void publish(),600000);
 });
