@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mergeSignals,MAX_TTL} from './signals.mjs';
 const now=1795876980000,at=new Date(now).toISOString(),a='A'.repeat(32);
-const advisory=(action='BUY',o={})=>({mode:'PAPER_ONLY',chain:'solana',address:a,action,observed_at:at,expires_at:new Date(now+MAX_TTL).toISOString(),rank:1,thesis:'fixture thesis',sources:['https://example.org/source'],risks:[],...o});
+const advisory=(action='BUY',o={})=>({mode:'PAPER_ONLY',chain:'solana',address:a,action,observed_at:at,expires_at:new Date(now+MAX_TTL).toISOString(),rank:1,address_confirmation_strength:'TWO_INDEPENDENT',thesis:'fixture thesis',sources:['https://example.org/source'],risks:[],...o});
 const wrap=(id,advisories,extra={})=>({expected_dot:id,feed:{version:1,mode:'PAPER_ONLY',dot:id,run_at:at,advisories,...extra}});
 test('repeat BUY independent of portfolio, SELL wins until expiry',()=>{
  assert.equal(mergeSignals([wrap(1,[advisory()])],now).buys.length,1);
@@ -25,4 +25,25 @@ test('new identities accepted from fresh correct envelope, source and time check
  const n={chain:'solana',address:a,source:'https://example.org/token',observed_at:at};
  const r=mergeSignals([wrap(1,[],{new_identities:[n,{...n,address:'B'.repeat(32),source:'http://invalid.test'},{...n,address:'C'.repeat(32),observed_at:new Date(now+1).toISOString()}]})],now);
  assert.equal(r.new_identities.length,1);assert.equal(r.new_identities[0].address,a);
+});
+
+test('score tiers, legacy rank and duplicate mint selection',()=>{
+ const b='B'.repeat(32),c='C'.repeat(32);
+ const r=mergeSignals([wrap(1,[advisory('BUY',{quality_score:40}),advisory('BUY',{address:b,rank:1})]),wrap(2,[advisory('BUY',{quality_score:80,rank:5}),advisory('BUY',{address:c,quality_score:50})])],now);
+ assert.deepEqual(r.buys.map(x=>[x.address,x.quality_score]),[[a,80],[c,50],[b,undefined]]);
+ assert.deepEqual(mergeSignals([wrap(1,[advisory('BUY',{rank:5}),advisory('BUY',{address:b,rank:2})])],now).buys.map(x=>x.address),[b,a]);
+});
+test('declared address evidence required for BUY but never SELL',()=>{
+ for(const strength of [undefined,'SINGLE_SOURCE','UNKNOWN']){
+  const r=mergeSignals([wrap(1,[advisory('BUY',{address_confirmation_strength:strength})])],now);
+  assert.equal(r.buys.length,0);
+  assert.ok(r.rejected[0].reason.startsWith('ADDRESS_CONFIRMATION_'));
+ }
+ assert.equal(mergeSignals([wrap(1,[advisory('BUY',{address_confirmation_strength:'ONE_PLUS_MIRROR'})])],now).buys.length,1);
+ assert.equal(mergeSignals([wrap(1,[advisory('SELL',{address_confirmation_strength:'SINGLE_SOURCE'})])],now).sells.length,1);
+});
+test('out of range scores rejected and SELL or veto still wins',()=>{
+ for(const q of [-1,101,'80',null])assert.equal(mergeSignals([wrap(1,[advisory('BUY',{quality_score:q})])],now).buys.length,0);
+ const r=mergeSignals([wrap(1,[advisory('BUY',{quality_score:99})]),wrap(2,[advisory('SELL')])],now);
+ assert.equal(r.sells.length,1);assert.equal(r.buys.length,0);
 });
