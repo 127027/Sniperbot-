@@ -126,6 +126,10 @@ export class Pilot {
     this.signalFeeds=await this.readSignals();
     const merged=this.currentSignals();
     this.diag.signal_sources=merged.fresh_dots;
+    const seenAt=iso(this.clock());
+    this.diag.feed_receipts=this.signalFeeds.map(f=>({dot:f.expected_dot,sha:f.sha??null,
+      transport_status:f.transport_status??'UNKNOWN',read_at:seenAt,run_at:f.feed?.run_at??null,
+      fresh_valid:merged.fresh_dots.includes(f.expected_dot),error:f.error??null}));
     let adopted=0;
     for(const n of merged.new_identities){
       const old=this.scanner.universe.get(n.address);
