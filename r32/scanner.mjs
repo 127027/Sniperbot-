@@ -19,7 +19,7 @@ export const sources = [
   {url:ds+'token-profiles/latest/v1',kind:'profile'},
   {url:ds+'token-boosts/latest/v1',kind:'boost'}
 ];
-export function extract(j, src) {
+export function extract(j, src, now=Date.now()) {
   if (src.kind === 'new_pool' || src.kind === 'trending') {
     if (!Array.isArray(j?.data)) throw Error('INVALID_POOL_RESPONSE');
     return j.data.flatMap(p => {
@@ -27,15 +27,15 @@ export function extract(j, src) {
       const address = typeof id === 'string' && id.startsWith('solana_') ? id.slice(7) : null;
       const a=p.attributes??{}, pool=a.address??(typeof p.id==='string'&&p.id.startsWith('solana_')?p.id.slice(7):null);
       const price=numeric(a.base_token_price_usd), liquidity=numeric(a.reserve_in_usd);
-      const market=typeof pool==='string'&&MINT.test(pool)&&price>0&&liquidity!==null&&liquidity>=0?{
+      const seed=typeof pool==='string'&&MINT.test(pool)&&price>0&&liquidity!==null&&liquidity>=0?{
         symbol:null,pool,price_usd:price,liquidity_usd:liquidity,volume_1h_usd:numeric(a.volume_usd?.h1),
         change_5m_pct:numeric(a.price_change_percentage?.m5),change_1h_pct:numeric(a.price_change_percentage?.h1),
         buys_5m:numeric(a.transactions?.m5?.buys),sells_5m:numeric(a.transactions?.m5?.sells),
         pair_created_at:Number.isFinite(Date.parse(a.pool_created_at))?Date.parse(a.pool_created_at):null,
-        provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',status:'INDICATIVE_NOT_EXECUTABLE',
-        market_source:src.url
+        observed_at:null,fetched_at:new Date(now).toISOString(),source:src.url,
+        kind:'DISCOVERY_POOL_SNAPSHOT',executable:false
       }:null;
-      return valid(address) ? [{address,source:src.url,kind:src.kind,...(market?{market}:{})}] : [];
+      return valid(address) ? [{address,source:src.url,kind:src.kind,...(seed?{seed}:{})}] : [];
     });
   }
   if (!Array.isArray(j)) throw Error('INVALID_PROFILE_RESPONSE');
@@ -45,7 +45,7 @@ export function extract(j, src) {
 export function upsert(universe, x, now) {
   if (!valid(x.address)) return;
   const old = universe.get(x.address);
-  const seed=x.market&&(!old?.market||now-(old.last_refresh??0)>300000||old.market.liquidity_usd==null)&&(!old?.market?.pool||old.market.pool===x.market.pool||now-(old.last_refresh??0)>300000);
+  const takeSeed=x.seed&&(!old?.seed||now-Date.parse(old.seed.fetched_at)>300000||old.seed_liquidity_usd==null);
   universe.set(x.address, {
     ...old, chain:'solana', address:x.address,
     first_seen:old?.first_seen ?? now, last_seen:now,
@@ -54,7 +54,7 @@ export function upsert(universe, x, now) {
     discovery_kinds:[...new Set([...(old?.discovery_kinds??[]),x.kind])],
     promoted:old?.promoted===true || x.kind==='boost',
     meme_status:'UNVERIFIED',
-    ...(seed?{market:{...x.market,retrieved_at:new Date(now).toISOString()},last_refresh:now,last_error:undefined}:{})
+    ...(takeSeed?{seed:x.seed,seed_fetched_at:x.seed.fetched_at,seed_liquidity_usd:x.seed.liquidity_usd,seed_source:x.seed.source}:{})
   });
 }
 export function prune(universe, now, limit=LIMIT) {
@@ -63,7 +63,7 @@ export function prune(universe, now, limit=LIMIT) {
   for (const c of sorted.slice(limit)) universe.delete(c.address);
 }
 export function nextBatch(universe,n=60,now=Date.now()) {
-  const rows=[...universe.values()].sort((a,b)=>a.last_attempt-b.last_attempt||a.first_seen-b.first_seen);
+  const rows=[...universe.values()].sort((a,b)=>a.last_attempt-b.last_attempt||Number(b.seed_liquidity_usd!=null)-Number(a.seed_liquidity_usd!=null)||a.first_seen-b.first_seen);
   const priority=rows.filter(c=>c.dot_priority_until>now&&now-c.last_attempt>=60000).slice(0,Math.floor(n/3));
   const ids=new Set(priority.map(c=>c.address));
   return [...priority,...rows.filter(c=>!ids.has(c.address))].slice(0,n);
@@ -78,12 +78,17 @@ export function normalize(address,pairs,now) {
     change_5m_pct:numeric(p.priceChange?.m5),change_1h_pct:numeric(p.priceChange?.h1),
     buys_5m:numeric(p.txns?.m5?.buys),sells_5m:numeric(p.txns?.m5?.sells),
     pair_created_at:numeric(p.pairCreatedAt),retrieved_at:new Date(now).toISOString(),
+    observation_kind:'DEX_SCREENER_EXACT',market_source:ds+'tokens/v1/solana/'+address,
     provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',
     status:'INDICATIVE_NOT_EXECUTABLE'};
 }
 export class Scanner {
   constructor({fetcher=fetch,clock=Date.now,universe=new Map(),backoff={}}={}) {
     this.fetcher=fetcher; this.clock=clock; this.universe=universe; this.backoff=backoff;
+    // Invalidate legacy untyped observations, including persisted discovery rows.
+    for(const c of this.universe.values()) if(c.market&&!['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind)){
+      delete c.market;c.last_refresh=0;c.last_attempt=0;c.last_error='LEGACY_MARKET_REQUIRES_REFRESH';
+    }
     this.errors=[]; this.receipts=[]; this.busy=false;
     this.batchBudget=10; this.maxBatchBudget=50;
   }
@@ -106,7 +111,7 @@ export class Scanner {
     try {
       for(const src of sources) {
         try {
-          const leads=extract(await this.request(src.url),src);
+          const leads=extract(await this.request(src.url),src,this.clock());
           for(const lead of leads) upsert(this.universe,lead,this.clock());
           this.receipts.push({url:src.url,at:new Date(this.clock()).toISOString(),leads:leads.length});
         } catch(e) {this.errors.push({url:src.url,error:String(e.message)});}
@@ -132,12 +137,12 @@ export class Scanner {
               // a fresh observation of the same pool. Preserve the complete
               // original snapshot (including its timestamp), not a mixed row.
               const keep=row.liquidity_usd===null&&c.market?.pool===row.pool&&
-                c.market.liquidity_usd!==null&&c.market.liquidity_usd!==undefined&&
+                ['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind)&&Number.isFinite(c.market.liquidity_usd)&&
                 at-c.last_refresh<=300000;
               if(!keep){c.market=row;c.last_refresh=at;}
               delete c.last_error;
             }
-            else if(!(c.market?.market_source?.includes('geckoterminal')&&at-c.last_refresh<=300000))
+            else if(!(c.market?.observation_kind==='GECKO_EXACT_POOL'&&at-c.last_refresh<=300000))
               c.last_error='NO_EXACT_BASE_POOL';
           }
           this.receipts.push({url,at:new Date(this.clock()).toISOString(),requested:group.length,
@@ -159,12 +164,14 @@ export class Scanner {
         const url=gt+'pools/multi/'+pools.join(',');
         for(const c of group)c.last_liquidity_attempt=this.clock();
         try{
-          const leads=extract(await this.request(url),{url,kind:'trending'});
+          const leads=extract(await this.request(url),{url,kind:'trending'},this.clock());
           let matched=0;
           for(const c of group){
-            const lead=leads.find(x=>x.address===c.address&&x.market?.pool===c.market.pool);
+            const lead=leads.find(x=>x.address===c.address&&x.seed?.pool===c.market.pool);
             if(!lead)continue;
-            c.market={...lead.market,symbol:c.market.symbol??null,retrieved_at:new Date(this.clock()).toISOString()};
+            const {observed_at,fetched_at,source,kind,executable,...values}=lead.seed;
+            c.market={...values,symbol:c.market.symbol??null,retrieved_at:new Date(this.clock()).toISOString(),
+              observation_kind:'GECKO_EXACT_POOL',market_source:url,provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',status:'INDICATIVE_NOT_EXECUTABLE'};
             c.last_refresh=this.clock();delete c.last_error;matched++;
           }
           this.receipts.push({url,at:new Date(this.clock()).toISOString(),requested:group.length,matched,kind:'liquidity_fallback'});
@@ -178,7 +185,7 @@ export class Scanner {
   snapshot() {
     const now=this.clock();
     const entries=[...this.universe.values()].map(c=>({...c,
-      market_stale:!c.market || !!c.last_error || now-c.last_refresh>300000}));
+      market_stale:!c.market || !['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind) || !!c.last_error || now-c.last_refresh>300000}));
     return {mode:'PAPER_ONLY',scope:'SOLANA_DISCOVERY_PILOT',ts:Math.floor(now/1000),
       candidates:entries,backoff:this.backoff,errors:this.errors,receipts:this.receipts,
       coverage:{identities:entries.length,fresh_market:entries.filter(c=>!c.market_stale).length},
