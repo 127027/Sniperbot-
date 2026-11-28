@@ -8,12 +8,16 @@ import {POLICY} from './decision.mjs';
 const num=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
 const mint=x=>typeof x==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
 export function buildQueue(snapshot,now){
- const candidates=(snapshot.candidates??[]).filter(c=>c.chain==='solana'&&mint(c.address)&&!c.market_stale&&c.market&&
+ const confirmed=c=>['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market?.observation_kind);
+ const candidates=(snapshot.candidates??[]).filter(c=>c.chain==='solana'&&mint(c.address)&&!c.market_stale&&c.market&&confirmed(c)&&
    Number.isFinite(Date.parse(c.market.retrieved_at))&&Date.parse(c.market.retrieved_at)<=now&&now-Date.parse(c.market.retrieved_at)<=300000)
  .map(c=>({chain:'solana',address:c.address,first_seen:num(c.first_seen),promoted:c.promoted===true,
    market:{symbol:typeof c.market.symbol==='string'?c.market.symbol.slice(0,80):null,
    pool:mint(c.market.pool)?c.market.pool:null,
-   source:mint(c.market.pool)?'https://dexscreener.com/solana/'+c.market.pool:null,
+   source:typeof c.market.market_source==='string'?c.market.market_source:null,
+   observation_kind:c.market.observation_kind,liquidity_hint_usd:num(c.seed_liquidity_usd),
+   liquidity_hint_source:typeof c.seed_source==='string'?c.seed_source:null,
+   liquidity_confirmed:Number.isFinite(c.market.liquidity_usd),
    retrieved_at:c.market.retrieved_at,pair_created_at:num(c.market.pair_created_at),
    price_usd:num(c.market.price_usd),liquidity_usd:num(c.market.liquidity_usd),volume_1h_usd:num(c.market.volume_1h_usd),
    change_5m_pct:num(c.market.change_5m_pct),change_1h_pct:num(c.market.change_1h_pct),
@@ -22,7 +26,7 @@ export function buildQueue(snapshot,now){
  const ready=[],early=[],unknown=[],low=[];
  for(const c of candidates){
   const m=c.market;
-  if(m.liquidity_usd===null){unknown.push({...c,research_lane:'UNKNOWN_LIQUIDITY'});continue;}
+  if(!m.liquidity_confirmed){unknown.push({...c,research_lane:'UNKNOWN_LIQUIDITY'});continue;}
   if(m.liquidity_usd<5000){low.push(c);continue;}
   const gate=m.liquidity_usd>=POLICY.minLiquidity&&m.volume_1h_usd>=POLICY.minVolume&&
     m.pair_created_at>0&&now-m.pair_created_at>=POLICY.minPairAge&&m.sells_5m>0&&m.buys_5m/m.sells_5m>=1.2;
@@ -30,6 +34,11 @@ export function buildQueue(snapshot,now){
   const score=Math.log10(1+turnover)+Math.log10(1+m.liquidity_usd)/5+
     Math.min(3,Math.max(0,m.buys_5m??0)/Math.max(1,m.sells_5m??0))/5;
   (gate?ready:early).push({...c,research_lane:gate?'MARKET_GATES_MET':'EARLY_RESEARCH',queue_score:Math.round(score*10000)/10000});
+ }
+ for(const c of snapshot.candidates??[]){
+  if(c.chain!=='solana'||!mint(c.address)||!c.seed||candidates.some(x=>x.address===c.address))continue;
+  unknown.push({chain:'solana',address:c.address,first_seen:num(c.first_seen),promoted:c.promoted===true,
+   market:{liquidity_usd:null,liquidity_confirmed:false,liquidity_hint_usd:num(c.seed_liquidity_usd),liquidity_hint_source:c.seed_source??null,retrieved_at:null},research_lane:'UNKNOWN_LIQUIDITY'});
  }
  const order=(a,b)=>b.queue_score-a.queue_score||a.address.localeCompare(b.address);
  ready.sort(order);early.sort(order);unknown.sort((a,b)=>(b.first_seen??0)-(a.first_seen??0)||a.address.localeCompare(b.address));
@@ -45,6 +54,7 @@ export function buildQueue(snapshot,now){
  selected.sort((a,b)=>laneOrder[a.research_lane]-laneOrder[b.research_lane]||(b.queue_score??0)-(a.queue_score??0)||a.address.localeCompare(b.address));
  return {version:1,mode:'PAPER_ONLY',generated_at:new Date(now).toISOString(),
  coverage:{identities:num(snapshot.coverage?.identities),fresh_market:num(snapshot.coverage?.fresh_market),
+  gate_from_seed_only:ready.filter(c=>!c.market.liquidity_confirmed).length,
   market_gates_met:ready.length,early_research:early.length,unknown_liquidity:unknown.length,below_research_liquidity:low.length,
   published_market_gates_met:selected.filter(c=>c.research_lane==='MARKET_GATES_MET').length},
  candidates:selected,status:'MARKET_OBSERVATIONS_NOT_TRADE_SIGNALS'};
