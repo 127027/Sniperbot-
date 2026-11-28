@@ -47,3 +47,17 @@ test('out of range scores rejected and SELL or veto still wins',()=>{
  const r=mergeSignals([wrap(1,[advisory('BUY',{quality_score:99})]),wrap(2,[advisory('SELL')])],now);
  assert.equal(r.sells.length,1);assert.equal(r.buys.length,0);
 });
+
+test('same mint selection is invariant across all six permutations of three feeds',()=>{
+ const feeds=[wrap(1,[advisory('BUY',{quality_score:40})]),wrap(2,[advisory('BUY',{quality_score:80,rank:5})]),wrap(3,[advisory('BUY',{quality_score:60})])];
+ for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+  const r=mergeSignals(order.map(i=>feeds[i]),now);
+  assert.equal(r.buys.length,1);assert.equal(r.buys[0].dot,2);assert.equal(r.buys[0].quality_score,80);
+ }
+});
+test('discovery metadata neither authorizes nor disqualifies a separate advisory',()=>{
+ const n={chain:'solana',address:a,source:'https://example.org/token',observed_at:at,address_confirmation_strength:'SINGLE_SOURCE'};
+ const r=mergeSignals([wrap(1,[advisory('BUY',{address_confirmation_strength:undefined})],{new_identities:[n]})],now);
+ assert.equal(r.new_identities.length,1);assert.equal(r.buys.length,0);
+ assert.equal(mergeSignals([wrap(1,[advisory()],{new_identities:[n]})],now).buys.length,1);
+});
