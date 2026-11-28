@@ -12,6 +12,10 @@ export function validAdvisory(a,now){
   nonempty(a.thesis)&&Array.isArray(a.sources)&&a.sources.length>0&&a.sources.length<=10&&a.sources.every(https)&&
   Array.isArray(a.risks)&&a.risks.every(nonempty)&&Number.isInteger(a.rank)&&a.rank>=1&&a.rank<=10;
 }
+const scored=a=>Number.isFinite(a.quality_score)&&a.quality_score>=0&&a.quality_score<=100;
+const buyOrder=(a,b)=>Number(scored(b))-Number(scored(a))||
+ (scored(a)&&scored(b)?b.quality_score-a.quality_score:0)||
+ a.rank-b.rank||time(b.observed_at)-time(a.observed_at)||a.dot-b.dot||a.address.localeCompare(b.address);
 // Each envelope is {expected_dot,feed}; caller binds expected_dot to its fixed file path.
 // An unexpired SELL takes priority over BUY; absence of a signal never means SELL.
 // Fresh objections veto only an explicit target dot or all BUYs if target_dot is null.
@@ -33,6 +37,15 @@ export function mergeSignals(inputs,now){
    if(!validAdvisory(a,now)||time(a.observed_at)>time(f.run_at)||a.action==='BUY'&&++buyCount>10){
     rejected.push({dot:expected_dot,address:a?.address??null,reason:'INVALID_ADVISORY'});continue;
    }
+   if(a.action==='BUY'){
+    const strength=a.address_confirmation_strength;
+    if(!['TWO_INDEPENDENT','ONE_PLUS_MIRROR'].includes(strength)){
+     rejected.push({dot:expected_dot,address:a.address,reason:strength?'ADDRESS_CONFIRMATION_INSUFFICIENT:'+String(strength).slice(0,40):'ADDRESS_CONFIRMATION_MISSING'});continue;
+    }
+    if(a.quality_score!==undefined&&!scored(a)){
+     rejected.push({dot:expected_dot,address:a.address,reason:'INVALID_QUALITY_SCORE'});continue;
+    }
+   }
    const x={...a,dot:expected_dot};
    if(!byAddress.has(a.address))byAddress.set(a.address,[]);
    byAddress.get(a.address).push(x);
@@ -51,9 +64,9 @@ export function mergeSignals(inputs,now){
   const ordered=list.sort((a,b)=>time(b.observed_at)-time(a.observed_at)||a.rank-b.rank||a.dot-b.dot);
   const sell=ordered.find(a=>a.action==='SELL');
   if(sell){sells.push(sell);continue;}
-  const buy=ordered.find(a=>!notMeme.some(n=>n.address===address)&&!objections.some(o=>o.address===address&&o.dot!==a.dot&&(o.target_dot===null||o.target_dot===a.dot)));
+  const buy=ordered.sort((a,b)=>scored(a)||scored(b)?buyOrder(a,b):time(b.observed_at)-time(a.observed_at)||a.rank-b.rank||a.dot-b.dot).find(a=>!notMeme.some(n=>n.address===address)&&!objections.some(o=>o.address===address&&o.dot!==a.dot&&(o.target_dot===null||o.target_dot===a.dot)));
   if(buy)buys.push(buy);else rejected.push({address,reason:'VETOED'});
  }
- buys.sort((a,b)=>a.rank-b.rank||time(b.observed_at)-time(a.observed_at)||a.dot-b.dot||a.address.localeCompare(b.address));
+ buys.sort(buyOrder);
  return {buys:buys.slice(0,10),sells,new_identities:[...newIdentities.values()],fresh_dots:[...new Set(freshDots)],rejected};
 }

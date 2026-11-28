@@ -54,6 +54,7 @@ export function buildQueue(snapshot,now){
  selected.sort((a,b)=>laneOrder[a.research_lane]-laneOrder[b.research_lane]||(b.queue_score??0)-(a.queue_score??0)||a.address.localeCompare(b.address));
  return {version:1,mode:'PAPER_ONLY',generated_at:new Date(now).toISOString(),
  coverage:{identities:num(snapshot.coverage?.identities),fresh_market:num(snapshot.coverage?.fresh_market),
+  // Safety invariant: seed-only liquidity must never qualify a market gate; this counter must remain zero.
   gate_from_seed_only:ready.filter(c=>!c.market.liquidity_confirmed).length,
   market_gates_met:ready.length,early_research:early.length,unknown_liquidity:unknown.length,below_research_liquidity:low.length,
   published_market_gates_met:selected.filter(c=>c.research_lane==='MARKET_GATES_MET').length},
