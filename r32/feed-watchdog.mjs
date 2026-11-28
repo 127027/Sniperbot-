@@ -7,7 +7,7 @@ const okTransport=x=>['FETCHED','NOT_MODIFIED'].includes(x);
 export function watchFeeds(manifest,receipts,now){
  const generated=time(manifest?.generated_at),until=time(manifest?.valid_until);
  const valid=manifest?.version===1&&manifest.mode==='PAPER_ONLY'&&Number.isFinite(generated)&&generated<=now&&
-  Number.isFinite(until)&&until>now&&until>generated&&Array.isArray(manifest.dots);
+  Number.isFinite(until)&&until>now&&until>generated&&until-generated<=24*3600000&&Array.isArray(manifest.dots);
  return Array.from({length:5},(_,i)=>{
   const dot=i+1,r=receipts.find(x=>x.dot===dot),rows=valid?manifest.dots.filter(x=>x?.dot===dot):[],s=rows.length===1?rows[0]:null;
   const base={dot,expected_at:null,deadline_at:null,run_at:r?.run_at??null,sha:r?.sha??null,
@@ -27,6 +27,7 @@ export function watchFeeds(manifest,receipts,now){
   const due=now>=expected+GRACE_MS;
   if(!r||!okTransport(r.transport_status)||!Number.isFinite(read)||read>now||now-read>5*60000)
    return result('TRANSPORT_ERROR',due,extra);
+  if(!sha(r.sha)||!Number.isFinite(run)||run>read)return result('INVALID_FEED',due,extra);
   if(received(expected)){
    if(r.fresh_valid!==true)return result('INVALID_FEED',due,extra);
    return result('OK',false,extra);
