@@ -83,3 +83,12 @@ test('SELL beats multiple scored BUYs in either feed order',()=>{
   const r=mergeSignals(order,now);assert.equal(r.buys.length,0);assert.equal(r.sells.length,1);
  }
 });
+
+test('legacy duplicate BUYs retain newest-observation precedence across feed orders',()=>{
+ const older=new Date(now-2000).toISOString(),middle=new Date(now-1000).toISOString();
+ const feeds=[wrap(1,[advisory('BUY',{rank:1,observed_at:older})]),wrap(2,[advisory('BUY',{rank:5,observed_at:middle})]),wrap(3,[advisory('BUY',{rank:9})])];
+ for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+  const r=mergeSignals(order.map(i=>feeds[i]),now);
+  assert.equal(r.buys.length,1);assert.equal(r.buys[0].dot,3);assert.equal(r.buys[0].rank,9);
+ }
+});
