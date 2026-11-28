@@ -40,13 +40,13 @@ test('fresh Dot discoveries have bounded priority without starving rotation',()=
  assert.equal(nextBatch(u,3,t)[0].address,b);assert.equal(nextBatch(u,3,t).length,2);
 });
 
-test('discovery liquidity survives missing DEX liquidity on identical pool',async()=>{
- const f=async url=>({ok:true,status:200,json:async()=>url.includes('geckoterminal')?
+test('discovery liquidity stays a hint when exact pool lookup has no result',async()=>{
+ const f=async url=>({ok:true,status:200,json:async()=>url.includes('/pools/multi/')?{data:[]}:url.includes('geckoterminal')?
   {data:[{id:'solana_'+p,relationships:{base_token:{data:{id:'solana_'+a}}},
   attributes:{address:p,base_token_price_usd:'0.01',reserve_in_usd:'25000',volume_usd:{h1:'30000'}}}]}:
   url.includes('/tokens/v1/')?[pair]:[]});
  const scanner=new Scanner({fetcher:f,clock:()=>t});const r=await scanner.cycle();
- assert.equal(r.candidates[0].market.liquidity_usd,25000);
+ assert.equal(r.candidates[0].market.liquidity_usd,null);assert.equal(r.candidates[0].seed_liquidity_usd,25000);
  assert.equal(r.candidates[0].market.pool,p);
  assert.equal(r.candidates[0].market.risk,'UNKNOWN');
  assert.equal(r.candidates[0].market_stale,false);
@@ -79,5 +79,13 @@ test('secondary liquidity lookup requires exact mint and exact pool',async()=>{
  const scanner=new Scanner({fetcher:f,clock:()=>t,universe:u});
  let r=await scanner.cycle();assert.equal(r.candidates[0].market.liquidity_usd,null);
  matched=true;r=await scanner.cycle();assert.equal(r.candidates[0].market.liquidity_usd,24000);
- assert.equal(r.candidates[0].market.pool,p);assert.equal(r.candidates[0].market.risk,'UNKNOWN');
+ assert.equal(r.candidates[0].market.pool,p);assert.equal(r.candidates[0].market.risk,'UNKNOWN');assert.equal(r.candidates[0].market.observation_kind,'GECKO_EXACT_POOL');
+});
+
+test('seed only never refreshes market and legacy rows are invalidated',()=>{
+ const u=new Map(),j={data:[{id:'solana_'+p,relationships:{base_token:{data:{id:'solana_'+a}}},attributes:{address:p,base_token_price_usd:'1',reserve_in_usd:'50000'}}]};
+ const x=extract(j,sources[0],t)[0];assert.equal(x.market,undefined);assert.equal(x.seed.observed_at,null);assert.equal(x.seed.executable,false);assert.equal(x.seed.fetched_at,new Date(t).toISOString());
+ upsert(u,x,t);assert.equal(u.get(a).last_refresh,0);assert.equal(u.get(a).market,undefined);
+ u.get(a).market={liquidity_usd:50000,retrieved_at:new Date(t).toISOString()};u.get(a).last_refresh=t;
+ const scanner=new Scanner({universe:u,clock:()=>t});assert.equal(scanner.snapshot().candidates[0].market_stale,true);assert.equal(u.get(a).last_refresh,0);
 });
