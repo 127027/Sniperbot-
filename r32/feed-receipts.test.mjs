@@ -26,3 +26,23 @@ test('missing GitHub SHA is never manufactured',async()=>{
  assert.equal(rows.length,4);
  assert.ok(rows.every(r=>r.sha===null&&r.transport_status==='FETCHED'));
 });
+
+test('304 without cached feed fails explicitly',async()=>{
+ const transport=new Transport({tokenProvider:async()=> 'fixture',fetcher:async()=>new Response(null,{status:304})});
+ const rows=await transport.readSignals();
+ assert.equal(rows.length,4);
+ assert.ok(rows.every(r=>r.feed===null&&r.sha===null&&r.transport_status==='ERROR'&&r.error==='HTTP 304'));
+});
+
+test('transport success does not imply valid dot identity',async()=>{
+ const {mergeSignals}=await import('./signals.mjs');
+ const now=Date.parse('2026-11-28T19:26:30Z');
+ const feed={version:1,mode:'PAPER_ONLY',dot:3,run_at:'2026-11-28T19:26:26Z',advisories:[]};
+ const transport=new Transport({tokenProvider:async()=> 'fixture',fetcher:async(url)=>url.includes('dot-2.json')?new Response(JSON.stringify({sha:'b'.repeat(40),content:Buffer.from(JSON.stringify(feed)).toString('base64')}),{status:200}):new Response(null,{status:404})});
+ const rows=await transport.readSignals();
+ assert.equal(rows[1].transport_status,'FETCHED');
+ assert.equal(rows[1].sha,'b'.repeat(40));
+ const merged=mergeSignals(rows,now);
+ assert.ok(!merged.fresh_dots.includes(2));
+ assert.ok(merged.rejected.some(r=>r.dot===2&&r.reason==='INVALID_OR_STALE_FEED'));
+});
