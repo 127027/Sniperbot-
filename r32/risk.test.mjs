@@ -34,3 +34,31 @@ test('configured key sent only to fixed Helius endpoint, never in returned error
  const r=await inspectMint(a,async(u,o)=>{calls++;assert.equal(new URL(u).hostname,'mainnet.helius-rpc.com');assert.equal(new URL(u).searchParams.get('api-key'),key);if(calls===2)throw Error(u);return f(u,o)},()=>now,{heliusKey:key});
  assert.equal(r.risk,'UNKNOWN');assert.equal(JSON.stringify(r).includes(key),false);assert.equal(r.error,'RPC_NETWORK getTokenLargestAccounts');
 });
+
+const mint='GXjSWDoMQkDEbhon9ALxz8chUUsVKg3x8V3NajjDpump';
+test('identity-only confirmed RPC uses one call and never grants risk clearance',async()=>{
+ const {inspectMintIdentity}=await import('./risk.mjs');let calls=0;
+ const r=await inspectMintIdentity(mint,async(u,o)=>{
+  calls++;assert.equal(new URL(u).searchParams.get('api-key'),'fixture-secret');
+  const q=JSON.parse(o.body);assert.equal(q.method,'getAccountInfo');assert.equal(q.params[1].commitment,'confirmed');
+  return fixture(metadata)(u,o);
+ },()=>now,{heliusKey:'fixture-secret'});
+ assert.equal(calls,1);assert.equal(r.identity,'VERIFIED');assert.equal(r.slot,100);
+ assert.equal(r.source,'HELIUS_RPC');assert.equal(Object.hasOwn(r,'risk'),false);assert.equal(JSON.stringify(r).includes('fixture-secret'),false);
+});
+test('identity distinguishes explicit missing account from malformed response and outage',async()=>{
+ const {inspectMintIdentity}=await import('./risk.mjs');
+ const run=fetcher=>inspectMintIdentity(mint,fetcher,()=>now,{heliusKey:'fixture-secret'});
+ const reply=value=>async()=>({ok:true,json:async()=>({result:{context:{slot:100},value}})});
+ assert.equal((await run(reply(null))).identity,'INVALID');
+ assert.equal((await run(reply(undefined))).identity,'UNKNOWN');
+ assert.equal((await run(reply({owner:TOKEN_2022,data:{}}))).identity,'UNKNOWN');
+ for(const status of [429,401,503])assert.equal((await run(async()=>({ok:false,status}))).identity,'UNKNOWN');
+ const err=await run(async u=>{throw Error(u)});assert.equal(err.identity,'UNKNOWN');assert.equal(JSON.stringify(err).includes('fixture-secret'),false);
+});
+test('valid mint with active authority remains identity VERIFIED, not trade risk PASS',async()=>{
+ const {inspectMintIdentity}=await import('./risk.mjs');
+ const f=async()=>({ok:true,json:async()=>({result:{context:{slot:100},value:{owner:TOKEN_2022,space:250,data:{parsed:{type:'mint',info:{isInitialized:true,supply:'10000',decimals:6,mintAuthority:mint,freezeAuthority:null,extensions:metadata}}}}}})});
+ assert.equal((await inspectMintIdentity(mint,f,()=>now,{heliusKey:'fixture'})).identity,'VERIFIED');
+ assert.equal((await inspectMint(mint,f,()=>now,{heliusKey:'fixture'})).risk,'FAIL');
+});
