@@ -32,7 +32,7 @@ test('fixture discovery -> narrative -> risk -> route -> buy -> pause -> exit ->
  buy:route(USDC,addr,raw,'1000000'),sell:route(addr,USDC,'1000000','49000000')}),
  quoteExit:async()=>route(a,USDC,'1000000','35000000')};
  opts.readSignals=async()=>[{expected_dot:1,feed:{version:1,mode:'PAPER_ONLY',dot:1,run_at:at,advisories:[{mode:'PAPER_ONLY',chain:'solana',address:a,action:'BUY',observed_at:at,expires_at:new Date(now+3600000).toISOString(),rank:1,address_confirmation_strength:'TWO_INDEPENDENT',thesis:'fixture',sources:['https://example.org/source'],risks:[]}]}}];
- const b=new Pilot(opts);await b.context();await b.scan();await b.signals();b.toggle();await b.entries();
+ const b=new Pilot(opts);await b.init();await b.context();await b.scan();await b.signals();b.toggle();await b.entries();
  assert.equal(b.state.cash,45000);assert.equal(b.state.positions.length,1);
  await b.entries();assert.equal(b.state.positions.length,1);assert.equal(b.buys.length,1);
  b.toggle();await b.entries();assert.equal(b.buys.length,1);assert.equal(b.state.positions.length,1);await b.exits();assert.equal(b.state.cash,48490);assert.equal(b.state.positions.length,0);
@@ -106,7 +106,7 @@ test('archive captures five dots, errors and source SHAs, hourly report survives
  try{
  const opts={dir,clock:()=>clock,readSignals:async()=>[{expected_dot:1,sha,transport_status:'FETCHED',read_at:new Date(clock-1000).toISOString(),feed:{version:1,mode:'PAPER_ONLY',dot:1,run_at:at,queue_sha:queue,advisories:[]}},
  {expected_dot:2,sha,transport_status:'ERROR',error:'fixture'}]};
- let bot=new Pilot(opts);await bot.signals();
+ let bot=new Pilot(opts);await bot.init();await bot.signals();
  bot.recordReceipts([feedReceipt(5,{sha,transport_status:'FETCHED',feed:{queue_sha:queue,run_at:at}},new Date(clock).toISOString(),true)],clock);
  const rows=()=>readRecords(path.join(dir,'records'));
  const receipts=rows().filter(r=>r.kind==='feed_receipts');
@@ -116,24 +116,24 @@ test('archive captures five dots, errors and source SHAs, hourly report survives
  assert.equal(receipts[0].data.receipts[0].queue_sha,queue);
  assert.equal(receipts[0].data.receipts[1].sha,null);
  assert.equal(receipts[0].data.receipts[1].error,'fixture');
- clock=now+3600000;const report=bot.hourlyReport();assert.ok(report);
+ clock=now+3600000;const report=await bot.hourlyReport();assert.ok(report);
  assert.equal(report.data.hour_start,now);assert.equal(report.data.dots[4].last.sha,sha);
  assert.equal(report.data.dots[1].status,'INVALID_OR_STALE');assert.equal(report.data.market,null);
- assert.equal(bot.hourlyReport(),null);
- bot=new Pilot(opts);assert.equal(bot.hourlyReport(),null);
+ assert.equal(await bot.hourlyReport(),null);
+ bot=new Pilot(opts);await bot.init();assert.equal(await bot.hourlyReport(),null);
  assert.equal(rows().filter(r=>r.kind==='feed_receipts').length,2);
  assert.equal(rows().filter(r=>r.kind==='hourly_report').length,1);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('hourly archive retains received advice, recorded decisions and paper sales without inventing missing marks',()=>{
+test('hourly archive retains received advice, recorded decisions and paper sales without inventing missing marks',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-hour-'));let clock=now+1000;
  try{
- const bot=new Pilot({dir,clock:()=>clock});
+ const bot=new Pilot({dir,clock:()=>clock});await bot.init();
  bot.record('signals',{feeds:[{expected_dot:1,sha:'a'.repeat(40),feed:{advisories:[{chain:'solana',address:a,action:'BUY',rank:1},{chain:'solana',address:a,action:'SELL',rank:2}]}}],merged:{buys:[],sells:[],rejected:[]}});
  bot.record('entry_summary',{buys:[],blocked:[{address:a,reasons:['RISK']}]});
  bot.state.history.push({action:'SELL',id:'solana:'+a,at:new Date(clock).toISOString(),pnl:12});
  bot.state.positions.push({id:'fixture',amount:5000});
- clock=now+3600000;const r=bot.hourlyReport().data;
+ clock=now+3600000;const r=(await bot.hourlyReport()).data;
  assert.deepEqual(r.received_advisories.map(x=>x.action),['BUY','SELL']);
  assert.equal(r.entry_decisions[0].blocked[0].reasons[0],'RISK');
  assert.equal(r.pnl.realized_eur,12);assert.equal(r.pnl.unrealized_eur,null);
@@ -148,7 +148,7 @@ test('pilot scanner writes fresh fixture observations with no extra provider cal
  const fetcher=async url=>{calls++;return {ok:true,status:200,json:async()=>url.includes('/pools/multi/')?{data:[]}:url.includes('geckoterminal')?{data:[{relationships:{base_token:{data:{id:'solana_'+a}}}}]}:url.includes('/tokens/v1/')?[{chainId:'solana',baseToken:{address:a},pairAddress:p,priceUsd:'1',liquidity:{usd:liquidity}}]:[]};};
  try{
  const baseline=new Scanner({fetcher,clock:()=>clock});await baseline.cycle();const expectedCalls=calls;calls=0;
- const bot=new Pilot({dir,clock:()=>clock,scanner:new Scanner({fetcher,clock:()=>clock})});
+ const bot=new Pilot({dir,clock:()=>clock,scanner:new Scanner({fetcher,clock:()=>clock})});await bot.init();
  const initial=structuredClone(bot.state);
  await bot.scan();assert.equal(calls,expectedCalls);
  const rows=()=>readRecords(path.join(dir,'records'));
@@ -160,5 +160,22 @@ test('pilot scanner writes fresh fixture observations with no extra provider cal
  assert.equal(m[1].data.retrieved_at,new Date(clock).toISOString());
  assert.equal(bot.scanner.universe.get(a).market.liquidity_usd,50000);
  assert.deepEqual(bot.state,initial);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('hourly report counts observed scans across sessions independently of chain completeness',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-coverage-'));let clock=now+1000;
+ try{
+  const opts={dir,clock:()=>clock};let bot=new Pilot(opts);await bot.init();
+  const snapshot={mode:'PAPER_ONLY',ts:1,candidates:[],coverage:{identities:0}};
+  for(let i=0;i<20;i++){clock=now+1000+i*60000;bot.recorder.appendScan({...snapshot,ts:i+1});}
+  clock=now+30*60000;bot=new Pilot(opts);await bot.init();
+  for(let i=0;i<20;i++){clock=now+(30+i)*60000;bot.recorder.appendScan({...snapshot,ts:21+i});}
+  const checkpoints=readRecords(bot.recorder.dir).filter(r=>r.kind==='scan_checkpoint');
+  assert.equal(checkpoints.length,2);assert.ok(checkpoints.every(r=>!Object.hasOwn(r.data,'observed_scan_count')));
+  clock=now+3600000;const report=(await bot.hourlyReport()).data;
+  assert.equal(report.observed_scan_count,40);
+  assert.equal(report.observed_span_ms,49*60000-1000);
+  assert.equal(report.market.ts,40);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

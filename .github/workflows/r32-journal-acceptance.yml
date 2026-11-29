@@ -1,0 +1,30 @@
+name: R32 Journal Acceptance
+on:
+  pull_request:
+    branches: [r32-local-paper]
+    paths:
+      - 'r32/journal-benchmark.mjs'
+      - 'r32/recorder.mjs'
+      - 'r32/scan-journal.mjs'
+      - '.github/workflows/r32-journal-acceptance.yml'
+jobs:
+  journal:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: default
+            node_options: ''
+          - profile: bounded-heap
+            node_options: '--max-semi-space-size=8 --max-old-space-size=128'
+    name: journal (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node r32/journal-benchmark.mjs --synthetic
+        env:
+          NODE_OPTIONS: ${{ matrix.node_options }}

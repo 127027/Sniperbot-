@@ -58,9 +58,11 @@ export function upsert(universe, x, now) {
   });
 }
 export function prune(universe, now, limit=LIMIT) {
-  for (const [id,c] of universe) if (now-c.last_seen>TTL) universe.delete(id);
+  const removed=new Map();
+  for (const [id,c] of universe) if (now-c.last_seen>TTL){universe.delete(id);removed.set(id,'TTL');}
   const sorted=[...universe.values()].sort((a,b)=>b.last_seen-a.last_seen);
-  for (const c of sorted.slice(limit)) universe.delete(c.address);
+  for (const c of sorted.slice(limit)){universe.delete(c.address);removed.set(c.address,'LIMIT');}
+  return removed;
 }
 export function nextBatch(universe,n=60,now=Date.now()) {
   const rows=[...universe.values()].sort((a,b)=>a.last_attempt-b.last_attempt||Number(b.seed_liquidity_usd!=null)-Number(a.seed_liquidity_usd!=null)||a.first_seen-b.first_seen);
@@ -190,7 +192,7 @@ export class Scanner {
           this.receipts.push({url:src.url,at:new Date(this.clock()).toISOString(),leads:leads.length});
         } catch(e) {this.errors.push({url:src.url,error:String(e.message)});}
       }
-      prune(this.universe,this.clock());
+      this.removedReasons=prune(this.universe,this.clock());
       const batch=nextBatch(this.universe,this.batchBudget*30,this.clock());
       let failed=false, attempted=0;
       for(let i=0;i<batch.length;i+=30) {
@@ -249,7 +251,9 @@ export async function runLocalScanner(dir,once=false) {
   const file=path.join(dir,'universe.json');
   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{candidates:[],backoff:{}};
   const {Recorder}=await import('./recorder.mjs');
-  const scanner=new Scanner({recorder:new Recorder(dir),universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
+  const recorder=new Recorder(dir);
+  await recorder.init();
+  const scanner=new Scanner({recorder,universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
   do {
     const result=await scanner.cycle();
     fs.writeFileSync(file+'.tmp',JSON.stringify(result,null,2));

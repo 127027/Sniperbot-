@@ -11,7 +11,7 @@ const root=path.dirname(fileURLToPath(import.meta.url));
 const dir=process.env.R32_DATA_DIR||path.join(process.env.LOCALAPPDATA||os.homedir(),'MemeSniperR32');
 const transport=new Transport();
 const bot=new Pilot({dir,readSignals:()=>transport.readSignals()});
-bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','mint-evidence.mjs','mint-checker.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','top-n.mjs','pilot-dashboard.html']
+bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','mint-evidence.mjs','mint-checker.mjs','recorder.mjs','scan-journal.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','top-n.mjs','pilot-dashboard.html']
   .map(f=>fs.readFileSync(path.join(root,f))).reduce((a,b)=>Buffer.concat([a,b]))).digest('hex');
 const host='127.0.0.1:3030',origin='http://'+host;
 const server=http.createServer((req,res)=>{
@@ -67,6 +67,11 @@ async function publish(onlyChanged=false){
 async function entryTick(){
  if(!ready||bot.busy.entries||bot.busy.signals)return;
  await bot.signals();await bot.entries();await bot.guard('top_n',()=>bot.topNTick());
+}
+try { await bot.init(); }
+catch(e){
+ console.error('R32 START FAILED: journal initialization:',e?.stack??String(e));
+ process.exit(1);
 }
 server.listen(3030,'127.0.0.1',()=>{
  console.log('R32 LOCAL PAPER PILOT '+origin);
