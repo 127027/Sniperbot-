@@ -116,16 +116,16 @@ test('archive captures five dots, errors and source SHAs, hourly report survives
  assert.equal(receipts[0].data.receipts[0].queue_sha,queue);
  assert.equal(receipts[0].data.receipts[1].sha,null);
  assert.equal(receipts[0].data.receipts[1].error,'fixture');
- clock=now+3600000;const report=bot.hourlyReport();assert.ok(report);
+ clock=now+3600000;const report=await bot.hourlyReport();assert.ok(report);
  assert.equal(report.data.hour_start,now);assert.equal(report.data.dots[4].last.sha,sha);
  assert.equal(report.data.dots[1].status,'INVALID_OR_STALE');assert.equal(report.data.market,null);
- assert.equal(bot.hourlyReport(),null);
- bot=new Pilot(opts);assert.equal(bot.hourlyReport(),null);
+ assert.equal(await bot.hourlyReport(),null);
+ bot=new Pilot(opts);assert.equal(await bot.hourlyReport(),null);
  assert.equal(rows().filter(r=>r.kind==='feed_receipts').length,2);
  assert.equal(rows().filter(r=>r.kind==='hourly_report').length,1);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('hourly archive retains received advice, recorded decisions and paper sales without inventing missing marks',()=>{
+test('hourly archive retains received advice, recorded decisions and paper sales without inventing missing marks',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-hour-'));let clock=now+1000;
  try{
  const bot=new Pilot({dir,clock:()=>clock});
@@ -133,7 +133,7 @@ test('hourly archive retains received advice, recorded decisions and paper sales
  bot.record('entry_summary',{buys:[],blocked:[{address:a,reasons:['RISK']}]});
  bot.state.history.push({action:'SELL',id:'solana:'+a,at:new Date(clock).toISOString(),pnl:12});
  bot.state.positions.push({id:'fixture',amount:5000});
- clock=now+3600000;const r=bot.hourlyReport().data;
+ clock=now+3600000;const r=(await bot.hourlyReport()).data;
  assert.deepEqual(r.received_advisories.map(x=>x.action),['BUY','SELL']);
  assert.equal(r.entry_decisions[0].blocked[0].reasons[0],'RISK');
  assert.equal(r.pnl.realized_eur,12);assert.equal(r.pnl.unrealized_eur,null);
