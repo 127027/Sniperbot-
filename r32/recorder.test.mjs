@@ -70,3 +70,34 @@ test('first discovery and judgment immutable across restart; replay counts obser
  assert.deepEqual(result.state,fresh());assert.equal(rows.find(x=>x.kind==='first_judged').data.quality_score,35);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('writer without init refuses synchronous history reconstruction',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-no-init-'));
+ try{
+  const r=new Recorder(dir,{clock:()=>t});
+  assert.throws(()=>r.appendMarket('solana',mintA,market(t)),/INDEX_NOT_INITIALIZED_USE_INIT/);
+  assert.equal(r.marketLast,null);
+  assert.equal(fs.readdirSync(r.dir).length,0);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('append before init is recovered into the shadow event index',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-pre-init-'));
+ try{
+  const r=new Recorder(dir,{clock:()=>t});
+  const key=JSON.stringify(['position',t,'first-snapshot']);
+  const row=r.append('shadow_exit',{event_key:key,executed:false});
+  assert.equal(row.data.event_key,key);
+  assert.equal(r.shadowKeys,undefined);
+  assert.equal(readRecords(r.dir).length,1);
+  await r.init();
+  assert.equal(r.indexReady,true);
+  assert.equal(r.hasShadowExit(key),true);
+  // Remove access to journal paths: index-backed lookup must not read them.
+  const original=r.dir;r.dir=path.join(dir,'nonexistent');
+  assert.equal(r.hasShadowExit(key),true);
+  r.dir=original;
+  const restarted=new Recorder(dir,{clock:()=>t});
+  await restarted.init();
+  assert.equal(restarted.hasShadowExit(key),true);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
