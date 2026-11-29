@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 import {randomUUID} from 'node:crypto';
+import {ScanEncoder,ScanDecoder,CHECKPOINT_INTERVAL_MS} from './scan-journal.mjs';
 import {applyBuy,monitor,decide} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
 const VERSION=1;
@@ -25,10 +26,10 @@ export function shouldWrite(previous,next,{priority=false}={}){
  });
 }
 export class Recorder{
- constructor(dir,{clock=Date.now,session=randomUUID()}={}){
+ constructor(dir,{clock=Date.now,session=randomUUID(),checkpointInterval=Number(process.env.R32_CHECKPOINT_INTERVAL_MS??CHECKPOINT_INTERVAL_MS)}={}){
   this.dir=path.join(dir,'records');this.clock=clock;this.session=session;this.seq=0;
   fs.mkdirSync(this.dir,{recursive:true});
-  this.marketLast=null;this.firstSeen=null;this.judged=null;
+  this.marketLast=null;this.firstSeen=null;this.judged=null;this.scanEncoder=new ScanEncoder(checkpointInterval);
  }
  // Lazy journal index: market dedup needs only recent days; immutable discoveries
  // and judgments use all retained history, not an independently mutable marker.
@@ -105,6 +106,10 @@ export class Recorder{
   if(this.hourlyKeys.has(data.hour_start))return null;
   return this.append('hourly_report',data);
  }
+ appendScan(snapshot,removedReasons){
+  const next=this.scanEncoder.prepare(snapshot,this.clock(),removedReasons);
+  const row=this.append(next.kind,next.data);next.commit();return row;
+ }
  append(kind,data){
   if(this.initializing)throw Error('INDEX_INITIALIZING');
   const at=data?.decision_at??data?.at??this.clock();if(!safeTime(at))throw Error('INVALID_RECORD_TIME');
@@ -175,16 +180,18 @@ export function replay(rows,{start,end,initial}){
  if(!safeTime(start)||!safeTime(end)||end<=start||!initial||initial.version!==1)throw Error('INVALID_REPLAY_WINDOW');
  const s0=structuredClone(initial);let s=s0,last=start,previous=null;
  const counts={buy:0,sell:0,scan:0,entry_attempts:0,exit_attempts:0,toggles:0};
- const failures=[],sessions=new Set();
+ const failures=[],sessions=new Set(),decoder=new ScanDecoder();
  for(const r of rows){
   if(r?.version!==VERSION||r.mode!=='PAPER_ONLY'||!safeTime(r.at))throw Error('INVALID_RECORD_SCHEMA');
-  if(r.at<start||r.at>=end)continue;
+  if(r.at>=end)continue;
+  if(['scan','scan_checkpoint','scan_delta'].includes(r.kind))decoder.accept(r);
+  if(r.at<start)continue;
   if(r.at<last)throw Error('OUT_OF_ORDER_RECORD');
   if(previous&&previous.session===r.session&&r.seq!==previous.seq+1)throw Error('RECORD_SEQUENCE_GAP');
   last=r.at;previous=r;sessions.add(r.session);
   const d=r.data??{};
   if(['market','first_seen','first_judged','dot_judged','shadow_exit'].includes(r.kind)){counts[r.kind]=(counts[r.kind]??0)+1;continue;}
-  if(r.kind==='scan'){counts.scan++;continue;}
+  if(['scan','scan_checkpoint','scan_delta'].includes(r.kind)){counts.scan++;continue;}
   if(r.kind==='toggle'){s={...s,enabled:d.enabled===true};counts.toggles++;continue;}
   if(r.kind==='entry'){
    counts.entry_attempts++;

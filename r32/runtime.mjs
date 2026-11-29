@@ -11,6 +11,7 @@ import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
 import {Recorder,readRecordsWindow} from './recorder.mjs';
+import {ScanDecoder} from './scan-journal.mjs';
 import {mergeSignals,validAdvisory} from './signals.mjs';
 import {buildTopN,freshInputs,feedKey,rankVerdict,TOP_N,TOP_N_EXIT_ENABLED} from './top-n.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -128,11 +129,16 @@ export class Pilot {
     if(this.lastHourlyReport===start||start<0)return null;
     let count=0,market=null,merge=null;
     const receipts=new Map([1,2,3,4,5].map(dot=>[dot,{last:null,count:0,feed:new Set(),queue:new Set()}]));
-    const advisories=new Map(),decisions=[];
-    await readRecordsWindow(this.recorder.dir,{start,end},r=>{
+    const advisories=new Map(),decisions=[],decoder=new ScanDecoder();
+    await readRecordsWindow(this.recorder.dir,{start:Math.max(0,start-this.recorder.scanEncoder.interval),end},r=>{
+      const isScan=['scan','scan_checkpoint','scan_delta'].includes(r.kind);
+      // Warm-up from an independent checkpoint; a leading delta may belong to the preceding hour.
+      const snapshot=isScan&&(r.kind!=='scan_delta'||decoder.number>0)?decoder.accept(r):null;
+      if(r.at<start)return;
+      if(r.kind==='scan_delta'&&!snapshot)throw Error('CHECKPOINT_CHAIN_BROKEN');
       count++;
-      if(r.kind==='scan'){
-        const s=r.data.snapshot;
+      if(isScan){
+        const s=snapshot;
         market=s?{ts:s.ts,coverage:s.coverage,candidates:s.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null;
       }
       if(r.kind==='feed_receipts')for(const receipt of r.data.receipts){
@@ -179,7 +185,7 @@ export class Pilot {
   async scan(){return this.guard('scan',async()=>{
     this.snapshot=await this.scanner.cycle();
     atomic(path.join(this.dir,'universe-pilot.json'),this.snapshot);
-    this.record('scan',{snapshot:this.snapshot});
+    this.recorder.appendScan(this.snapshot,this.scanner.removedReasons);
   });}
   async context(){return this.guard('context',async()=>{
     const errors=[];
