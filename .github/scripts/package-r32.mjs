@@ -10,6 +10,12 @@ fs.mkdirSync(target,{recursive:true});
 try {
   fs.cpSync(path.join(root,'r32'),path.join(target,'r32'),{recursive:true});
   fs.copyFileSync(path.join(root,'START.bat'),path.join(target,'START.bat'));
+  const modules=['local-server.mjs','runtime.mjs','scanner.mjs','mint-checker.mjs','mint-evidence.mjs','transport.mjs','feed-watchdog.mjs','risk.mjs','providers.mjs','decision.mjs','paper.mjs','recorder.mjs','scan-journal.mjs','signals.mjs','top-n.mjs'];
+  const smoke=spawnSync(process.execPath,['--input-type=module','-e',
+    "import {pathToFileURL} from 'node:url'; import path from 'node:path'; await Promise.all("+JSON.stringify(modules)+".map(name=>import(pathToFileURL(path.resolve('r32',name)))));"
+  ],{cwd:target,stdio:'inherit',timeout:60000});
+  if(smoke.status!==0)throw new Error('TARGET_FOLDER_IMPORT_CHAIN_FAILED');
+
   const benchmark=spawnSync(process.execPath,[
     '--max-semi-space-size=8','--max-old-space-size=128',
     path.join(target,'r32','journal-benchmark.mjs'),'--synthetic'

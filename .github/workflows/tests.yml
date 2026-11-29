@@ -25,6 +25,9 @@ jobs:
           target="$(mktemp -d)"
           cp -R r32 "$target/r32"
           cp START.bat "$target/START.bat"
+          cd "$target"
+          node --input-type=module -e "import {pathToFileURL} from 'node:url'; import path from 'node:path'; const names=['local-server.mjs','runtime.mjs','scanner.mjs','mint-checker.mjs','mint-evidence.mjs','transport.mjs','feed-watchdog.mjs','risk.mjs','providers.mjs','decision.mjs','paper.mjs','recorder.mjs','scan-journal.mjs','signals.mjs','top-n.mjs']; await Promise.all(names.map(name=>import(pathToFileURL(path.resolve('r32',name)))));"
+          cd -
           node --max-semi-space-size=8 --max-old-space-size=128 "$target/r32/journal-benchmark.mjs" --synthetic
           rm -rf "$target"
       - name: Build verified PAPER_ONLY package
