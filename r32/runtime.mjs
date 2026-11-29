@@ -57,7 +57,7 @@ export function gatedFetch(fetcher=fetch){
           try{
             // Start timeout after rate-limit queue, not while waiting in queue.
             const r=await fetcher(q.url,{...q.opts,signal:AbortSignal.timeout(10000)});
-            h.next=Date.now()+(host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
+            h.next=Date.now()+(host==='api.geckoterminal.com'?6500:host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
             if(r.status===429){
               const v=r.headers?.get('retry-after'), seconds=Number(v);
               h.next=Date.now()+Math.max(60000,v&&Number.isFinite(seconds)?seconds*1000:Date.parse(v)-Date.now()||0);
