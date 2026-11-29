@@ -17,7 +17,7 @@ export class Recorder{
   if(!safeTime(data?.at)||!safeTime(data?.hour_start)||data.hour_start%3600000!==0||
     data.at<data.hour_start+3600000)throw Error('INVALID_HOURLY_WINDOW');
   // Search all journal days: a delayed report can have been written after midnight.
-  if(readRecords(this.dir).some(r=>r.kind==='hourly_report'&&r.data?.hour_start===data.hour_start))return null;
+  if(readRecords(this.dir,{start:data.hour_start+3600000}).some(r=>r.kind==='hourly_report'&&r.data?.hour_start===data.hour_start))return null;
   return this.append('hourly_report',data);
  }
  append(kind,data){
@@ -27,9 +27,9 @@ export class Recorder{
   fs.appendFileSync(file,JSON.stringify(row)+'\n','utf8');return row;
  }
 }
-export function readRecords(dir){
+export function readRecords(dir,{start=null,end=null}={}){
  const rows=[];
- for(const name of fs.readdirSync(dir).filter(n=>/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)).sort()){
+ for(const name of fs.readdirSync(dir).filter(n=>/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)&& (start===null||Date.parse(n.slice(0,10))+86400000>start)&&(end===null||Date.parse(n.slice(0,10))<end)).sort()){
   for(const [i,line] of fs.readFileSync(path.join(dir,name),'utf8').split('\n').entries()){
    if(!line.trim())continue;
    try{rows.push(JSON.parse(line));}catch{throw Error('INVALID_RECORD '+name+':'+(i+1));}
