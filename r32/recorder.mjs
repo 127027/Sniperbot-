@@ -51,12 +51,15 @@ export class Recorder{
  }
  async init(){
   if(this.indexReady)return;
-  this.resetIndex();
+  if(this.initializing)throw Error('INDEX_INITIALIZING');
+  this.initializing=true;this.resetIndex();
   try{await readRecordsWindow(this.dir,{},r=>this.indexRow(r));this.indexReady=true;}
   catch(e){this.marketLast=null;throw e;}
+  finally{this.initializing=false;}
  }
  loadMarketIndex(){
   if(this.indexReady)return;
+  if(this.initializing)throw Error('INDEX_INITIALIZING');
   this.resetIndex();
   try{for(const r of iterateRecords(this.dir))this.indexRow(r);this.indexReady=true;}
   catch(e){this.marketLast=null;throw e;}
@@ -105,6 +108,7 @@ export class Recorder{
   return this.append('hourly_report',data);
  }
  append(kind,data){
+  if(this.initializing)throw Error('INDEX_INITIALIZING');
   const at=data?.decision_at??data?.at??this.clock();if(!safeTime(at))throw Error('INVALID_RECORD_TIME');
   const row={version:VERSION,mode:'PAPER_ONLY',session:this.session,seq:++this.seq,at,kind,data};
   const file=path.join(this.dir,new Date(at).toISOString().slice(0,10)+'.jsonl');
@@ -161,8 +165,10 @@ export async function readRecordsWindow(dir,{start=null,end=null,kinds=null}={},
   if(length)await consume();
  }
 }
+/** @deprecated Small fixtures only; use readRecordsWindow or iterateRecords for journals. */
 export function readRecords(dir,options={}){
- // Compatibility for explicit small-fixture callers; production paths use iterators.
+ const bytes=dayFiles(dir,options).reduce((n,name)=>n+fs.statSync(path.join(dir,name)).size,0);
+ if(bytes>32*1024*1024)throw Error('ARRAY_READER_LIMIT_USE_STREAM');
  return [...iterateRecords(dir,options)];
 }
 // Decision replay, NOT counterfactual strategy search. Uses recorded quotes only.
