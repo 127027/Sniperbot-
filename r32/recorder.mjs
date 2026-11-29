@@ -146,8 +146,9 @@ export function* iterateRecords(dir,{start=null,end=null,kinds=null}={}){
  }
 }
 // Async bounded byte framing. Do not assume event timestamps are monotone.
-export async function readRecordsWindow(dir,{start=null,end=null,kinds=null}={},onRow){
- for(const name of dayFiles(dir,{start,end})){
+export async function readRecordsWindow(dir,{start=null,end=null,kinds=null,onProgress=null,onlyFile=null}={},onRow){
+ let bytesRead=0;
+ for(const name of dayFiles(dir,{start,end}).filter(n=>onlyFile===null||n===onlyFile)){
   const stream=fs.createReadStream(path.join(dir,name),{highWaterMark:65536});
   let fragments=[],length=0,n=0;
   const consume=async()=>{
@@ -156,6 +157,7 @@ export async function readRecordsWindow(dir,{start=null,end=null,kinds=null}={},
    if(r&&(start===null||r.at>=start)&&(end===null||r.at<end)&&(!kinds||kinds.has(r.kind)))await onRow(r);
   };
   for await(const chunk of stream){
+   bytesRead+=chunk.length;if(onProgress)onProgress(bytesRead);
    let pos=0;
    while(pos<chunk.length){
     const i=chunk.indexOf(10,pos),stop=i<0?chunk.length:i,part=chunk.subarray(pos,stop);

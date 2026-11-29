@@ -1,0 +1,19 @@
+name: R32 Journal Acceptance
+on:
+  pull_request:
+    branches: [r32-local-paper]
+    paths:
+      - 'r32/journal-benchmark.mjs'
+      - 'r32/recorder.mjs'
+      - 'r32/scan-journal.mjs'
+      - '.github/workflows/r32-journal-acceptance.yml'
+jobs:
+  journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node r32/journal-benchmark.mjs --synthetic
