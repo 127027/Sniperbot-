@@ -159,7 +159,7 @@ export class Pilot {
   async identityTick(){
     return this.guard('mint_worker',async()=>{
       const merged=this.currentSignals(),now=this.clock();
-      const discovered=merged.new_identities.map(n=>({...n,prio:4}));
+      const discovered=merged.new_identities.map(n=>({...n,prio:n.has_thesis?1:n.dots?.length>1?3:4}));
       const gates=buildQueue(this.scanner.snapshot(),now).candidates.filter(c=>c.research_lane==='MARKET_GATES_MET').map(c=>({...c,prio:2}));
       this.mintWorker.enqueue([...discovered,...gates]);
       await this.mintWorker.tick();
