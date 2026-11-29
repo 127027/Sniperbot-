@@ -104,8 +104,8 @@ export class Transport{
     return {feed,sha,transport_status:'FETCHED',read_at:new Date().toISOString(),error:null};
    }catch(e){return {feed:null,sha:null,transport_status:'ERROR',read_at:new Date().toISOString(),error:String(e.message).slice(0,120)};}
   };
-  const [manifest,scorecard]=await Promise.all([read('r32/control/dot-schedule.json'),read('r32/signals/scorecard.json')]);
-  return {manifest,scorecard};
+  const [manifest,scorecard,qualityPolicy]=await Promise.all([read('r32/control/dot-schedule.json'),read('r32/signals/scorecard.json'),read('r32/control/quality-policy.json')]);
+  return {manifest,scorecard,qualityPolicy};
  }
  async publish(snapshot,now,evidence,attempts){
   const path='r32/local/queue.json',payload=buildQueue(snapshot,now,evidence,attempts);
