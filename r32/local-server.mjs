@@ -68,6 +68,7 @@ async function entryTick(){
  if(!ready||bot.busy.entries||bot.busy.signals)return;
  await bot.signals();await bot.entries();await bot.guard('top_n',()=>bot.topNTick());
 }
+await bot.init();
 server.listen(3030,'127.0.0.1',()=>{
  console.log('R32 LOCAL PAPER PILOT '+origin);
  if(process.env.R32_OFFLINE==='1')return;
