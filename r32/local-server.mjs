@@ -11,8 +11,7 @@ const root=path.dirname(fileURLToPath(import.meta.url));
 const dir=process.env.R32_DATA_DIR||path.join(process.env.LOCALAPPDATA||os.homedir(),'MemeSniperR32');
 const transport=new Transport();
 const bot=new Pilot({dir,readSignals:()=>transport.readSignals()});
-bot.diag.holder_provider=process.env.R32_HELIUS_API_KEY?.trim()?'HELIUS_CONFIGURED_NOT_YET_VERIFIED':'HOLDER_PROVIDER_REQUIRED';
-bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','pilot-dashboard.html']
+bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','mint-evidence.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','pilot-dashboard.html']
   .map(f=>fs.readFileSync(path.join(root,f))).reduce((a,b)=>Buffer.concat([a,b]))).digest('hex');
 const host='127.0.0.1:3030',origin='http://'+host;
 const server=http.createServer((req,res)=>{
