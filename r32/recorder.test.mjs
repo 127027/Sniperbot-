@@ -14,17 +14,17 @@ test('window excludes future records, rejects gaps and reverse ordering',()=>{
  assert.throws(()=>replay([row(1,t+2),row(2,t+1)],args),/OUT_OF_ORDER/);
 });
 
-test('recorder respects explicit event time and deduplicates delayed hourly reports across midnight',()=>{
+test('recorder respects explicit event time and deduplicates delayed hourly reports across midnight',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-recorder-'));
  try{
  const hour=Date.parse('2026-11-28T23:00:00Z'),at=hour+3600000+1000;
- const recorder=new Recorder(dir,{clock:()=>at+1000});
+ const recorder=new Recorder(dir,{clock:()=>at+1000});await recorder.init();
  const receipt=recorder.append('feed_receipts',{at,receipts:[]});
  assert.equal(receipt.at,at);
  assert.throws(()=>recorder.append('feed_receipts',{at:'invalid'}),/INVALID_RECORD_TIME/);
  assert.throws(()=>recorder.appendHourly({at:hour+1000,hour_start:hour}),/INVALID_HOURLY_WINDOW/);
  assert.ok(recorder.appendHourly({at,hour_start:hour}));
- const restarted=new Recorder(dir,{clock:()=>at+86400000});
+ const restarted=new Recorder(dir,{clock:()=>at+86400000});await restarted.init();
  assert.equal(restarted.appendHourly({at:at+86400000,hour_start:hour}),null);
  assert.equal(readRecords(path.join(dir,'records')).filter(r=>r.kind==='hourly_report').length,1);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -32,13 +32,13 @@ test('recorder respects explicit event time and deduplicates delayed hourly repo
 
 const mintA='A'.repeat(32),poolA='B'.repeat(32);
 const market=(at,extra={})=>({pool:poolA,price_usd:100,liquidity_usd:20000,volume_1h_usd:30000,observation_kind:'DEX_SCREENER_EXACT',retrieved_at:new Date(at).toISOString(),...extra});
-test('market journal thresholds, nulls, priority and restart dedup',()=>{
+test('market journal thresholds, nulls, priority and restart dedup',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-market-'));let clock=t;
  try{
- let r=new Recorder(dir,{clock:()=>clock});
+ let r=new Recorder(dir,{clock:()=>clock});await r.init();
  assert.ok(r.appendMarket('solana',mintA,market(clock)));
  clock+=60000;assert.equal(r.appendMarket('solana',mintA,market(clock,{price_usd:100.4})),null);
- r=new Recorder(dir,{clock:()=>clock});assert.equal(r.appendMarket('solana',mintA,market(clock,{price_usd:100.4})),null);
+ r=new Recorder(dir,{clock:()=>clock});await r.init();assert.equal(r.appendMarket('solana',mintA,market(clock,{price_usd:100.4})),null);
  clock+=60000;assert.ok(r.appendMarket('solana',mintA,market(clock,{price_usd:100.6})));
  clock+=300000;assert.ok(r.appendMarket('solana',mintA,market(clock,{price_usd:100.6})));
  clock+=60000;const unknown=r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null}));
@@ -52,14 +52,14 @@ test('market journal thresholds, nulls, priority and restart dedup',()=>{
  assert.equal(readRecords(r.dir).filter(x=>x.kind==='market').length,6);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('first discovery and judgment immutable across restart; replay counts observational events only',()=>{
+test('first discovery and judgment immutable across restart; replay counts observational events only',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-first-'));let clock=t;
  try{
- let r=new Recorder(dir,{clock:()=>clock});
+ let r=new Recorder(dir,{clock:()=>clock});await r.init();
  const c={chain:'solana',address:mintA,first_seen:t,discovery_kinds:['profile']};
  const a={chain:'solana',address:mintA,action:'BUY',observed_at:new Date(t).toISOString(),quality_score:35,rank:1};
  assert.ok(r.appendFirstSeen(c));assert.ok(r.appendJudgment(2,a,null));
- clock+=1000;r=new Recorder(dir,{clock:()=>clock});
+ clock+=1000;r=new Recorder(dir,{clock:()=>clock});await r.init();
  assert.equal(r.appendFirstSeen(c),null);assert.equal(r.appendJudgment(2,a,null),null);
  assert.ok(r.appendJudgment(3,{...a,quality_score:45},null));
  assert.ok(r.appendMarket('solana',mintA,market(clock)));

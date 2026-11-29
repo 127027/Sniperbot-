@@ -60,9 +60,7 @@ export class Recorder{
  loadMarketIndex(){
   if(this.indexReady)return;
   if(this.initializing)throw Error('INDEX_INITIALIZING');
-  this.resetIndex();
-  try{for(const r of iterateRecords(this.dir))this.indexRow(r);this.indexReady=true;}
-  catch(e){this.marketLast=null;throw e;}
+  throw Error('INDEX_NOT_INITIALIZED_USE_INIT');
  }
  hasShadowExit(key){this.loadMarketIndex();return this.shadowKeys.has(key);}
  appendMarket(chain,address,market,{priority=false}={}){

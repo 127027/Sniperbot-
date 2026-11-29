@@ -37,9 +37,9 @@ test('shadow confirmation persists, same feeds cannot confirm, fresh second snap
  const address=addresses[10],position={id:'solana:'+address,chain:'solana',address,at:new Date(t).toISOString(),amount:5000,model:'QUOTED_PAPER_USDC_USD_PARITY'};
  function market(){for(const c of f.candidates)bot.scanner.universe.set(c.address,{...c,last_refresh:now});bot.recorder.appendMarket('solana',address,f.candidates[10].market,{priority:true});}
  const events=()=>readRecords(path.join(dir,'records')).filter(r=>r.kind==='shadow_exit');
- bot=new Pilot(opts);bot.save({...bot.state,cash:45000,positions:[position]});market();await bot.signals();
+ bot=new Pilot(opts);await bot.init();bot.save({...bot.state,cash:45000,positions:[position]});market();await bot.signals();
  const first=bot.topNTick();assert.equal(first.complete,true);assert.equal(bot.state.positions[0].left_topn_id,first.snapshot_id);assert.equal(events().length,0);
- bot=new Pilot(opts);assert.equal(bot.state.positions[0].left_topn_id,first.snapshot_id);
+ bot=new Pilot(opts);await bot.init();assert.equal(bot.state.positions[0].left_topn_id,first.snapshot_id);
  now+=60000;f={...fixture(now),feeds:f.feeds};market();await bot.signals();
  assert.equal(bot.topNTick().snapshot_id,first.snapshot_id);assert.equal(events().length,0);
  now+=60000;f=fixture(now,2);market();await bot.signals();
