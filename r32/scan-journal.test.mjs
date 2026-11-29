@@ -30,3 +30,30 @@ test('checkpoint boundary and restart are independent; key deletion and order lo
  const r=write(target,t+3600000);assert.equal(r.kind,'scan_checkpoint');assert.deepEqual(d.accept(r),target);
  const restart=writer()(target,t+3660000);assert.deepEqual(d.accept({...restart,session:'restart'}),target);
 });
+
+test('15 observed scans do not break a complete delta chain; coverage is separate',()=>{
+ const write=writer(),d=new ScanDecoder(),a=coin('A');
+ for(let i=0;i<15;i++)assert.deepEqual(d.accept(write(snap([a],i),t+i*60000)),snap([a],i));
+ const boundary=write(snap([a],15),t+3600000);
+ assert.equal(boundary.kind,'scan_checkpoint');
+ assert.equal(boundary.data.delta_count_present,14);
+ assert.equal(boundary.data.observed_scan_count,15);
+ assert.equal(boundary.data.observed_span_ms,14*60000);
+ assert.equal(boundary.data.complete,true);
+ assert.deepEqual(d.accept(boundary),snap([a],15));
+});
+test('mid-hour restart starts a new independent checkpoint without inventing coverage',()=>{
+ const write=writer(),d=new ScanDecoder(),a=coin('A'),b=coin('B');
+ d.accept(write(snap([a],0),t));d.accept(write(snap([a,b],1),t+60000));
+ const row=writer()(snap([b],2),t+20*60000);row.session='new-session';
+ assert.equal(row.kind,'scan_checkpoint');assert.equal(row.data.number,1);
+ assert.equal(row.data.prev_checkpoint_at,null);assert.equal(row.data.previous_digest,null);
+ assert.equal(row.data.observed_scan_count,0);
+ assert.deepEqual(d.accept(row),snap([b],2));
+});
+test('a missing delta with renumbered sequence still fails the previous digest check',()=>{
+ const write=writer(),d=new ScanDecoder(),a=coin('A'),b=coin('B');
+ const r0=write(snap([a],0),t);write(snap([a,b],1),t+60000);
+ const r2=write(snap([b],2),t+120000);d.accept(r0);
+ assert.throws(()=>d.accept({...r2,data:{...r2.data,number:2,delta_number:1}}),/CHECKPOINT_CHAIN_BROKEN/);
+});

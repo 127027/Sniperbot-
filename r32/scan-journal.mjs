@@ -30,7 +30,7 @@ function apply(a,p){
 }
 function evidence(c){const m=c.market??{};return {chain:c.chain,address:c.address,pool_address:m.pool??null,market_source:m.observation_kind??null,source_url:m.market_source??null,retrieved_at:m.retrieved_at??null,updated_at:c.last_refresh??null,price_usd:m.price_usd??null,liquidity_usd:m.liquidity_usd??null,volume_1h_usd:m.volume_1h_usd??null};}
 export class ScanEncoder{
- constructor(interval=CHECKPOINT_INTERVAL_MS){if(!Number.isSafeInteger(interval)||interval<=0)throw Error('INVALID_CHECKPOINT_INTERVAL');this.interval=interval;this.previous=null;this.number=0;this.checkpointAt=null;this.deltaCount=0;}
+ constructor(interval=CHECKPOINT_INTERVAL_MS){if(!Number.isSafeInteger(interval)||interval<=0)throw Error('INVALID_CHECKPOINT_INTERVAL');this.interval=interval;this.previous=null;this.number=0;this.checkpointAt=null;this.deltaCount=0;this.lastObservedAt=null;}
  prepare(snapshot,at,removedReasons=new Map()){
   const current=copy(snapshot),next=candidates(current),prev=this.previous;
   const number=this.number+1,digest=hash(current),previous_digest=prev?hash(prev):null;
@@ -39,7 +39,7 @@ export class ScanEncoder{
   for(const [k,c] of old)if(!next.has(k))removed.push({...evidence(c),reason:removedReasons.get(c.address)??null});
   const common={format:1,number,previous_digest,digest,at};
   let data;
-  if(checkpoint)data={...common,checkpoint_at:at,prev_checkpoint_at:this.checkpointAt,delta_count_expected:this.deltaCount,delta_count_present:this.deltaCount,complete:true,snapshot:current,removed};
+  if(checkpoint)data={...common,checkpoint_at:at,prev_checkpoint_at:this.checkpointAt,delta_count_expected:this.deltaCount,delta_count_present:this.deltaCount,complete:true,observed_scan_count:prev?this.deltaCount+1:0,observed_span_ms:prev?Math.max(0,this.lastObservedAt-this.checkpointAt):0,observation_interval_start:this.checkpointAt,observation_interval_end:this.lastObservedAt,snapshot:current,removed};
   else{
    const added=[],changed=[];
    for(const [k,c] of next){if(!old.has(k))added.push({evidence:evidence(c),candidate:c});else{const patch=diff(old.get(k),c);if(patch)changed.push({evidence:evidence(c),patch});}}
@@ -47,7 +47,7 @@ export class ScanEncoder{
    data={...common,checkpoint_at:this.checkpointAt,delta_number:this.deltaCount+1,added,changed,removed,order:[...next.keys()],meta:diff(oldMeta,meta),snapshot_order:Object.keys(current)};
   }
   // Commit encoder state only after journal append succeeds.
-  return {kind:checkpoint?'scan_checkpoint':'scan_delta',data,commit:()=>{this.previous=current;this.number=number;if(checkpoint){this.checkpointAt=at;this.deltaCount=0;}else this.deltaCount++;}};
+  return {kind:checkpoint?'scan_checkpoint':'scan_delta',data,commit:()=>{this.previous=current;this.number=number;this.lastObservedAt=at;if(checkpoint){this.checkpointAt=at;this.deltaCount=0;}else this.deltaCount++;}};
  }
 }
 export class ScanDecoder{

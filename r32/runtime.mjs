@@ -127,7 +127,7 @@ export class Pilot {
   async hourlyReport(){
     const at=this.clock(),end=Math.floor(at/3600000)*3600000,start=end-3600000;
     if(this.lastHourlyReport===start||start<0)return null;
-    let count=0,market=null,merge=null;
+    let count=0,market=null,merge=null,scanCount=0,firstScanAt=null,lastScanAt=null;
     const receipts=new Map([1,2,3,4,5].map(dot=>[dot,{last:null,count:0,feed:new Set(),queue:new Set()}]));
     const advisories=new Map(),decisions=[],decoder=new ScanDecoder();
     await readRecordsWindow(this.recorder.dir,{start:Math.max(0,start-this.recorder.scanEncoder.interval),end},r=>{
@@ -138,6 +138,7 @@ export class Pilot {
       if(r.kind==='scan_delta'&&!snapshot)throw Error('CHECKPOINT_CHAIN_BROKEN');
       count++;
       if(isScan){
+        scanCount++;firstScanAt=firstScanAt===null?r.at:Math.min(firstScanAt,r.at);lastScanAt=lastScanAt===null?r.at:Math.max(lastScanAt,r.at);
         const s=snapshot;
         market=s?{ts:s.ts,coverage:s.coverage,candidates:s.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null;
       }
@@ -163,6 +164,8 @@ export class Pilot {
     const positions=this.state.positions;
     const report={at,hour_start:start,hour_end:end,coverage_status:count?'OBSERVED_ONLY':'NO_JOURNAL_DATA',
       journal_rows:count,dots,market,
+      observed_scan_count:scanCount,observed_span_ms:scanCount?lastScanAt-firstScanAt:0,
+      first_scan_at:firstScanAt,last_scan_at:lastScanAt,
       received_advisories:[...advisories.values()],merge,
       entry_decisions:decisions,trades,
       pnl:{realized_eur:sales.every(h=>Number.isFinite(h.pnl))?sales.reduce((n,h)=>n+h.pnl,0):null,

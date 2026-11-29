@@ -162,3 +162,18 @@ test('pilot scanner writes fresh fixture observations with no extra provider cal
  assert.deepEqual(bot.state,initial);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('hourly report counts observed scans across sessions independently of chain completeness',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-coverage-'));let clock=now+1000;
+ try{
+  const opts={dir,clock:()=>clock};let bot=new Pilot(opts);await bot.init();
+  const snapshot={mode:'PAPER_ONLY',ts:1,candidates:[],coverage:{identities:0}};
+  bot.recorder.appendScan(snapshot);clock+=60000;bot.recorder.appendScan({...snapshot,ts:2});
+  clock=now+20*60000;bot=new Pilot(opts);await bot.init();
+  bot.recorder.appendScan({...snapshot,ts:3});
+  clock=now+3600000;const report=(await bot.hourlyReport()).data;
+  assert.equal(report.observed_scan_count,3);
+  assert.equal(report.observed_span_ms,20*60000-1000);
+  assert.equal(report.market.ts,3);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
