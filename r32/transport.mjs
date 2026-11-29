@@ -4,10 +4,12 @@ import {promisify} from 'node:util';
 const exec=promisify(execFile);
 const BASE='https://api.github.com/repos/127027/Sniperbot-/contents/';
 export const DATA_BRANCH='r32-data';
+import {verifyEvidence} from './mint-evidence.mjs';
 import {POLICY} from './decision.mjs';
 const num=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
 const mint=x=>typeof x==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
-export function buildQueue(snapshot,now){
+export function buildQueue(snapshot,now,evidence=new Map(),attempts=new Map()){
+ const fields=c=>{const ev=verifyEvidence(evidence,{chain:c.chain,address:c.address,now});const attempt=attempts.get(c.chain+':'+c.address);return {mint_identity:ev.reason==='OK'?ev.identity:attempt||evidence.has(c.chain+':'+c.address)?'UNKNOWN':null,mint_identity_source:ev.source??null,mint_identity_checked_at:ev.observed_at??(attempt?new Date(attempt.at).toISOString():null),mint_identity_slot:ev.slot??null,mint_identity_ttl_until:ev.ttl_until??null,mint_identity_reason:ev.reason==='OK'?'OK':attempt?.reason??ev.reason};};
  const confirmed=c=>['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market?.observation_kind);
  const candidates=(snapshot.candidates??[]).filter(c=>c.chain==='solana'&&mint(c.address)&&!c.market_stale&&c.market&&confirmed(c)&&
    Number.isFinite(Date.parse(c.market.retrieved_at))&&Date.parse(c.market.retrieved_at)<=now&&now-Date.parse(c.market.retrieved_at)<=300000)
@@ -58,7 +60,8 @@ export function buildQueue(snapshot,now){
   gate_from_seed_only:ready.filter(c=>!c.market.liquidity_confirmed).length,
   market_gates_met:ready.length,early_research:early.length,unknown_liquidity:unknown.length,below_research_liquidity:low.length,
   published_market_gates_met:selected.filter(c=>c.research_lane==='MARKET_GATES_MET').length},
- candidates:selected,status:'MARKET_OBSERVATIONS_NOT_TRADE_SIGNALS'};
+ candidates:selected.map(c=>({...c,...fields(c)})),
+ evidence_only:[...new Set([...evidence.keys(),...attempts.keys()])].filter(k=>k.startsWith('solana:')).map(k=>({chain:'solana',address:k.slice(7)})).filter(c=>mint(c.address)&&!selected.some(s=>s.address===c.address)).map(c=>({...c,...fields(c),market:null,lane:'EVIDENCE_ONLY'})).sort((a,b)=>Date.parse(b.mint_identity_checked_at??'1970-01-01')-Date.parse(a.mint_identity_checked_at??'1970-01-01')).slice(0,120),status:'MARKET_OBSERVATIONS_NOT_TRADE_SIGNALS'};
 }
 export class Transport{
  constructor({fetcher=fetch,tokenProvider=async()=>process.env.R32_GH_TOKEN||(await exec('gh',['auth','token'],{timeout:10000,windowsHide:true})).stdout.trim()}={}){
@@ -104,8 +107,8 @@ export class Transport{
   const [manifest,scorecard]=await Promise.all([read('r32/control/dot-schedule.json'),read('r32/signals/scorecard.json')]);
   return {manifest,scorecard};
  }
- async publish(snapshot,now){
-  const path='r32/local/queue.json',payload=buildQueue(snapshot,now);
+ async publish(snapshot,now,evidence,attempts){
+  const path='r32/local/queue.json',payload=buildQueue(snapshot,now,evidence,attempts);
   for(let attempt=0;attempt<2;attempt++){
    const old=await this.request(path);
    if(!old.ok&&old.status!==404)throw Error('QUEUE_READ_HTTP_'+old.status);

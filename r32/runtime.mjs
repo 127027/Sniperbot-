@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {Scanner,upsert,normalize} from './scanner.mjs';
-import {inspectMint} from './risk.mjs';
+import {MintWorker,ProbeBudget} from './mint-checker.mjs';
+import {loadEvidence} from './mint-evidence.mjs';
+import {buildQueue} from './transport.mjs';
+import {inspectMint,inspectMintIdentity} from './risk.mjs';
 import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
@@ -70,7 +73,7 @@ export function gatedFetch(fetcher=fetch){
 }
 export class Pilot {
   constructor({dir,clock=Date.now,scanner,readNarratives=async()=>({mode:'PAPER_ONLY',leads:[]}),
-      getFx,inspect,quoteRoundtrip,quoteExit,fetcher=fetch,readSignals=async()=>[]}){
+      getFx,inspect,quoteRoundtrip,quoteExit,fetcher=fetch,readSignals=async()=>[],inspectIdentity}){
     this.dir=dir;this.clock=clock;fs.mkdirSync(dir,{recursive:true});
     this.file=path.join(dir,'portfolio-pilot.json');
     this.state=read(this.file,fresh());
@@ -92,6 +95,9 @@ export class Pilot {
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
     this.buys=[];this.blocked=[];this.busy={};this.recorder=new Recorder(dir,{clock});this.save(this.state);
     this.record('session_start',{initial:this.state});
+    this.mintEvidence=loadEvidence(dir,clock());
+    this.mintWorker=new MintWorker({dir,evidence:this.mintEvidence,budget:new ProbeBudget(dir),clock,
+      inspect:inspectIdentity??(a=>inspectMintIdentity(a,(u,o)=>limited(u,o,-10),clock)),canRun:()=>!this.busy.entries&&!this.busy.exits});
   }
   save(s){atomic(this.file,s);this.state=s;}
   record(kind,data){try{return this.recorder.append(kind,data);}catch(e){this.diag.errors.recorder=String(e.message);throw e;}}
@@ -149,6 +155,16 @@ export class Pilot {
       this.diag.holder_last_slot=e.holder_slot;
       this.diag.holder_last_scope=e.scope??null;
     }
+  }
+  async identityTick(){
+    return this.guard('mint_worker',async()=>{
+      const merged=this.currentSignals(),now=this.clock();
+      const discovered=merged.new_identities.map(n=>({...n,prio:n.has_thesis?1:n.dots?.length>1?3:4}));
+      const gates=buildQueue(this.scanner.snapshot(),now).candidates.filter(c=>c.research_lane==='MARKET_GATES_MET').map(c=>({...c,prio:2}));
+      this.mintWorker.enqueue([...discovered,...gates]);
+      await this.mintWorker.tick();
+      this.diag.mint_worker=this.mintWorker.diagnostics();
+    });
   }
   async entries(){return this.guard('entries',async()=>{
     const start=this.clock(),hour=Math.floor(start/3600000);

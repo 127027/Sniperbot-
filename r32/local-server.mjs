@@ -11,7 +11,7 @@ const root=path.dirname(fileURLToPath(import.meta.url));
 const dir=process.env.R32_DATA_DIR||path.join(process.env.LOCALAPPDATA||os.homedir(),'MemeSniperR32');
 const transport=new Transport();
 const bot=new Pilot({dir,readSignals:()=>transport.readSignals()});
-bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','mint-evidence.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','pilot-dashboard.html']
+bot.diag.code_version=createHash('sha256').update(['local-server.mjs','runtime.mjs','scanner.mjs','decision.mjs','providers.mjs','risk.mjs','mint-evidence.mjs','mint-checker.mjs','recorder.mjs','signals.mjs','transport.mjs','feed-watchdog.mjs','pilot-dashboard.html']
   .map(f=>fs.readFileSync(path.join(root,f))).reduce((a,b)=>Buffer.concat([a,b]))).digest('hex');
 const host='127.0.0.1:3030',origin='http://'+host;
 const server=http.createServer((req,res)=>{
@@ -48,8 +48,19 @@ async function watchTick(){
    dots:rows,alarm_count:rows.filter(r=>r.alarm).length};
  });
 }
-async function publish(){
- await bot.guard('publish',async()=>{bot.diag.queue=await transport.publish(bot.scanner.snapshot(),Date.now());});
+let lastPublished=0,lastEvidenceHash=null;
+function evidenceSnapshot(now){
+ const ev=new Map(bot.mintEvidence),attempts=new Map(bot.mintWorker.attempts);
+ const hash=createHash('sha256').update(JSON.stringify([...ev].sort())).update(JSON.stringify([...attempts].sort())).digest('hex');
+ return {ev,attempts,hash};
+}
+async function publish(onlyChanged=false){
+ await bot.guard('publish',async()=>{
+  const now=Date.now(),{ev,attempts,hash}=evidenceSnapshot(now);
+  if(onlyChanged&&(hash===lastEvidenceHash||now-lastPublished<120000))return;
+  bot.diag.queue=await transport.publish(bot.scanner.snapshot(),now,ev,attempts);
+  lastPublished=Date.now();lastEvidenceHash=hash;
+ });
 }
 async function entryTick(){
  if(!ready||bot.busy.entries||bot.busy.signals)return;
@@ -65,4 +76,6 @@ server.listen(3030,'127.0.0.1',()=>{
  setInterval(()=>void entryTick(),60000);
  setInterval(()=>void watchTick(),60000);
  setInterval(()=>void publish(),600000);
+ setInterval(()=>{if(ready)void bot.identityTick();},15000);
+ setInterval(()=>{if(ready)void publish(true);},15000);
 });
