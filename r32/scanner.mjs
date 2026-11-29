@@ -82,33 +82,95 @@ export function normalize(address,pairs,now) {
     provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',
     status:'INDICATIVE_NOT_EXECUTABLE'};
 }
+export function retryAfterUntil(raw,answeredAt){
+  if(typeof raw!=='string'||!raw.trim())return answeredAt+60000;
+  const sec=Number(raw);
+  if(Number.isFinite(sec)&&sec>=0)return answeredAt+Math.max(60,sec)*1000;
+  const date=Date.parse(raw);
+  return Number.isFinite(date)?Math.max(answeredAt+60000,date):answeredAt+60000;
+}
+const liquidityKey=(address,pool)=>'solana:'+address+':'+pool;
 export class Scanner {
-  constructor({fetcher=fetch,clock=Date.now,universe=new Map(),backoff={}}={}) {
+  constructor({fetcher=fetch,clock=Date.now,universe=new Map(),backoff={},pending_liquidity=[]}={}) {
     this.fetcher=fetcher; this.clock=clock; this.universe=universe; this.backoff=backoff;
     // Invalidate legacy untyped observations, including persisted discovery rows.
     for(const c of this.universe.values()) if(c.market&&!['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind)){
       delete c.market;c.last_refresh=0;c.last_attempt=0;c.last_error='LEGACY_MARKET_REQUIRES_REFRESH';
     }
+    this.pending_liquidity=new Map();
+    for(const p of Array.isArray(pending_liquidity)?pending_liquidity:[]){
+      if(p?.chain==='solana'&&valid(p.address)&&MINT.test(p.pool??'')&&Number.isFinite(p.created_at))
+        this.pending_liquidity.set(liquidityKey(p.address,p.pool),p);
+    }
     this.errors=[]; this.receipts=[]; this.busy=false;
     this.batchBudget=10; this.maxBatchBudget=50;
   }
-  async request(url) {
+  async request(url,priority=0) {
     const host=new URL(url).hostname, now=this.clock();
     if((this.backoff[host]??0)>now) throw Error('RATE_BACKOFF '+host);
     const r=await this.fetcher(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),
-      headers:{accept:'application/json'}});
+      headers:{accept:'application/json'}},priority);
     if(r.status===429) {
-      const raw=r.headers?.get('retry-after'), sec=Number(raw);
-      const delay=raw && Number.isFinite(sec)?Math.max(60,sec)*1000:Math.max(60000,Date.parse(raw)-now||0);
-      this.backoff[host]=now+delay;
+      const answeredAt=this.clock();
+      this.backoff[host]=retryAfterUntil(r.headers?.get('retry-after'),answeredAt);
     }
     if(!r.ok) throw Error('HTTP '+r.status+' '+host);
     return r.json();
+  }
+  collectPending(){
+    const now=this.clock();
+    for(const [key,p] of this.pending_liquidity){
+      if(!this.universe.has(p.address)||now-p.created_at>TTL)this.pending_liquidity.delete(key);
+    }
+    for(const c of this.universe.values()){
+      if(!c.market||c.market.liquidity_usd!=null||!MINT.test(c.market.pool??'')||now-c.last_refresh>300000)continue;
+      const key=liquidityKey(c.address,c.market.pool);
+      if(!this.pending_liquidity.has(key))this.pending_liquidity.set(key,{chain:'solana',address:c.address,pool:c.market.pool,created_at:now});
+    }
+  }
+  async refreshPending(start,attemptedKeys){
+    this.collectPending();
+    const pending=[...this.pending_liquidity.entries()].filter(([k])=>!attemptedKeys.has(k))
+      .sort((a,b)=>(a[1].last_attempt??0)-(b[1].last_attempt??0));
+    for(let i=0;i<Math.min(pending.length,120);i+=30){
+      if(this.clock()-start>=50000)break;
+      const gecko=(this.backoff['api.geckoterminal.com']??0)<=this.clock();
+      if(!gecko&&(this.backoff['api.dexscreener.com']??0)>this.clock())break;
+      const group=pending.slice(i,i+30);
+      const url=gecko?gt+'pools/multi/'+[...new Set(group.map(([,p])=>p.pool))].join(','):
+        ds+'tokens/v1/solana/'+[...new Set(group.map(([,p])=>p.address))].join(',');
+      for(const [key,p] of group){attemptedKeys.add(key);p.last_attempt=this.clock();}
+      try{
+        const data=await this.request(url,5),at=this.clock();
+        const leads=gecko?extract(data,{url,kind:'trending'},at):null;
+        if(!gecko&&!Array.isArray(data))throw Error('INVALID_PAIRS_RESPONSE');
+        let matched=0;
+        for(const [key,p] of group){
+          const c=this.universe.get(p.address);
+          let row=null;
+          if(gecko){
+            const lead=leads.find(x=>x.address===p.address&&x.seed?.pool===p.pool);
+            if(lead){
+              const {observed_at,fetched_at,source,kind,executable,...values}=lead.seed;
+              row={...values,symbol:c?.market?.pool===p.pool?c.market.symbol??null:null,retrieved_at:new Date(at).toISOString(),
+                observation_kind:'GECKO_EXACT_POOL',market_source:url,provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',status:'INDICATIVE_NOT_EXECUTABLE'};
+            }
+          }else row=normalize(p.address,data.filter(x=>x.pairAddress===p.pool),at);
+          if(!row||!Number.isFinite(row.liquidity_usd)||row.liquidity_usd<0)continue;
+          // Never overwrite a different selected pool or mix source snapshots.
+          if(c?.market?.pool===p.pool){c.market=row;c.last_refresh=at;delete c.last_error;}
+          this.pending_liquidity.delete(key);matched++;
+        }
+        this.receipts.push({url,at:new Date(at).toISOString(),requested:group.length,matched,kind:'liquidity_fallback'});
+      }catch(e){this.errors.push({url,error:String(e.message)});}
+    }
   }
   async cycle() {
     if(this.busy) return {status:'BUSY'};
     this.busy=true; this.errors=[]; this.receipts=[];
     try {
+      const attemptedLiquidity=new Set(),cycleStarted=this.clock();
+      await this.refreshPending(cycleStarted,attemptedLiquidity);
       for(const src of sources) {
         try {
           const leads=extract(await this.request(src.url),src,this.clock());
@@ -117,7 +179,6 @@ export class Scanner {
         } catch(e) {this.errors.push({url:src.url,error:String(e.message)});}
       }
       prune(this.universe,this.clock());
-      const cycleStarted=this.clock();
       const batch=nextBatch(this.universe,this.batchBudget*30,this.clock());
       let failed=false, attempted=0;
       for(let i=0;i<batch.length;i+=30) {
@@ -153,30 +214,7 @@ export class Scanner {
           this.errors.push({url,error:String(e.message)});
         }
       }
-      // Bounded secondary source for exact pools with missing DEX liquidity.
-      // Retain source-specific complete snapshots; never infer missing liquidity.
-      const missing=[...this.universe.values()].filter(c=>c.market&&c.market.liquidity_usd==null&&
-        MINT.test(c.market.pool??'')&&this.clock()-c.last_refresh<=300000)
-        .sort((a,b)=>(a.last_liquidity_attempt??0)-(b.last_liquidity_attempt??0));
-      for(let i=0;i<Math.min(missing.length,120);i+=30){
-        if((this.backoff['api.geckoterminal.com']??0)>this.clock()||this.clock()-cycleStarted>=50000)break;
-        const group=missing.slice(i,i+30), pools=[...new Set(group.map(c=>c.market.pool))];
-        const url=gt+'pools/multi/'+pools.join(',');
-        for(const c of group)c.last_liquidity_attempt=this.clock();
-        try{
-          const leads=extract(await this.request(url),{url,kind:'trending'},this.clock());
-          let matched=0;
-          for(const c of group){
-            const lead=leads.find(x=>x.address===c.address&&x.seed?.pool===c.market.pool);
-            if(!lead)continue;
-            const {observed_at,fetched_at,source,kind,executable,...values}=lead.seed;
-            c.market={...values,symbol:c.market.symbol??null,retrieved_at:new Date(this.clock()).toISOString(),
-              observation_kind:'GECKO_EXACT_POOL',market_source:url,provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',status:'INDICATIVE_NOT_EXECUTABLE'};
-            c.last_refresh=this.clock();delete c.last_error;matched++;
-          }
-          this.receipts.push({url,at:new Date(this.clock()).toISOString(),requested:group.length,matched,kind:'liquidity_fallback'});
-        }catch(e){this.errors.push({url,error:String(e.message)});}
-      }
+      await this.refreshPending(cycleStarted,attemptedLiquidity);
       if(failed || (this.backoff['api.dexscreener.com']??0)>this.clock() || this.clock()-cycleStarted>=50000) this.batchBudget=Math.max(2,Math.floor(this.batchBudget/2));
       else if(attempted===this.batchBudget) this.batchBudget=Math.min(this.maxBatchBudget,this.batchBudget+5);
       return this.snapshot();
@@ -187,7 +225,7 @@ export class Scanner {
     const entries=[...this.universe.values()].map(c=>({...c,
       market_stale:!c.market || !['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind) || !!c.last_error || now-c.last_refresh>300000}));
     return {mode:'PAPER_ONLY',scope:'SOLANA_DISCOVERY_PILOT',ts:Math.floor(now/1000),
-      candidates:entries,backoff:this.backoff,errors:this.errors,receipts:this.receipts,
+      candidates:entries,backoff:this.backoff,pending_liquidity:[...this.pending_liquidity.values()],errors:this.errors,receipts:this.receipts,
       coverage:{identities:entries.length,fresh_market:entries.filter(c=>!c.market_stale).length},
       refresh_budget:{addresses_per_cycle:this.batchBudget*30,max_addresses_per_cycle:this.maxBatchBudget*30},
       status:'OBSERVATION_ONLY'};
@@ -197,7 +235,7 @@ export async function runLocalScanner(dir,once=false) {
   fs.mkdirSync(dir,{recursive:true});
   const file=path.join(dir,'universe.json');
   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{candidates:[],backoff:{}};
-  const scanner=new Scanner({universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff});
+  const scanner=new Scanner({universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
   do {
     const result=await scanner.cycle();
     fs.writeFileSync(file+'.tmp',JSON.stringify(result,null,2));
