@@ -25,7 +25,7 @@ try {
   const codeHash=crypto.createHash('sha256');
   for(const name of codeFiles)codeHash.update(fs.readFileSync(path.join(stage,'r32',name)));
   const codeVersion=codeHash.digest('hex');
-  fs.writeFileSync(path.join(stage,'code_version.txt'),codeVersion+'\\n');
+  fs.writeFileSync(path.join(stage,'code_version.txt'),codeVersion+'\n');
 
   const files=[];
   function walk(dir,base=''){
@@ -37,7 +37,7 @@ try {
   }
   walk(stage);
   const manifest={code_version:codeVersion,files,manifest_note:'Manifest hashes every packaged file except itself; self-hashing is intentionally excluded.'};
-  fs.writeFileSync(path.join(stage,'SHA256-MANIFEST.json'),JSON.stringify(manifest,null,2)+'\\n');
+  fs.writeFileSync(path.join(stage,'SHA256-MANIFEST.json'),JSON.stringify(manifest,null,2)+'\n');
 
   fs.rmSync(dist,{recursive:true,force:true});fs.mkdirSync(dist,{recursive:true});
   const zip=path.join(dist,'R32-PAPER-ONLY.zip');
@@ -46,17 +46,17 @@ try {
 
   const zipList=spawnSync('unzip',['-Z1',zip],{encoding:'utf8'});
   if(zipList.status!==0)throw new Error('ZIP_LIST_FAILED');
-  const names=zipList.stdout.split(/\\r?\\n/).filter(Boolean);
+  const names=zipList.stdout.split(/\r?\n/).filter(Boolean);
   for(const required of ['START.bat','r32/paper.mjs','r32/decision.mjs','r32/scan-journal.mjs','r32/journal-benchmark.mjs','SHA256-MANIFEST.json','code_version.txt']){
     if(!names.includes(required))throw new Error('ZIP_MISSING_REQUIRED_FILE '+required);
   }
   if(names.some(n=>path.basename(n)==='Windows_R32_Pilot.bat'))throw new Error('ZIP_CONTAINS_LEGACY_STARTUP');
-  const manifest=JSON.parse(fs.readFileSync(path.join(extracted,'SHA256-MANIFEST.json'),'utf8'));
-  if(manifest.code_version!==codeVersion)throw new Error('MANIFEST_CODE_VERSION_MISMATCH');
-  const listed=new Set(manifest.files.map(x=>x.name));
+  const extractedManifest=JSON.parse(fs.readFileSync(path.join(extracted,'SHA256-MANIFEST.json'),'utf8'));
+  if(extractedManifest.code_version!==codeVersion)throw new Error('MANIFEST_CODE_VERSION_MISMATCH');
+  const listed=new Set(extractedManifest.files.map(x=>x.name));
   const actual=names.filter(n=>!n.endsWith('/')).filter(n=>n!=='SHA256-MANIFEST.json');
   if(actual.length!==listed.size||actual.some(n=>!listed.has(n)))throw new Error('MANIFEST_FILE_SET_MISMATCH');
-  for(const item of manifest.files){
+  for(const item of extractedManifest.files){
     const file=path.join(extracted,item.name);
     if(!fs.existsSync(file))throw new Error('MANIFEST_FILE_MISSING '+item.name);
     if(fs.statSync(file).size!==item.size||hashFile(file)!==item.sha256)throw new Error('MANIFEST_HASH_MISMATCH '+item.name);
@@ -73,5 +73,5 @@ try {
 
   fs.copyFileSync(path.join(extracted,'SHA256-MANIFEST.json'),path.join(dist,'SHA256-MANIFEST.json'));
   fs.copyFileSync(path.join(extracted,'code_version.txt'),path.join(dist,'code_version.txt'));
-  console.log(JSON.stringify({phase:'zip_extraction_acceptance',pass:true,zip:'dist/R32-PAPER-ONLY.zip',code_version:codeVersion,manifest_files:manifest.files.length,zip_entries:names.length,zip_contains_start_bat:true,zip_contains_legacy_pilot_bat:false,zip_extracted_imports:true,zip_extracted_benchmark:true,manifest_verified:true}));
+  console.log(JSON.stringify({phase:'zip_extraction_acceptance',pass:true,zip:'dist/R32-PAPER-ONLY.zip',code_version:codeVersion,manifest_files:extractedManifest.files.length,zip_entries:names.length,zip_contains_start_bat:true,zip_contains_legacy_pilot_bat:false,zip_extracted_imports:true,zip_extracted_benchmark:true,manifest_verified:true}));
 } finally {fs.rmSync(tmp,{recursive:true,force:true});}

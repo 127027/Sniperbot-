@@ -18,6 +18,7 @@ jobs:
       - run: node runner/test.mjs
       - run: node --test runner/*.test.mjs
       - run: node --check r32/server.mjs
+      - run: node --check .github/scripts/package-r32.mjs
       - run: node --test r32/*.test.mjs
       - run: node --max-semi-space-size=8 --max-old-space-size=128 r32/journal-benchmark.mjs --synthetic
       - name: Build ZIP, extract it, verify manifest and run packaged benchmark
