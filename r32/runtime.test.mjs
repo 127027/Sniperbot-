@@ -140,3 +140,25 @@ test('hourly archive retains received advice, recorded decisions and paper sales
  assert.equal(r.dots[0].status,'MISSING');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('pilot scanner writes fresh fixture observations with no extra provider calls or portfolio changes',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-market-wire-'));
+ let clock=now,calls=0,liquidity=50000;
+ const {Scanner}=await import('./scanner.mjs'),p='C'.repeat(32);
+ const fetcher=async url=>{calls++;return {ok:true,status:200,json:async()=>url.includes('/pools/multi/')?{data:[]}:url.includes('geckoterminal')?{data:[{relationships:{base_token:{data:{id:'solana_'+a}}}}]}:url.includes('/tokens/v1/')?[{chainId:'solana',baseToken:{address:a},pairAddress:p,priceUsd:'1',liquidity:{usd:liquidity}}]:[]};};
+ try{
+ const baseline=new Scanner({fetcher,clock:()=>clock});await baseline.cycle();const expectedCalls=calls;calls=0;
+ const bot=new Pilot({dir,clock:()=>clock,scanner:new Scanner({fetcher,clock:()=>clock})});
+ const initial=structuredClone(bot.state);
+ await bot.scan();assert.equal(calls,expectedCalls);
+ const rows=()=>readRecords(path.join(dir,'records'));
+ assert.equal(rows().filter(r=>r.kind==='market').length,1);
+ assert.equal(rows().filter(r=>r.kind==='first_seen').length,1);
+ clock+=60000;liquidity=null;await bot.scan();
+ const m=rows().filter(r=>r.kind==='market');
+ assert.equal(m.length,2);assert.equal(m[1].data.liquidity_usd,null);
+ assert.equal(m[1].data.retrieved_at,new Date(clock).toISOString());
+ assert.equal(bot.scanner.universe.get(a).market.liquidity_usd,50000);
+ assert.deepEqual(bot.state,initial);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
