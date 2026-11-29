@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {Pilot,narrativeMap} from './runtime.mjs';
+import {Pilot,narrativeMap,gatedFetch} from './runtime.mjs';
 import {USDC} from './providers.mjs';
 import {RISK_SCOPE} from './risk.mjs';
 import {readRecords,replay} from './recorder.mjs';
@@ -75,4 +75,27 @@ test('quality migration persists across restart and supports explicit rollback',
  fs.writeFileSync(path.join(dir,'quality-policy-local.json'),'bad');
  assert.equal(new Pilot({dir,clock:()=>now}).qualityPolicy.quality_parts_enforced,true);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('scheduler serves waiting exit, entry, liquidity, discovery and worker in priority order',async()=>{
+ let time=now;let release;const calls=[];
+ const fetcher=async url=>{calls.push(new URL(url).pathname);if(url.endsWith('/running'))await new Promise(r=>{release=r;});return {ok:true,status:200};};
+ const limited=gatedFetch(fetcher,{clock:()=>time,sleep:async ms=>{time+=ms;}});
+ const base='https://api.dexscreener.com/';
+ const running=limited(base+'running',{},0);
+ await Promise.resolve();assert.equal(typeof release,'function');
+ const pending=[limited(base+'discovery',{},0),limited(base+'worker',{},-10),limited(base+'entry',{},10),limited(base+'liquidity',{},5),limited(base+'exit',{},20)];
+ release();await Promise.all([running,...pending]);
+ assert.deepEqual(calls,['/running','/exit','/entry','/liquidity','/discovery','/worker']);
+});
+test('Gecko response backoff does not impede DEX entry or exit checks',async()=>{
+ let time=now;const calls=[];
+ const limited=gatedFetch(async url=>{calls.push(url);if(url.includes('geckoterminal')){time+=3000;return {ok:false,status:429,headers:{get:()=> '60'}};}return {ok:true,status:200};},{clock:()=>time,sleep:async ms=>{time+=ms;}});
+ const gecko='https://api.geckoterminal.com/test',dex='https://api.dexscreener.com/test';
+ assert.equal((await limited(gecko,{},5)).status,429);
+ time=now+60000;await assert.rejects(limited(gecko,{},5),/RATE_BACKOFF/);
+ assert.equal((await limited(dex,{},10)).status,200);
+ assert.equal((await limited(dex,{},20)).status,200);
+ assert.equal(calls.filter(x=>x===gecko).length,1);
+ time=now+63000;assert.equal((await limited(gecko,{},5)).status,429);
 });
