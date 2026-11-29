@@ -1,6 +1,8 @@
 // Diagnostic only: an operator-maintained schedule manifest is not an automation API.
 // Times are UTC. A lease prevents stale schedule information from creating alarms.
 export const GRACE_MS=10*60000;
+// Bounded early-start allowance; run_at alone cannot prove scheduler slot identity.
+export const EARLY_MS=3*60000;
 const time=x=>typeof x==='string'?Date.parse(x):NaN;
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/i.test(x);
 const okTransport=x=>['FETCHED','NOT_MODIFIED'].includes(x);
@@ -21,7 +23,7 @@ export function watchFeeds(manifest,receipts,now){
   const latest=first+(interval?Math.floor((now-first)/interval)*interval:0);
   // Keep the last overdue slot visible during the next slot's grace period if it has not been satisfied.
   const read=time(r?.read_at),run=time(r?.run_at);
-  const received=(slot)=>sha(r?.sha)&&Number.isFinite(run)&&run>=slot&&run<=read&&read<=now&&Number.isFinite(read)&&now-read<=5*60000;
+  const received=(slot)=>sha(r?.sha)&&Number.isFinite(run)&&run>=slot-EARLY_MS&&run<=read&&read<=now&&Number.isFinite(read)&&now-read<=5*60000;
   const expected=interval&&latest>first&&now<latest+GRACE_MS&&!received(latest-interval)?latest-interval:latest;
   const extra={expected_at:new Date(expected).toISOString(),deadline_at:new Date(expected+GRACE_MS).toISOString()};
   const due=now>=expected+GRACE_MS;

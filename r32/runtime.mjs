@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {Scanner,upsert,normalize} from './scanner.mjs';
+import {Scanner,upsert,normalize,retryAfterUntil} from './scanner.mjs';
 import {MintWorker,ProbeBudget} from './mint-checker.mjs';
 import {loadEvidence,verifyEvidence} from './mint-evidence.mjs';
 import {buildQueue} from './transport.mjs';
@@ -10,10 +10,18 @@ import {inspectMint,inspectMintIdentity} from './risk.mjs';
 import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
-import {Recorder} from './recorder.mjs';
-import {mergeSignals} from './signals.mjs';
+import {Recorder,readRecords} from './recorder.mjs';
+import {mergeSignals,validAdvisory} from './signals.mjs';
+import {buildTopN,freshInputs,feedKey,rankVerdict,TOP_N,TOP_N_EXIT_ENABLED} from './top-n.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const iso=t=>new Date(t).toISOString();
+const blobSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/i.test(x)?x:null;
+export function feedReceipt(dot,packet,seenAt,freshValid){
+ const status=packet?.transport_status??'UNKNOWN',ok=['FETCHED','NOT_MODIFIED'].includes(status);
+ return {dot,sha:ok?blobSha(packet?.sha):null,queue_sha:ok?blobSha(packet?.feed?.queue_sha):null,
+  transport_status:status,read_at:packet?.read_at??seenAt,run_at:ok?packet?.feed?.run_at??null:null,
+  fresh_valid:ok&&freshValid===true,error:packet?.error??null};
+}
 const rank=c=>Math.max(-50,Math.min(200,Number.isFinite(c.market.change_1h_pct)?c.market.change_1h_pct:0))/200+
   Math.log10(1+c.market.volume_1h_usd)/10+Math.log10(1+c.market.liquidity_usd)/10-(c.promoted?0.1:0);
 const recent=(t,n,max)=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=n&&n-Date.parse(t)<=max;
@@ -40,32 +48,31 @@ export function narrativeMap(feed,now){
 }
 // One request queue per provider, with exit requests ahead of entry requests.
 // Limits are conservative pilot defaults, not a guarantee of provider entitlement.
-export function gatedFetch(fetcher=fetch){
+export function gatedFetch(fetcher=fetch,{clock=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}={}){
   const hosts=new Map();
   return (url,opts={},priority=0)=>new Promise((resolve,reject)=>{
     const host=new URL(url).hostname;
     if(!hosts.has(host))hosts.set(host,{queue:[],running:false,next:0,backoffUntil:0});
-    const h=hosts.get(host);if(h.backoffUntil>Date.now()){reject(Error('RATE_BACKOFF '+host));return;}h.queue.push({url,opts,priority,resolve,reject});
+    const h=hosts.get(host);if(h.backoffUntil>clock()){reject(Error('RATE_BACKOFF '+host));return;}h.queue.push({url,opts,priority,resolve,reject});
     if(h.running)return;
     h.running=true;
     void (async()=>{
       try{
         while(h.queue.length){
-          await new Promise(r=>setTimeout(r,Math.max(0,h.next-Date.now())));
+          await sleep(Math.max(0,h.next-clock()));
           h.queue.sort((a,b)=>b.priority-a.priority);
           const q=h.queue.shift();
           try{
             // Start timeout after rate-limit queue, not while waiting in queue.
             const r=await fetcher(q.url,{...q.opts,signal:AbortSignal.timeout(10000)});
-            h.next=Date.now()+(host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
+            h.next=clock()+(host==='api.geckoterminal.com'?6500:host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
             if(r.status===429){
-              const v=r.headers?.get('retry-after'), seconds=Number(v);
-              h.next=Date.now()+Math.max(60000,v&&Number.isFinite(seconds)?seconds*1000:Date.parse(v)-Date.now()||0);
+              h.next=retryAfterUntil(r.headers?.get('retry-after'),clock());
               h.backoffUntil=h.next;
               for(const pending of h.queue.splice(0))pending.reject(Error('RATE_BACKOFF '+host));
             }
             q.resolve(r);
-          }catch(e){h.next=Date.now()+1000;q.reject(e);}
+          }catch(e){h.next=clock()+1000;q.reject(e);}
         }
       }finally{h.running=false;}
     })();
@@ -82,19 +89,25 @@ export class Pilot {
       this.state.positions.some(p=>p.model!=='QUOTED_PAPER_USDC_USD_PARITY'))
       throw Error('INVALID_PILOT_PORTFOLIO');
     const old=read(path.join(dir,'universe-pilot.json'),{candidates:[],backoff:{}});
-    const limited=gatedFetch(fetcher),normal=(u,o)=>limited(u,o,0),exit=(u,o)=>limited(u,o,10);
-    this.scanner=scanner??new Scanner({fetcher:normal,clock,
-      universe:new Map(old.candidates.map(c=>[c.address,c])),backoff:old.backoff});
+    const limited=gatedFetch(fetcher),normal=(u,o)=>limited(u,o,0),entry=(u,o)=>limited(u,o,10),exit=(u,o)=>limited(u,o,20);
+    this.recorder=new Recorder(dir,{clock});
+    this.scanner=scanner??new Scanner({fetcher:limited,clock,recorder:this.recorder,
+      universe:new Map(old.candidates.map(c=>[c.address,c])),backoff:old.backoff,pending_liquidity:old.pending_liquidity});
+    this.scanner.recorder=this.recorder;
+    this.scanner.isHeld=(chain,address)=>this.state.positions.some(p=>p.chain===chain&&p.address===address);
     this.readNarratives=readNarratives;this.readSignals=readSignals;this.signalFeeds=[];this.getFx=getFx??(()=>fxReference(normal));
-    this.inspect=inspect??(a=>inspectMint(a,normal));
-    this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,normal,async()=>{}));
+    this.inspect=inspect??(a=>inspectMint(a,entry));
+    this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,entry,async()=>{}));
     this.quoteExit=quoteExit??((a,q)=>routeQuote(a,USDC,q,exit));
     this.diag={started_at:iso(clock()),loops:{},errors:{},narrative_sha:null,mode:'PAPER_ONLY',
       holder_config:process.env.R32_HELIUS_API_KEY?.trim()?'CONFIGURED':'NOT_CONFIGURED',
       holder_provider:process.env.R32_HELIUS_API_KEY?.trim()?'HELIUS_CONFIGURED_NOT_YET_VERIFIED':'HOLDER_PROVIDER_REQUIRED'};
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
-    this.buys=[];this.blocked=[];this.busy={};this.recorder=new Recorder(dir,{clock});this.save(this.state);
+    this.buys=[];this.blocked=[];this.busy={};this.save(this.state);
     this.record('session_start',{initial:this.state});
+    this.topNFile=path.join(dir,'top-n.json');
+    try{this.topN=read(this.topNFile,null);}catch{this.topN=null;}
+    if(this.topN?.version!==1||this.topN?.mode!=='PAPER_ONLY'||!Array.isArray(this.topN?.entries))this.topN=null;
     this.qualityPolicy={quality_parts_enforced:false};
     this.qualityPolicyFile=path.join(dir,'quality-policy-local.json');
     try{const p=read(this.qualityPolicyFile,null);if(p&&!this.setQualityPolicy(p,false))throw Error('INVALID_QUALITY_POLICY');}
@@ -106,6 +119,47 @@ export class Pilot {
   }
   save(s){atomic(this.file,s);this.state=s;}
   record(kind,data){try{return this.recorder.append(kind,data);}catch(e){this.diag.errors.recorder=String(e.message);throw e;}}
+  recordReceipts(receipts,at=this.clock()){
+    return this.record('feed_receipts',{at,receipts});
+  }
+  hourlyReport(){
+    const at=this.clock(),end=Math.floor(at/3600000)*3600000,start=end-3600000;
+    if(this.lastHourlyReport===start||start<0)return null;
+    const rows=readRecords(this.recorder.dir,{start,end}).filter(r=>r.at>=start&&r.at<end);
+    const latest=kind=>rows.findLast(r=>r.kind===kind)?.data;
+    const receipts=rows.filter(r=>r.kind==='feed_receipts').flatMap(r=>r.data.receipts);
+    const dots=[1,2,3,4,5].map(dot=>{
+      const all=receipts.filter(r=>r.dot===dot),last=all.at(-1)??null;
+      return {dot,status:!last?'MISSING':last.fresh_valid?'FRESH_VALID':'INVALID_OR_STALE',
+        receipt_count:all.length,last,feed_shas:[...new Set(all.map(r=>r.sha).filter(Boolean))],
+        queue_shas:[...new Set(all.map(r=>r.queue_sha).filter(Boolean))]};
+    });
+    const signalRows=rows.filter(r=>r.kind==='signals'),advisories=new Map();
+    for(const r of signalRows)for(const f of r.data.feeds??[])for(const a of Array.isArray(f.feed?.advisories)?f.feed.advisories:[]){
+      if(!a||typeof a!=='object')continue;
+      const key=JSON.stringify([f.expected_dot,f.sha,a.address,a.action,a.observed_at,a.rank]);
+      advisories.set(key,{dot:f.expected_dot,sha:f.sha??null,chain:a.chain,address:a.address,action:a.action,
+        rank:a.rank,observed_at:a.observed_at,thesis:a.thesis});
+    }
+    const decisions=rows.filter(r=>r.kind==='entry_summary').map(r=>({at:r.at,...r.data}));
+    const market=latest('scan')?.snapshot;
+    const trades=this.state.history.filter(h=>Date.parse(h.at)>=start&&Date.parse(h.at)<end);
+    const sales=trades.filter(h=>h.action==='SELL');
+    const positions=this.state.positions;
+    const report={at,hour_start:start,hour_end:end,coverage_status:rows.length?'OBSERVED_ONLY':'NO_JOURNAL_DATA',
+      journal_rows:rows.length,dots,market:market?{ts:market.ts,coverage:market.coverage,
+        candidates:market.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null,
+      received_advisories:[...advisories.values()],merge:latest('signals')?.merged??null,
+      entry_decisions:decisions,trades,
+      pnl:{realized_eur:sales.every(h=>Number.isFinite(h.pnl))?sales.reduce((n,h)=>n+h.pnl,0):null,
+        unrealized_as_of:at,unrealized_eur:positions.length===0?0:null,
+        unrealized_status:positions.length?'MARK_TIMESTAMP_NOT_VERIFIED':'NO_OPEN_POSITIONS'},
+      limitations:'Only locally observed data; missing internal Dot decisions cannot be reconstructed. Merge is last observed, not a boundary quote. Private local report.'};
+    const row=this.recorder.appendHourly(report);
+    this.lastHourlyReport=start;
+    this.diag.hourly_report={hour_start:start,status:row?'WRITTEN':'ALREADY_RECORDED'};
+    return row;
+  }
   toggle(){const enabled=!this.state.enabled;this.record('toggle',{enabled});this.save({...this.state,enabled});}
   async guard(name,fn){
     if(this.busy[name])return;
@@ -129,6 +183,7 @@ export class Pilot {
       for(const [address,n] of this.narratives){
         // Add candidates not discovered by the local sources; preserve original observation separately.
         if(!this.scanner.universe.has(address))upsert(this.scanner.universe,{address,source:n.meme_source,kind:'narrative'},this.clock());
+        this.scanner.observeDiscovery(this.scanner.universe.get(address));
       }
     }catch(e){errors.push('NARRATIVE '+e.message);}
     this.record('context',{fx:this.fx,narratives:[...this.narratives],errors});
@@ -147,20 +202,77 @@ export class Pilot {
     this.diag.signal_sources=merged.fresh_dots;
     this.diag.legacy_buys_without_parts=merged.legacy_buys_without_parts;
     this.diag.thesis_context_missing=merged.thesis_context_missing;
-    const seenAt=iso(this.clock());
-    this.diag.feed_receipts=this.signalFeeds.map(f=>({dot:f.expected_dot,sha:f.sha??null,
-      transport_status:f.transport_status??'UNKNOWN',read_at:seenAt,run_at:f.feed?.run_at??null,
-      fresh_valid:merged.fresh_dots.includes(f.expected_dot),error:f.error??null}));
+    const seen=this.clock(),seenAt=iso(seen);
+    this.diag.feed_receipts=[1,2,3,4].map(dot=>feedReceipt(dot,this.signalFeeds.find(f=>f.expected_dot===dot),seenAt,merged.fresh_dots.includes(dot)));
+    this.recordReceipts(this.diag.feed_receipts,seen);
+    for(const f of this.signalFeeds){
+      if(!merged.fresh_dots.includes(f.expected_dot))continue;
+      for(const a of f.feed.advisories){
+        if(!validAdvisory(a,seen)||Date.parse(a.observed_at)>Date.parse(f.feed.run_at))continue;
+        try{this.recorder.appendJudgment(f.expected_dot,a,blobSha(f.sha));}
+        catch(e){this.diag.errors.market_journal=String(e.message);}
+      }
+    }
     let adopted=0;
     for(const n of merged.new_identities){
       const old=this.scanner.universe.get(n.address);
       if(!old){upsert(this.scanner.universe,{address:n.address,source:n.source,kind:'dot'},this.clock());adopted++;}
       const c=this.scanner.universe.get(n.address);
+      this.scanner.observeDiscovery(c);
       if(c){c.dot_observed_at=n.observed_at;c.dot_source=n.source;c.dot_priority_until=Date.parse(n.observed_at)+90*60000;}
     }
     this.diag.adopted_new_identities=adopted;
     this.record('signals',{feeds:this.signalFeeds,merged});
   });}
+  topNTick(){
+    const now=this.clock(),inputs=freshInputs(this.signalFeeds,this.diag.feed_receipts??[],now),key=feedKey(inputs);
+    const old=this.topN,oldVersions=old?.feed_versions??[];
+    const versions=inputs.map(f=>[f.expected_dot,f.sha]);
+    // A dropped source alone is not an independent new research observation.
+    const newVersion=versions.some(([dot,sha])=>!oldVersions.some(([d,s])=>d===dot&&s===sha));
+    if(!old||key!==old.feed_key&&newVersion){
+      this.topN={...buildTopN({candidates:this.scanner.snapshot().candidates,feeds:inputs,positions:this.state.positions,now,
+        verifyEvidence:q=>verifyEvidence(this.mintEvidence,q),policy:this.qualityPolicy}),feed_versions:versions};
+      atomic(this.topNFile,this.topN);
+    }
+    const usable=this.topN?.feed_key===key&&inputs.length>=3&&recent(this.topN?.computed_at,now,15*60000)&&
+      this.topN.entries.every(e=>recent(e.market_retrieved_at,now,5*60000));
+    const snapshot=usable?this.topN:{...this.topN,complete:false};
+    this.diag.top_n={mode:'SHADOW_ONLY',enabled:TOP_N_EXIT_ENABLED,complete:snapshot.complete===true,
+      snapshot_id:snapshot.snapshot_id??null,judged_candidates:snapshot.judged_candidates??0,verdicts:[]};
+    // Persist only confirmation metadata. No balance, size, history or order mutation.
+    let changed=false;
+    const positions=this.state.positions.map(p=>{
+      const {verdict,rank}=rankVerdict(snapshot,p,now);
+      this.diag.top_n.verdicts.push({id:p.id,verdict,rank:rank?.rank??null});
+      if(verdict==='IN'||verdict==='UNKNOWN'){
+        if(!p.left_topn_id)return p;
+        const {left_topn_id,left_topn_feed_key,left_topn_versions,left_topn_market_at,...rest}=p;
+        changed=true;return rest;
+      }
+      if(verdict==='FIRST'){
+        changed=true;return {...p,left_topn_id:snapshot.snapshot_id,left_topn_feed_key:key,
+          left_topn_versions:versions,left_topn_market_at:rank.market_retrieved_at};
+      }
+      if(verdict!=='CONFIRMED'||!versions.some(([dot,sha])=>!(p.left_topn_versions??[]).some(([d,s])=>d===dot&&s===sha))||
+        Date.parse(rank.market_retrieved_at)<=Date.parse(p.left_topn_market_at))return p;
+      this.recorder.loadMarketIndex();
+      const market=this.recorder.marketLast.get(p.chain+':'+p.address);
+      if(!market||market.pool_address!==rank.pool_address||!recent(market.retrieved_at,now,5*60000)||
+        !Number.isFinite(market.price_usd)||market.price_usd<=0)return p;
+      const event_key=JSON.stringify([p.id,p.at,p.left_topn_id]);
+      if(!readRecords(this.recorder.dir,{start:Number.isFinite(Date.parse(p.at))?Date.parse(p.at):null})
+        .some(r=>r.kind==='shadow_exit'&&r.data?.event_key===event_key)){
+        this.record('shadow_exit',{chain:p.chain,address:p.address,rule:'EXIT_LEFT_TOP_N',rank:rank.rank,top_n:TOP_N,
+          snapshot_id:snapshot.snapshot_id,first_snapshot_id:p.left_topn_id,price_usd:market.price_usd,
+          pool_address:market.pool_address,market_retrieved_at:market.retrieved_at,at:now,executed:false,
+          reason_not_executed:'SHADOW_MODE',event_key});
+      }
+      return p;
+    });
+    if(changed)this.save({...this.state,positions});
+    return snapshot;
+  }
   noteHolderCheck(e){
     if(e?.holder_provider==='HELIUS'&&e.risk==='PASS'&&e.source==='https://mainnet.helius-rpc.com/'&&Number.isSafeInteger(e.holder_slot)&&e.holder_slot>0&&recent(e.observed_at,this.clock(),300000)){
       this.diag.holder_provider='HELIUS_VERIFIED';
@@ -196,8 +308,9 @@ export class Pilot {
           this.state.positions.some(p=>p.id===identity(sig))||
           this.state.history.some(h=>h.id===identity(sig)&&h.action==='BUY'&&Math.floor(Date.parse(h.at)/3600000)===hour))continue;
         const url='https://api.dexscreener.com/tokens/v1/solana/'+sig.address;
-        const pairs=await this.scanner.request(url);
+        const pairs=await this.scanner.request(url,10);
         const market=normalize(sig.address,pairs,this.clock());
+        this.scanner.observeMarket(sig.chain,sig.address,market,true);
         const c={chain:sig.chain,address:sig.address,dot_signal:sig,fx:this.fx,market,market_stale:!market};
         const early=qualify(c,this.clock()).filter(x=>!['RISK','ROUTE'].includes(x));
         if(early.length){this.blocked.push({address:sig.address,reasons:early});continue;}
@@ -230,8 +343,9 @@ export class Pilot {
       // Independent held-position market refresh, never depend on discovery retention.
       try{
         const url='https://api.dexscreener.com/tokens/v1/solana/'+p.address;
-        const pairs=await this.scanner.request(url);
+        const pairs=await this.scanner.request(url,20);
         market=normalize(p.address,pairs,this.clock());
+        this.scanner.observeMarket(p.chain,p.address,market,true);
       }catch(e){err=[err,String(e.message)].filter(Boolean).join('; ');}
       const now=this.clock(), evidence={quote,fx:this.fx,market,signal:this.currentSignals().sells.find(a=>a.address===p.address)};
       this.record('exit',{id:p.id,evidence,decision_at:now});
