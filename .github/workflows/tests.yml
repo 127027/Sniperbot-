@@ -19,3 +19,4 @@ jobs:
 
       - run: node --check r32/server.mjs
       - run: node --test r32/*.test.mjs
+      - run: node --max-semi-space-size=8 --max-old-space-size=128 r32/journal-benchmark.mjs --synthetic
