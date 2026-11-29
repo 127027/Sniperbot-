@@ -5,6 +5,7 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,21 +17,10 @@ jobs:
       - run: node --check runner/market.mjs
       - run: node runner/test.mjs
       - run: node --test runner/*.test.mjs
-
       - run: node --check r32/server.mjs
       - run: node --test r32/*.test.mjs
       - run: node --max-semi-space-size=8 --max-old-space-size=128 r32/journal-benchmark.mjs --synthetic
-      - name: Target-folder extraction-equivalent benchmark
-        run: |
-          target="$(mktemp -d)"
-          cp -R r32 "$target/r32"
-          cp START.bat "$target/START.bat"
-          cd "$target"
-          node --input-type=module -e "import {pathToFileURL} from 'node:url'; import path from 'node:path'; const names=['local-server.mjs','runtime.mjs','scanner.mjs','mint-checker.mjs','mint-evidence.mjs','transport.mjs','feed-watchdog.mjs','risk.mjs','providers.mjs','decision.mjs','paper.mjs','recorder.mjs','scan-journal.mjs','signals.mjs','top-n.mjs']; await Promise.all(names.map(name=>import(pathToFileURL(path.resolve('r32',name)))));"
-          cd -
-          node --max-semi-space-size=8 --max-old-space-size=128 "$target/r32/journal-benchmark.mjs" --synthetic
-          rm -rf "$target"
-      - name: Build verified PAPER_ONLY package
+      - name: Build ZIP, extract it, verify manifest and run packaged benchmark
         run: node .github/scripts/package-r32.mjs
       - uses: actions/upload-artifact@v4
         with:
