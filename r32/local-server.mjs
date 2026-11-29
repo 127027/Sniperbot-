@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {Pilot} from './runtime.mjs';
+import {Pilot,feedReceipt} from './runtime.mjs';
 import {Transport} from './transport.mjs';
 import {watchFeeds} from './feed-watchdog.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
@@ -37,9 +37,9 @@ async function watchTick(){
   const policyOk=qualityPolicy?.sha&&bot.setQualityPolicy(qualityPolicy.feed);
   bot.diag.quality_policy={status:policyOk?'VALID':'MISSING_OR_INVALID_RETAIN_LAST',sha:qualityPolicy?.sha??null,read_at:qualityPolicy?.read_at??null,enforced:bot.qualityPolicy?.quality_parts_enforced===true};
   const now=Date.now(),run=Date.parse(scorecard.feed?.run_at),read=Date.parse(scorecard.read_at);
-  const scorecardReceipt={dot:5,sha:scorecard.sha,read_at:scorecard.read_at,run_at:scorecard.feed?.run_at??null,
-   transport_status:scorecard.transport_status,error:scorecard.error,
-   fresh_valid:scorecard.feed?.version===1&&scorecard.feed?.mode==='PAPER_ONLY'&&Array.isArray(scorecard.feed?.feed_checks)&&Number.isFinite(run)&&run<=read&&now-run<=90*60000};
+  const scorecardReceipt=feedReceipt(5,scorecard,new Date(now).toISOString(),
+   scorecard.feed?.version===1&&scorecard.feed?.mode==='PAPER_ONLY'&&Array.isArray(scorecard.feed?.feed_checks)&&Number.isFinite(run)&&run<=read&&now-run<=90*60000);
+  bot.recordReceipts([scorecardReceipt],now);
   const receipts=[...(bot.diag.feed_receipts??[]),scorecardReceipt];
   for(const r of receipts){
    if(['FETCHED','NOT_MODIFIED'].includes(r.transport_status)&&r.sha)lastReceived.set(r.dot,{sha:r.sha,run_at:r.run_at,read_at:r.read_at,fresh_valid:r.fresh_valid});
@@ -77,6 +77,7 @@ server.listen(3030,'127.0.0.1',()=>{
  setInterval(()=>void bot.exits(),60000);
  setInterval(()=>void entryTick(),60000);
  setInterval(()=>void watchTick(),60000);
+ setInterval(()=>{if(ready)void bot.guard('hourly_report',()=>bot.hourlyReport());},15000);
  setInterval(()=>void publish(),600000);
  setInterval(()=>{if(ready)void bot.identityTick();},15000);
  setInterval(()=>{if(ready)void publish(true);},15000);
