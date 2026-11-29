@@ -12,6 +12,7 @@ import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
 import {Recorder,readRecords} from './recorder.mjs';
 import {mergeSignals,validAdvisory} from './signals.mjs';
+import {buildTopN,freshInputs,feedKey,rankVerdict,TOP_N,TOP_N_EXIT_ENABLED} from './top-n.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const iso=t=>new Date(t).toISOString();
 const blobSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/i.test(x)?x:null;
@@ -104,6 +105,9 @@ export class Pilot {
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
     this.buys=[];this.blocked=[];this.busy={};this.save(this.state);
     this.record('session_start',{initial:this.state});
+    this.topNFile=path.join(dir,'top-n.json');
+    try{this.topN=read(this.topNFile,null);}catch{this.topN=null;}
+    if(this.topN?.version!==1||this.topN?.mode!=='PAPER_ONLY'||!Array.isArray(this.topN?.entries))this.topN=null;
     this.qualityPolicy={quality_parts_enforced:false};
     this.qualityPolicyFile=path.join(dir,'quality-policy-local.json');
     try{const p=read(this.qualityPolicyFile,null);if(p&&!this.setQualityPolicy(p,false))throw Error('INVALID_QUALITY_POLICY');}
@@ -220,6 +224,55 @@ export class Pilot {
     this.diag.adopted_new_identities=adopted;
     this.record('signals',{feeds:this.signalFeeds,merged});
   });}
+  topNTick(){
+    const now=this.clock(),inputs=freshInputs(this.signalFeeds,this.diag.feed_receipts??[],now),key=feedKey(inputs);
+    const old=this.topN,oldVersions=old?.feed_versions??[];
+    const versions=inputs.map(f=>[f.expected_dot,f.sha]);
+    // A dropped source alone is not an independent new research observation.
+    const newVersion=versions.some(([dot,sha])=>!oldVersions.some(([d,s])=>d===dot&&s===sha));
+    if(!old||key!==old.feed_key&&newVersion){
+      this.topN={...buildTopN({candidates:this.scanner.snapshot().candidates,feeds:inputs,positions:this.state.positions,now,
+        verifyEvidence:q=>verifyEvidence(this.mintEvidence,q),policy:this.qualityPolicy}),feed_versions:versions};
+      atomic(this.topNFile,this.topN);
+    }
+    const usable=this.topN?.feed_key===key&&inputs.length>=3&&recent(this.topN?.computed_at,now,15*60000)&&
+      this.topN.entries.every(e=>recent(e.market_retrieved_at,now,5*60000));
+    const snapshot=usable?this.topN:{...this.topN,complete:false};
+    this.diag.top_n={mode:'SHADOW_ONLY',enabled:TOP_N_EXIT_ENABLED,complete:snapshot.complete===true,
+      snapshot_id:snapshot.snapshot_id??null,judged_candidates:snapshot.judged_candidates??0,verdicts:[]};
+    // Persist only confirmation metadata. No balance, size, history or order mutation.
+    let changed=false;
+    const positions=this.state.positions.map(p=>{
+      const {verdict,rank}=rankVerdict(snapshot,p,now);
+      this.diag.top_n.verdicts.push({id:p.id,verdict,rank:rank?.rank??null});
+      if(verdict==='IN'||verdict==='UNKNOWN'){
+        if(!p.left_topn_id)return p;
+        const {left_topn_id,left_topn_feed_key,left_topn_versions,left_topn_market_at,...rest}=p;
+        changed=true;return rest;
+      }
+      if(verdict==='FIRST'){
+        changed=true;return {...p,left_topn_id:snapshot.snapshot_id,left_topn_feed_key:key,
+          left_topn_versions:versions,left_topn_market_at:rank.market_retrieved_at};
+      }
+      if(verdict!=='CONFIRMED'||!versions.some(([dot,sha])=>!(p.left_topn_versions??[]).some(([d,s])=>d===dot&&s===sha))||
+        Date.parse(rank.market_retrieved_at)<=Date.parse(p.left_topn_market_at))return p;
+      this.recorder.loadMarketIndex();
+      const market=this.recorder.marketLast.get(p.chain+':'+p.address);
+      if(!market||market.pool_address!==rank.pool_address||!recent(market.retrieved_at,now,5*60000)||
+        !Number.isFinite(market.price_usd)||market.price_usd<=0)return p;
+      const event_key=JSON.stringify([p.id,p.at,p.left_topn_id]);
+      if(!readRecords(this.recorder.dir,{start:Number.isFinite(Date.parse(p.at))?Date.parse(p.at):null})
+        .some(r=>r.kind==='shadow_exit'&&r.data?.event_key===event_key)){
+        this.record('shadow_exit',{chain:p.chain,address:p.address,rule:'EXIT_LEFT_TOP_N',rank:rank.rank,top_n:TOP_N,
+          snapshot_id:snapshot.snapshot_id,first_snapshot_id:p.left_topn_id,price_usd:market.price_usd,
+          pool_address:market.pool_address,market_retrieved_at:market.retrieved_at,at:now,executed:false,
+          reason_not_executed:'SHADOW_MODE',event_key});
+      }
+      return p;
+    });
+    if(changed)this.save({...this.state,positions});
+    return snapshot;
+  }
   noteHolderCheck(e){
     if(e?.holder_provider==='HELIUS'&&e.risk==='PASS'&&e.source==='https://mainnet.helius-rpc.com/'&&Number.isSafeInteger(e.holder_slot)&&e.holder_slot>0&&recent(e.observed_at,this.clock(),300000)){
       this.diag.holder_provider='HELIUS_VERIFIED';
