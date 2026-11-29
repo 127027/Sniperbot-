@@ -29,7 +29,10 @@ export function mergeSignals(inputs,now){
   for(const n of (Array.isArray(f.new_identities)?f.new_identities.slice(0,30):[])){
    if(validIdentity(n)&&https(n.source)&&recent(n.observed_at,now)&&time(n.observed_at)<=time(f.run_at)){
     const old=newIdentities.get(n.address);
-    if(!old||time(n.observed_at)>time(old.observed_at))newIdentities.set(n.address,{chain:'solana',address:n.address,source:n.source,observed_at:n.observed_at,dot:expected_dot});
+    const dots=[...new Set([...(old?.dots??[]),expected_dot])];
+    const has_thesis=old?.has_thesis===true||nonempty(n.thesis)||Array.isArray(f.research)&&f.research.some(r=>r.address===n.address&&r.chain==='solana'&&r.verdict==='PROPOSE_BUY'&&nonempty(r.thesis));
+    const latest=!old||time(n.observed_at)>time(old.observed_at)?{chain:'solana',address:n.address,source:n.source,observed_at:n.observed_at,dot:expected_dot}:old;
+    newIdentities.set(n.address,{...latest,dots,has_thesis});
    }
   }
   let buyCount=0;
