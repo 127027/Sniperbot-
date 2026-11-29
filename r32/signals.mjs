@@ -66,6 +66,8 @@ export function mergeSignals(inputs,now,{verifyEvidence,policy=DEFAULT_POLICY}={
    if(!validAdvisory(a,now)||time(a.observed_at)>time(f.run_at)||a.action==='BUY'&&++buyCount>10){
     rejected.push({dot:expected_dot,address:a?.address??null,reason:'INVALID_ADVISORY'});continue;
    }
+   // Adjustment metadata is owned exclusively by the local validator.
+   if(Object.hasOwn(a,'quality_adjustment')){const {quality_adjustment,...clean}=a;a=clean;}
    if(a.action==='BUY'){
     const strength=a.address_confirmation_strength;
     if(strength==='TECHNICAL_CONFIRMED'){
