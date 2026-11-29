@@ -38,3 +38,13 @@ test('seed and legacy discovery cannot create a market gate',()=>{
  assert.equal(q.candidates.find(x=>x.address===c).market.liquidity_confirmed,true);
  assert.equal(q.candidates.some(x=>x.address===b),false);
 });
+
+test('quality policy uses separate fixed control path and never enters signal feeds',async()=>{
+ const paths=[];const policy={version:1,mode:'PAPER_ONLY',quality_parts_enforced:true};
+ const t=new Transport({tokenProvider:async()=>'fixture',fetcher:async url=>{
+  paths.push(url);return {ok:true,status:200,headers:{get:()=>null},json:async()=>({sha:'a'.repeat(40),content:Buffer.from(JSON.stringify(url.includes('quality-policy.json')?policy:{})).toString('base64')})};
+ }});
+ const r=await t.readControl();assert.deepEqual(r.qualityPolicy.feed,policy);assert.equal(paths.length,3);
+ assert.ok(paths.some(u=>u.endsWith('/r32/control/quality-policy.json?ref=r32-data')));
+ paths.length=0;await t.readSignals();assert.equal(paths.length,4);assert.ok(paths.every(u=>u.includes('/r32/signals/dot-')));
+});
