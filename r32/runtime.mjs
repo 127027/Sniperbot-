@@ -10,10 +10,17 @@ import {inspectMint,inspectMintIdentity} from './risk.mjs';
 import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
-import {Recorder} from './recorder.mjs';
+import {Recorder,readRecords} from './recorder.mjs';
 import {mergeSignals} from './signals.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const iso=t=>new Date(t).toISOString();
+const blobSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/i.test(x)?x:null;
+export function feedReceipt(dot,packet,seenAt,freshValid){
+ const status=packet?.transport_status??'UNKNOWN',ok=['FETCHED','NOT_MODIFIED'].includes(status);
+ return {dot,sha:ok?blobSha(packet?.sha):null,queue_sha:ok?blobSha(packet?.feed?.queue_sha):null,
+  transport_status:status,read_at:packet?.read_at??seenAt,run_at:ok?packet?.feed?.run_at??null:null,
+  fresh_valid:ok&&freshValid===true,error:packet?.error??null};
+}
 const rank=c=>Math.max(-50,Math.min(200,Number.isFinite(c.market.change_1h_pct)?c.market.change_1h_pct:0))/200+
   Math.log10(1+c.market.volume_1h_usd)/10+Math.log10(1+c.market.liquidity_usd)/10-(c.promoted?0.1:0);
 const recent=(t,n,max)=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=n&&n-Date.parse(t)<=max;
@@ -105,6 +112,47 @@ export class Pilot {
   }
   save(s){atomic(this.file,s);this.state=s;}
   record(kind,data){try{return this.recorder.append(kind,data);}catch(e){this.diag.errors.recorder=String(e.message);throw e;}}
+  recordReceipts(receipts,at=this.clock()){
+    return this.record('feed_receipts',{at,receipts});
+  }
+  hourlyReport(){
+    const at=this.clock(),end=Math.floor(at/3600000)*3600000,start=end-3600000;
+    if(this.lastHourlyReport===start||start<0)return null;
+    const rows=readRecords(this.recorder.dir,{start,end}).filter(r=>r.at>=start&&r.at<end);
+    const latest=kind=>rows.findLast(r=>r.kind===kind)?.data;
+    const receipts=rows.filter(r=>r.kind==='feed_receipts').flatMap(r=>r.data.receipts);
+    const dots=[1,2,3,4,5].map(dot=>{
+      const all=receipts.filter(r=>r.dot===dot),last=all.at(-1)??null;
+      return {dot,status:!last?'MISSING':last.fresh_valid?'FRESH_VALID':'INVALID_OR_STALE',
+        receipt_count:all.length,last,feed_shas:[...new Set(all.map(r=>r.sha).filter(Boolean))],
+        queue_shas:[...new Set(all.map(r=>r.queue_sha).filter(Boolean))]};
+    });
+    const signalRows=rows.filter(r=>r.kind==='signals'),advisories=new Map();
+    for(const r of signalRows)for(const f of r.data.feeds??[])for(const a of Array.isArray(f.feed?.advisories)?f.feed.advisories:[]){
+      if(!a||typeof a!=='object')continue;
+      const key=JSON.stringify([f.expected_dot,f.sha,a.address,a.action,a.observed_at,a.rank]);
+      advisories.set(key,{dot:f.expected_dot,sha:f.sha??null,chain:a.chain,address:a.address,action:a.action,
+        rank:a.rank,observed_at:a.observed_at,thesis:a.thesis});
+    }
+    const decisions=rows.filter(r=>r.kind==='entry_summary').map(r=>({at:r.at,...r.data}));
+    const market=latest('scan')?.snapshot;
+    const trades=this.state.history.filter(h=>Date.parse(h.at)>=start&&Date.parse(h.at)<end);
+    const sales=trades.filter(h=>h.action==='SELL');
+    const positions=this.state.positions;
+    const report={at,hour_start:start,hour_end:end,coverage_status:rows.length?'OBSERVED_ONLY':'NO_JOURNAL_DATA',
+      journal_rows:rows.length,dots,market:market?{ts:market.ts,coverage:market.coverage,
+        candidates:market.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null,
+      received_advisories:[...advisories.values()],merge:latest('signals')?.merged??null,
+      entry_decisions:decisions,trades,
+      pnl:{realized_eur:sales.every(h=>Number.isFinite(h.pnl))?sales.reduce((n,h)=>n+h.pnl,0):null,
+        unrealized_as_of:at,unrealized_eur:positions.length===0?0:null,
+        unrealized_status:positions.length?'MARK_TIMESTAMP_NOT_VERIFIED':'NO_OPEN_POSITIONS'},
+      limitations:'Only locally observed data; missing internal Dot decisions cannot be reconstructed. Merge is last observed, not a boundary quote. Private local report.'};
+    const row=this.recorder.appendHourly(report);
+    this.lastHourlyReport=start;
+    this.diag.hourly_report={hour_start:start,status:row?'WRITTEN':'ALREADY_RECORDED'};
+    return row;
+  }
   toggle(){const enabled=!this.state.enabled;this.record('toggle',{enabled});this.save({...this.state,enabled});}
   async guard(name,fn){
     if(this.busy[name])return;
@@ -146,10 +194,9 @@ export class Pilot {
     this.diag.signal_sources=merged.fresh_dots;
     this.diag.legacy_buys_without_parts=merged.legacy_buys_without_parts;
     this.diag.thesis_context_missing=merged.thesis_context_missing;
-    const seenAt=iso(this.clock());
-    this.diag.feed_receipts=this.signalFeeds.map(f=>({dot:f.expected_dot,sha:f.sha??null,
-      transport_status:f.transport_status??'UNKNOWN',read_at:seenAt,run_at:f.feed?.run_at??null,
-      fresh_valid:merged.fresh_dots.includes(f.expected_dot),error:f.error??null}));
+    const seen=this.clock(),seenAt=iso(seen);
+    this.diag.feed_receipts=[1,2,3,4].map(dot=>feedReceipt(dot,this.signalFeeds.find(f=>f.expected_dot===dot),seenAt,merged.fresh_dots.includes(dot)));
+    this.recordReceipts(this.diag.feed_receipts,seen);
     let adopted=0;
     for(const n of merged.new_identities){
       const old=this.scanner.universe.get(n.address);
