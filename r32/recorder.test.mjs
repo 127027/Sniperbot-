@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {replay,Recorder,readRecords} from './recorder.mjs';
+import {replay,Recorder,readRecords,shouldWrite} from './recorder.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,5 +27,46 @@ test('recorder respects explicit event time and deduplicates delayed hourly repo
  const restarted=new Recorder(dir,{clock:()=>at+86400000});
  assert.equal(restarted.appendHourly({at:at+86400000,hour_start:hour}),null);
  assert.equal(readRecords(path.join(dir,'records')).filter(r=>r.kind==='hourly_report').length,1);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+const mintA='A'.repeat(32),poolA='B'.repeat(32);
+const market=(at,extra={})=>({pool:poolA,price_usd:100,liquidity_usd:20000,volume_1h_usd:30000,observation_kind:'DEX_SCREENER_EXACT',retrieved_at:new Date(at).toISOString(),...extra});
+test('market journal thresholds, nulls, priority and restart dedup',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-market-'));let clock=t;
+ try{
+ let r=new Recorder(dir,{clock:()=>clock});
+ assert.ok(r.appendMarket('solana',mintA,market(clock)));
+ clock+=60000;assert.equal(r.appendMarket('solana',mintA,market(clock,{price_usd:100.4})),null);
+ r=new Recorder(dir,{clock:()=>clock});assert.equal(r.appendMarket('solana',mintA,market(clock,{price_usd:100.4})),null);
+ clock+=60000;assert.ok(r.appendMarket('solana',mintA,market(clock,{price_usd:100.6})));
+ clock+=300000;assert.ok(r.appendMarket('solana',mintA,market(clock,{price_usd:100.6})));
+ clock+=60000;const unknown=r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null}));
+ assert.equal(unknown.data.liquidity_usd,null);assert.equal(unknown.data.buys_5m,null);
+ clock+=60000;assert.equal(r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null,price_usd:200})),null);
+ assert.ok(r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null}),{priority:true}));
+ assert.equal(r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null}),{priority:true}),null);
+ clock+=900000;assert.ok(r.appendMarket('solana',mintA,market(clock,{liquidity_usd:null})));
+ assert.equal(r.appendMarket('solana',mintA,{...market(clock),retrieved_at:undefined}),null);
+ assert.equal(r.appendMarket('solana',mintA,market(clock+1)),null);
+ assert.equal(readRecords(r.dir).filter(x=>x.kind==='market').length,6);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('first discovery and judgment immutable across restart; replay counts observational events only',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-first-'));let clock=t;
+ try{
+ let r=new Recorder(dir,{clock:()=>clock});
+ const c={chain:'solana',address:mintA,first_seen:t,discovery_kinds:['profile']};
+ const a={chain:'solana',address:mintA,action:'BUY',observed_at:new Date(t).toISOString(),quality_score:35,rank:1};
+ assert.ok(r.appendFirstSeen(c));assert.ok(r.appendJudgment(2,a,null));
+ clock+=1000;r=new Recorder(dir,{clock:()=>clock});
+ assert.equal(r.appendFirstSeen(c),null);assert.equal(r.appendJudgment(2,a,null),null);
+ assert.ok(r.appendJudgment(3,{...a,quality_score:45},null));
+ assert.ok(r.appendMarket('solana',mintA,market(clock)));
+ r.append('shadow_exit',{executed:false});r.append('unknown_future_kind',{});
+ const rows=readRecords(r.dir),result=replay(rows,{start:t,end:clock+1,initial:fresh()});
+ assert.equal(result.counts.first_seen,1);assert.equal(result.counts.first_judged,1);
+ assert.equal(result.counts.dot_judged,1);assert.equal(result.counts.market,1);assert.equal(result.counts.shadow_exit,1);
+ assert.deepEqual(result.state,fresh());assert.equal(rows.find(x=>x.kind==='first_judged').data.quality_score,35);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
