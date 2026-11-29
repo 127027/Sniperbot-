@@ -44,3 +44,19 @@ test('fixture discovery -> narrative -> risk -> route -> buy -> pause -> exit ->
  assert.equal(c.state.enabled,false);c.toggle();await c.signals();await c.entries();assert.equal(c.state.positions.length,0);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('holder diagnostic reflects fresh actual Helius PASS, not key presence or identity probe',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-holder-'));
+ try{
+ const p=new Pilot({dir,clock:()=>now});
+ const initial=p.diag.holder_provider;
+ const proof={holder_provider:'HELIUS',source:'https://mainnet.helius-rpc.com/',risk:'PASS',holder_slot:100,scope:RISK_SCOPE,observed_at:at};
+ p.noteHolderCheck({...proof,risk:'UNKNOWN'});assert.equal(p.diag.holder_provider,initial);
+ p.noteHolderCheck({...proof,holder_slot:0});assert.equal(p.diag.holder_provider,initial);
+ p.noteHolderCheck({...proof,observed_at:new Date(now-300001).toISOString()});assert.equal(p.diag.holder_provider,initial);
+ p.noteHolderCheck(proof);assert.equal(p.diag.holder_provider,'HELIUS_VERIFIED');
+ assert.equal(p.diag.holder_verified_at,at);assert.equal(p.diag.holder_last_slot,100);
+ assert.equal(p.diag.holder_last_scope,RISK_SCOPE);
+ assert.equal(p.state.cash,50000);assert.deepEqual(p.state.history,[]);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

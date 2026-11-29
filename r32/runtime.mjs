@@ -86,7 +86,9 @@ export class Pilot {
     this.inspect=inspect??(a=>inspectMint(a,normal));
     this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,normal,async()=>{}));
     this.quoteExit=quoteExit??((a,q)=>routeQuote(a,USDC,q,exit));
-    this.diag={started_at:iso(clock()),loops:{},errors:{},narrative_sha:null,mode:'PAPER_ONLY'};
+    this.diag={started_at:iso(clock()),loops:{},errors:{},narrative_sha:null,mode:'PAPER_ONLY',
+      holder_config:process.env.R32_HELIUS_API_KEY?.trim()?'CONFIGURED':'NOT_CONFIGURED',
+      holder_provider:process.env.R32_HELIUS_API_KEY?.trim()?'HELIUS_CONFIGURED_NOT_YET_VERIFIED':'HOLDER_PROVIDER_REQUIRED'};
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
     this.buys=[];this.blocked=[];this.busy={};this.recorder=new Recorder(dir,{clock});this.save(this.state);
     this.record('session_start',{initial:this.state});
@@ -140,6 +142,14 @@ export class Pilot {
     this.diag.adopted_new_identities=adopted;
     this.record('signals',{feeds:this.signalFeeds,merged});
   });}
+  noteHolderCheck(e){
+    if(e?.holder_provider==='HELIUS'&&e.risk==='PASS'&&e.source==='https://mainnet.helius-rpc.com/'&&Number.isSafeInteger(e.holder_slot)&&e.holder_slot>0&&recent(e.observed_at,this.clock(),300000)){
+      this.diag.holder_provider='HELIUS_VERIFIED';
+      this.diag.holder_verified_at=e.observed_at;
+      this.diag.holder_last_slot=e.holder_slot;
+      this.diag.holder_last_scope=e.scope??null;
+    }
+  }
   async entries(){return this.guard('entries',async()=>{
     const start=this.clock(),hour=Math.floor(start/3600000);
     this.buys=[];this.blocked=[];
@@ -163,6 +173,7 @@ export class Pilot {
         const early=qualify(c,this.clock()).filter(x=>!['RISK','ROUTE'].includes(x));
         if(early.length){this.blocked.push({address:sig.address,reasons:early});continue;}
         c.risk_evidence=await this.inspect(c.address);
+        this.noteHolderCheck(c.risk_evidence);
         if(c.risk_evidence.risk!=='PASS'){this.blocked.push({address:c.address,reasons:['RISK'],detail:c.risk_evidence.error??c.risk_evidence.checks});continue;}
         c.roundtrip=await this.quoteRoundtrip(c.address,paperBudgetRaw(c.fx,this.clock()));
         const now=this.clock();
