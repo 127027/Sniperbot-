@@ -1,3 +1,4 @@
+import {validMintAddress} from './mint-evidence.mjs';
 // Read-only Solana RPC checks. PASS denotes scoped checks only, not token safety.
 const RPC='https://api.mainnet-beta.solana.com';
 const SPL='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -93,4 +94,34 @@ export async function inspectMint(address,fetcher=fetch,clock=Date.now,{heliusKe
     result.limitations='Conservative experimental account limits; pool accounts not excluded, wallet clustering, LP ownership, program behavior and actual sellability not established.';
     return done();
   }catch(e){const m=String(e.message);result.error=/RPC HTTP 429 getTokenLargestAccounts/.test(m)?'HOLDER_PROVIDER_RATE_LIMIT':m;result.retryable=/RPC HTTP 429|RPC HTTP 5|RPC_NETWORK/.test(m);return done();}
+}
+
+ // Identity only: no holder lookup, no risk clearance, no secret in output.
+export async function inspectMintIdentity(address,fetcher=fetch,clock=Date.now,{heliusKey=process.env.R32_HELIUS_API_KEY}={}){
+ const result={chain:'solana',address,identity:'UNKNOWN',source:null,slot:null,error:null};
+ const done=()=>({...result,observed_at:new Date(clock()).toISOString()});
+ if(!validMintAddress(address)){result.error='INVALID_MINT';return done();}
+ const configured=typeof heliusKey==='string'&&heliusKey.trim().length>0;
+ const url=configured?'https://mainnet.helius-rpc.com/?'+new URLSearchParams({'api-key':heliusKey.trim()}):RPC;
+ result.source=configured?'HELIUS_RPC':'PUBLIC_RPC';
+ try{
+  const a=await rpc('getAccountInfo',[address,{encoding:'jsonParsed',commitment:'confirmed'}],fetcher,url);
+  if(a.context.slot<=0||!Object.hasOwn(a,'value')){result.error='RPC_MALFORMED_RESPONSE';return done();}
+  result.slot=a.context.slot;
+  const v=a.value;
+  if(v===null){result.identity='INVALID';result.error='MINT_ACCOUNT_MISSING';return done();}
+  if(!v||typeof v!=='object'||!validMintAddress(v.owner)){result.error='RPC_MALFORMED_RESPONSE';return done();}
+  if(v.owner!==SPL&&v.owner!==TOKEN_2022){result.identity='INVALID';result.error='UNSUPPORTED_TOKEN_PROGRAM';return done();}
+  const p=v.data?.parsed,i=p?.info;
+  if(typeof p?.type!=='string'){result.error='MINT_PARSE_UNAVAILABLE';return done();}
+  if(p.type!=='mint'||i?.isInitialized===false){result.identity='INVALID';result.error='INVALID_PARSED_MINT';return done();}
+  if(i?.isInitialized!==true||!Number.isInteger(i.decimals)||i.decimals<0||i.decimals>255||!amount(i.supply)){
+   result.error='INCOMPLETE_MINT_FIELDS';return done();
+  }
+  result.identity='VERIFIED';result.token_program=v.owner;result.decimals=i.decimals;return done();
+ }catch(e){
+  const m=String(e?.message??'');
+  result.error=/RPC HTTP 429/.test(m)?'RPC_RATE_LIMIT':/RPC HTTP 401|RPC HTTP 403/.test(m)?'RPC_AUTH':/RPC_NETWORK|RPC HTTP 5/.test(m)?'RPC_UNAVAILABLE':'RPC_ERROR';
+  result.retryable=['RPC_RATE_LIMIT','RPC_UNAVAILABLE'].includes(result.error);return done();
+ }
 }
