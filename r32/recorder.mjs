@@ -11,8 +11,17 @@ export class Recorder{
   this.dir=path.join(dir,'records');this.clock=clock;this.session=session;this.seq=0;
   fs.mkdirSync(this.dir,{recursive:true});
  }
+ // Recover the hourly uniqueness key from the journal itself, not a separate
+ // marker that could be lost between append and marker update. Single writer.
+ appendHourly(data){
+  if(!safeTime(data?.at)||!safeTime(data?.hour_start)||data.hour_start%3600000!==0||
+    data.at<data.hour_start+3600000)throw Error('INVALID_HOURLY_WINDOW');
+  // Search all journal days: a delayed report can have been written after midnight.
+  if(readRecords(this.dir).some(r=>r.kind==='hourly_report'&&r.data?.hour_start===data.hour_start))return null;
+  return this.append('hourly_report',data);
+ }
  append(kind,data){
-  const at=data?.decision_at??this.clock();if(!safeTime(at))throw Error('INVALID_RECORD_TIME');
+  const at=data?.decision_at??data?.at??this.clock();if(!safeTime(at))throw Error('INVALID_RECORD_TIME');
   const row={version:VERSION,mode:'PAPER_ONLY',session:this.session,seq:++this.seq,at,kind,data};
   const file=path.join(this.dir,new Date(at).toISOString().slice(0,10)+'.jsonl');
   fs.appendFileSync(file,JSON.stringify(row)+'\n','utf8');return row;
