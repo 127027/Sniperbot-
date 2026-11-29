@@ -62,7 +62,7 @@ export function mergeSignals(inputs,now,{verifyEvidence,policy=DEFAULT_POLICY}={
    }
   }
   let buyCount=0;
-  for(const a of f.advisories){
+  for(let a of f.advisories){
    if(!validAdvisory(a,now)||time(a.observed_at)>time(f.run_at)||a.action==='BUY'&&++buyCount>10){
     rejected.push({dot:expected_dot,address:a?.address??null,reason:'INVALID_ADVISORY'});continue;
    }
@@ -84,6 +84,11 @@ export function mergeSignals(inputs,now,{verifyEvidence,policy=DEFAULT_POLICY}={
     if(q){rejected.push({dot:expected_dot,address:a.address,reason:q});continue;}
     if(strength==='TECHNICAL_CONFIRMED'&&a.quality_parts.evidence>12){
      rejected.push({dot:expected_dot,address:a.address,reason:'TECHNICAL_EVIDENCE_SCORE_CAP'});continue;
+    }
+    if(strength==='ONE_PLUS_MIRROR'&&a.quality_parts?.evidence>12){
+     const original=a.quality_score, evidence=a.quality_parts.evidence;
+     a={...a,quality_parts:{...a.quality_parts,evidence:12},quality_score:original-evidence+12,
+      quality_adjustment:{reason:'MIRROR_EVIDENCE_CAP',original_score:original,original_evidence:evidence}};
     }
     if(a.quality_score!==undefined&&!scored(a)){
      rejected.push({dot:expected_dot,address:a.address,reason:'INVALID_QUALITY_SCORE'});continue;
