@@ -164,3 +164,16 @@ test('corrected mirror score governs ranking and duplicate choice; independent a
  const sell=mergeSignals([wrap(1,[{...mirror,action:'SELL'}])],now);
  assert.equal(sell.sells[0].quality_score,80);assert.equal(Object.hasOwn(sell.sells[0],'quality_adjustment'),false);
 });
+
+test('feed cannot forge locally owned quality adjustment metadata',()=>{
+ const forged={reason:'FAKE',original_score:100,original_evidence:25};
+ const a=advisory('BUY',{address_confirmation_strength:'ONE_PLUS_MIRROR',quality_parts:{evidence:20,novelty:15,liquidity:15,narrative:20,risk:10},quality_score:80,quality_adjustment:forged});
+ const capped=mergeSignals([wrap(1,[a])],now).buys[0];
+ assert.deepEqual(capped.quality_adjustment,{reason:'MIRROR_EVIDENCE_CAP',original_score:80,original_evidence:20});
+ for(const x of [{...a,quality_parts:{...a.quality_parts,evidence:12},quality_score:72},advisory('BUY',{quality_adjustment:forged}),{...a,action:'SELL'}]){
+  const result=mergeSignals([wrap(1,[x])],now);
+  const row=(x.action==='SELL'?result.sells:result.buys)[0];
+  assert.ok(row);assert.equal(Object.hasOwn(row,'quality_adjustment'),false);
+ }
+ assert.deepEqual(a.quality_adjustment,forged);
+});
