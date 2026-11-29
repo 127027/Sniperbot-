@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {Scanner,upsert,normalize} from './scanner.mjs';
+import {Scanner,upsert,normalize,retryAfterUntil} from './scanner.mjs';
 import {MintWorker,ProbeBudget} from './mint-checker.mjs';
 import {loadEvidence,verifyEvidence} from './mint-evidence.mjs';
 import {buildQueue} from './transport.mjs';
@@ -40,32 +40,31 @@ export function narrativeMap(feed,now){
 }
 // One request queue per provider, with exit requests ahead of entry requests.
 // Limits are conservative pilot defaults, not a guarantee of provider entitlement.
-export function gatedFetch(fetcher=fetch){
+export function gatedFetch(fetcher=fetch,{clock=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}={}){
   const hosts=new Map();
   return (url,opts={},priority=0)=>new Promise((resolve,reject)=>{
     const host=new URL(url).hostname;
     if(!hosts.has(host))hosts.set(host,{queue:[],running:false,next:0,backoffUntil:0});
-    const h=hosts.get(host);if(h.backoffUntil>Date.now()){reject(Error('RATE_BACKOFF '+host));return;}h.queue.push({url,opts,priority,resolve,reject});
+    const h=hosts.get(host);if(h.backoffUntil>clock()){reject(Error('RATE_BACKOFF '+host));return;}h.queue.push({url,opts,priority,resolve,reject});
     if(h.running)return;
     h.running=true;
     void (async()=>{
       try{
         while(h.queue.length){
-          await new Promise(r=>setTimeout(r,Math.max(0,h.next-Date.now())));
+          await sleep(Math.max(0,h.next-clock()));
           h.queue.sort((a,b)=>b.priority-a.priority);
           const q=h.queue.shift();
           try{
             // Start timeout after rate-limit queue, not while waiting in queue.
             const r=await fetcher(q.url,{...q.opts,signal:AbortSignal.timeout(10000)});
-            h.next=Date.now()+(host==='api.geckoterminal.com'?6500:host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
+            h.next=clock()+(host==='api.geckoterminal.com'?6500:host==='api.jup.ag'?2200:host==='api.mainnet-beta.solana.com'?1100:250);
             if(r.status===429){
-              const v=r.headers?.get('retry-after'), seconds=Number(v);
-              h.next=Date.now()+Math.max(60000,v&&Number.isFinite(seconds)?seconds*1000:Date.parse(v)-Date.now()||0);
+              h.next=retryAfterUntil(r.headers?.get('retry-after'),clock());
               h.backoffUntil=h.next;
               for(const pending of h.queue.splice(0))pending.reject(Error('RATE_BACKOFF '+host));
             }
             q.resolve(r);
-          }catch(e){h.next=Date.now()+1000;q.reject(e);}
+          }catch(e){h.next=clock()+1000;q.reject(e);}
         }
       }finally{h.running=false;}
     })();
@@ -82,12 +81,12 @@ export class Pilot {
       this.state.positions.some(p=>p.model!=='QUOTED_PAPER_USDC_USD_PARITY'))
       throw Error('INVALID_PILOT_PORTFOLIO');
     const old=read(path.join(dir,'universe-pilot.json'),{candidates:[],backoff:{}});
-    const limited=gatedFetch(fetcher),normal=(u,o)=>limited(u,o,0),exit=(u,o)=>limited(u,o,10);
-    this.scanner=scanner??new Scanner({fetcher:normal,clock,
-      universe:new Map(old.candidates.map(c=>[c.address,c])),backoff:old.backoff});
+    const limited=gatedFetch(fetcher),normal=(u,o)=>limited(u,o,0),entry=(u,o)=>limited(u,o,10),exit=(u,o)=>limited(u,o,20);
+    this.scanner=scanner??new Scanner({fetcher:limited,clock,
+      universe:new Map(old.candidates.map(c=>[c.address,c])),backoff:old.backoff,pending_liquidity:old.pending_liquidity});
     this.readNarratives=readNarratives;this.readSignals=readSignals;this.signalFeeds=[];this.getFx=getFx??(()=>fxReference(normal));
-    this.inspect=inspect??(a=>inspectMint(a,normal));
-    this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,normal,async()=>{}));
+    this.inspect=inspect??(a=>inspectMint(a,entry));
+    this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,entry,async()=>{}));
     this.quoteExit=quoteExit??((a,q)=>routeQuote(a,USDC,q,exit));
     this.diag={started_at:iso(clock()),loops:{},errors:{},narrative_sha:null,mode:'PAPER_ONLY',
       holder_config:process.env.R32_HELIUS_API_KEY?.trim()?'CONFIGURED':'NOT_CONFIGURED',
@@ -196,7 +195,7 @@ export class Pilot {
           this.state.positions.some(p=>p.id===identity(sig))||
           this.state.history.some(h=>h.id===identity(sig)&&h.action==='BUY'&&Math.floor(Date.parse(h.at)/3600000)===hour))continue;
         const url='https://api.dexscreener.com/tokens/v1/solana/'+sig.address;
-        const pairs=await this.scanner.request(url);
+        const pairs=await this.scanner.request(url,10);
         const market=normalize(sig.address,pairs,this.clock());
         const c={chain:sig.chain,address:sig.address,dot_signal:sig,fx:this.fx,market,market_stale:!market};
         const early=qualify(c,this.clock()).filter(x=>!['RISK','ROUTE'].includes(x));
@@ -230,7 +229,7 @@ export class Pilot {
       // Independent held-position market refresh, never depend on discovery retention.
       try{
         const url='https://api.dexscreener.com/tokens/v1/solana/'+p.address;
-        const pairs=await this.scanner.request(url);
+        const pairs=await this.scanner.request(url,20);
         market=normalize(p.address,pairs,this.clock());
       }catch(e){err=[err,String(e.message)].filter(Boolean).join('; ');}
       const now=this.clock(), evidence={quote,fx:this.fx,market,signal:this.currentSignals().sells.find(a=>a.address===p.address)};
