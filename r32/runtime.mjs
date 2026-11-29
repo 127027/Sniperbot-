@@ -10,7 +10,7 @@ import {inspectMint,inspectMintIdentity} from './risk.mjs';
 import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
-import {Recorder,readRecords} from './recorder.mjs';
+import {Recorder,readRecordsWindow} from './recorder.mjs';
 import {mergeSignals,validAdvisory} from './signals.mjs';
 import {buildTopN,freshInputs,feedKey,rankVerdict,TOP_N,TOP_N_EXIT_ENABLED} from './top-n.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -117,39 +117,47 @@ export class Pilot {
     this.mintWorker=new MintWorker({dir,evidence:this.mintEvidence,budget:new ProbeBudget(dir),clock,
       inspect:inspectIdentity??(a=>inspectMintIdentity(a,(u,o)=>limited(u,o,-10),clock)),canRun:()=>!this.busy.entries&&!this.busy.exits});
   }
+  async init(){await this.recorder.init();}
   save(s){atomic(this.file,s);this.state=s;}
   record(kind,data){try{return this.recorder.append(kind,data);}catch(e){this.diag.errors.recorder=String(e.message);throw e;}}
   recordReceipts(receipts,at=this.clock()){
     return this.record('feed_receipts',{at,receipts});
   }
-  hourlyReport(){
+  async hourlyReport(){
     const at=this.clock(),end=Math.floor(at/3600000)*3600000,start=end-3600000;
     if(this.lastHourlyReport===start||start<0)return null;
-    const rows=readRecords(this.recorder.dir,{start,end}).filter(r=>r.at>=start&&r.at<end);
-    const latest=kind=>rows.findLast(r=>r.kind===kind)?.data;
-    const receipts=rows.filter(r=>r.kind==='feed_receipts').flatMap(r=>r.data.receipts);
-    const dots=[1,2,3,4,5].map(dot=>{
-      const all=receipts.filter(r=>r.dot===dot),last=all.at(-1)??null;
-      return {dot,status:!last?'MISSING':last.fresh_valid?'FRESH_VALID':'INVALID_OR_STALE',
-        receipt_count:all.length,last,feed_shas:[...new Set(all.map(r=>r.sha).filter(Boolean))],
-        queue_shas:[...new Set(all.map(r=>r.queue_sha).filter(Boolean))]};
+    let count=0,market=null,merge=null;
+    const receipts=new Map([1,2,3,4,5].map(dot=>[dot,{last:null,count:0,feed:new Set(),queue:new Set()}]));
+    const advisories=new Map(),decisions=[];
+    await readRecordsWindow(this.recorder.dir,{start,end},r=>{
+      count++;
+      if(r.kind==='scan'){
+        const s=r.data.snapshot;
+        market=s?{ts:s.ts,coverage:s.coverage,candidates:s.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null;
+      }
+      if(r.kind==='feed_receipts')for(const receipt of r.data.receipts){
+        const d=receipts.get(receipt.dot);if(!d)continue;
+        d.count++;d.last=receipt;if(receipt.sha)d.feed.add(receipt.sha);if(receipt.queue_sha)d.queue.add(receipt.queue_sha);
+      }
+      if(r.kind==='entry_summary')decisions.push({at:r.at,...r.data});
+      if(r.kind==='signals'){
+        merge=r.data.merged??null;
+        for(const f of r.data.feeds??[])for(const a of Array.isArray(f.feed?.advisories)?f.feed.advisories:[]){
+          if(!a||typeof a!=='object')continue;
+          const key=JSON.stringify([f.expected_dot,f.sha,a.address,a.action,a.observed_at,a.rank]);
+          advisories.set(key,{dot:f.expected_dot,sha:f.sha??null,chain:a.chain,address:a.address,action:a.action,
+            rank:a.rank,observed_at:a.observed_at,thesis:a.thesis});
+        }
+      }
     });
-    const signalRows=rows.filter(r=>r.kind==='signals'),advisories=new Map();
-    for(const r of signalRows)for(const f of r.data.feeds??[])for(const a of Array.isArray(f.feed?.advisories)?f.feed.advisories:[]){
-      if(!a||typeof a!=='object')continue;
-      const key=JSON.stringify([f.expected_dot,f.sha,a.address,a.action,a.observed_at,a.rank]);
-      advisories.set(key,{dot:f.expected_dot,sha:f.sha??null,chain:a.chain,address:a.address,action:a.action,
-        rank:a.rank,observed_at:a.observed_at,thesis:a.thesis});
-    }
-    const decisions=rows.filter(r=>r.kind==='entry_summary').map(r=>({at:r.at,...r.data}));
-    const market=latest('scan')?.snapshot;
+    const dots=[...receipts].map(([dot,d])=>({dot,status:!d.last?'MISSING':d.last.fresh_valid?'FRESH_VALID':'INVALID_OR_STALE',
+      receipt_count:d.count,last:d.last,feed_shas:[...d.feed],queue_shas:[...d.queue]}));
     const trades=this.state.history.filter(h=>Date.parse(h.at)>=start&&Date.parse(h.at)<end);
     const sales=trades.filter(h=>h.action==='SELL');
     const positions=this.state.positions;
-    const report={at,hour_start:start,hour_end:end,coverage_status:rows.length?'OBSERVED_ONLY':'NO_JOURNAL_DATA',
-      journal_rows:rows.length,dots,market:market?{ts:market.ts,coverage:market.coverage,
-        candidates:market.candidates.map(c=>({chain:c.chain,address:c.address,symbol:c.market?.symbol??null,market_stale:c.market_stale}))}:null,
-      received_advisories:[...advisories.values()],merge:latest('signals')?.merged??null,
+    const report={at,hour_start:start,hour_end:end,coverage_status:count?'OBSERVED_ONLY':'NO_JOURNAL_DATA',
+      journal_rows:count,dots,market,
+      received_advisories:[...advisories.values()],merge,
       entry_decisions:decisions,trades,
       pnl:{realized_eur:sales.every(h=>Number.isFinite(h.pnl))?sales.reduce((n,h)=>n+h.pnl,0):null,
         unrealized_as_of:at,unrealized_eur:positions.length===0?0:null,
@@ -261,8 +269,7 @@ export class Pilot {
       if(!market||market.pool_address!==rank.pool_address||!recent(market.retrieved_at,now,5*60000)||
         !Number.isFinite(market.price_usd)||market.price_usd<=0)return p;
       const event_key=JSON.stringify([p.id,p.at,p.left_topn_id]);
-      if(!readRecords(this.recorder.dir,{start:Number.isFinite(Date.parse(p.at))?Date.parse(p.at):null})
-        .some(r=>r.kind==='shadow_exit'&&r.data?.event_key===event_key)){
+      if(!this.recorder.hasShadowExit(event_key)){
         this.record('shadow_exit',{chain:p.chain,address:p.address,rule:'EXIT_LEFT_TOP_N',rank:rank.rank,top_n:TOP_N,
           snapshot_id:snapshot.snapshot_id,first_snapshot_id:p.left_topn_id,price_usd:market.price_usd,
           pool_address:market.pool_address,market_retrieved_at:market.retrieved_at,at:now,executed:false,
