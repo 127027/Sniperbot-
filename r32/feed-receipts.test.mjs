@@ -11,13 +11,15 @@ test('signal receipts preserve real GitHub SHA across 200 and 304 and expose err
   assert.equal(opts.headers['if-none-match'],'"fixture"');
   return new Response(null,{status:tick===1?304:503});
  }});
+ const check=(row,expected)=>{const {read_at,...rest}=row;assert.deepEqual(rest,expected);assert.equal(typeof read_at,'string');assert.ok(Number.isFinite(Date.parse(read_at)));assert.ok(Date.parse(read_at)>=started&&Date.parse(read_at)<=Date.now());};
+ const started=Date.now();
  let rows=await transport.readSignals();
- assert.deepEqual(rows[0],{expected_dot:1,feed,sha,transport_status:'FETCHED'});
- assert.deepEqual(rows[1],{expected_dot:2,feed:null,sha:null,transport_status:'ERROR',error:'HTTP 404'});
+ check(rows[0],{expected_dot:1,feed,sha,transport_status:'FETCHED'});
+ check(rows[1],{expected_dot:2,feed:null,sha:null,transport_status:'ERROR',error:'HTTP 404'});
  tick=1; rows=await transport.readSignals();
- assert.deepEqual(rows[0],{expected_dot:1,feed,sha,transport_status:'NOT_MODIFIED'});
+ check(rows[0],{expected_dot:1,feed,sha,transport_status:'NOT_MODIFIED'});
  tick=2; rows=await transport.readSignals();
- assert.deepEqual(rows[0],{expected_dot:1,feed:null,sha:null,transport_status:'ERROR',error:'HTTP 503'});
+ check(rows[0],{expected_dot:1,feed:null,sha:null,transport_status:'ERROR',error:'HTTP 503'});
 });
 
 test('missing GitHub SHA is never manufactured',async()=>{
