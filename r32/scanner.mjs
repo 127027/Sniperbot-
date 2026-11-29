@@ -91,8 +91,9 @@ export function retryAfterUntil(raw,answeredAt){
 }
 const liquidityKey=(address,pool)=>'solana:'+address+':'+pool;
 export class Scanner {
-  constructor({fetcher=fetch,clock=Date.now,universe=new Map(),backoff={},pending_liquidity=[]}={}) {
+  constructor({fetcher=fetch,clock=Date.now,universe=new Map(),backoff={},pending_liquidity=[],recorder=null,isHeld=()=>false}={}) {
     this.fetcher=fetcher; this.clock=clock; this.universe=universe; this.backoff=backoff;
+    this.recorder=recorder;this.isHeld=isHeld;this.journalErrors=[];
     // Invalidate legacy untyped observations, including persisted discovery rows.
     for(const c of this.universe.values()) if(c.market&&!['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind)){
       delete c.market;c.last_refresh=0;c.last_attempt=0;c.last_error='LEGACY_MARKET_REQUIRES_REFRESH';
@@ -104,6 +105,16 @@ export class Scanner {
     }
     this.errors=[]; this.receipts=[]; this.busy=false;
     this.batchBudget=10; this.maxBatchBudget=50;
+  }
+  observeMarket(chain,address,row,priority=false){
+    if(!this.recorder||!row)return null;
+    try{return this.recorder.appendMarket(chain,address,row,{priority:priority||this.isHeld(chain,address)});}
+    catch(e){this.journalErrors.push(String(e.message));return null;}
+  }
+  observeDiscovery(candidate){
+    if(!this.recorder||!candidate)return null;
+    try{return this.recorder.appendFirstSeen(candidate);}
+    catch(e){this.journalErrors.push(String(e.message));return null;}
   }
   async request(url,priority=0) {
     const host=new URL(url).hostname, now=this.clock();
@@ -156,6 +167,7 @@ export class Scanner {
                 observation_kind:'GECKO_EXACT_POOL',market_source:url,provider_quote_time:null,risk:'UNKNOWN',sellability:'UNKNOWN',status:'INDICATIVE_NOT_EXECUTABLE'};
             }
           }else row=normalize(p.address,data.filter(x=>x.pairAddress===p.pool),at);
+          if(row)this.observeMarket('solana',p.address,row);
           if(!row||!Number.isFinite(row.liquidity_usd)||row.liquidity_usd<0)continue;
           // Never overwrite a different selected pool or mix source snapshots.
           if(c?.market?.pool===p.pool){c.market=row;c.last_refresh=at;delete c.last_error;}
@@ -167,14 +179,14 @@ export class Scanner {
   }
   async cycle() {
     if(this.busy) return {status:'BUSY'};
-    this.busy=true; this.errors=[]; this.receipts=[];
+    this.busy=true; this.errors=[]; this.receipts=[];this.journalErrors=[];
     try {
       const attemptedLiquidity=new Set(),cycleStarted=this.clock();
       await this.refreshPending(cycleStarted,attemptedLiquidity);
       for(const src of sources) {
         try {
           const leads=extract(await this.request(src.url),src,this.clock());
-          for(const lead of leads) upsert(this.universe,lead,this.clock());
+          for(const lead of leads){upsert(this.universe,lead,this.clock());this.observeDiscovery(this.universe.get(lead.address));}
           this.receipts.push({url:src.url,at:new Date(this.clock()).toISOString(),leads:leads.length});
         } catch(e) {this.errors.push({url:src.url,error:String(e.message)});}
       }
@@ -194,6 +206,7 @@ export class Scanner {
           for(const c of group) {
             const at=this.clock(), row=normalize(c.address,pairs,at);
             if(row) {
+              this.observeMarket(c.chain,c.address,row);
               // A null DEX liquidity reading is not a zero and must not erase
               // a fresh observation of the same pool. Preserve the complete
               // original snapshot (including its timestamp), not a mixed row.
@@ -225,7 +238,7 @@ export class Scanner {
     const entries=[...this.universe.values()].map(c=>({...c,
       market_stale:!c.market || !['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(c.market.observation_kind) || !!c.last_error || now-c.last_refresh>300000}));
     return {mode:'PAPER_ONLY',scope:'SOLANA_DISCOVERY_PILOT',ts:Math.floor(now/1000),
-      candidates:entries,backoff:this.backoff,pending_liquidity:[...this.pending_liquidity.values()],errors:this.errors,receipts:this.receipts,
+      candidates:entries,backoff:this.backoff,pending_liquidity:[...this.pending_liquidity.values()],errors:this.errors,receipts:this.receipts,journal_errors:[...this.journalErrors],
       coverage:{identities:entries.length,fresh_market:entries.filter(c=>!c.market_stale).length},
       refresh_budget:{addresses_per_cycle:this.batchBudget*30,max_addresses_per_cycle:this.maxBatchBudget*30},
       status:'OBSERVATION_ONLY'};
@@ -235,7 +248,8 @@ export async function runLocalScanner(dir,once=false) {
   fs.mkdirSync(dir,{recursive:true});
   const file=path.join(dir,'universe.json');
   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{candidates:[],backoff:{}};
-  const scanner=new Scanner({universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
+  const {Recorder}=await import('./recorder.mjs');
+  const scanner=new Scanner({recorder:new Recorder(dir),universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
   do {
     const result=await scanner.cycle();
     fs.writeFileSync(file+'.tmp',JSON.stringify(result,null,2));
