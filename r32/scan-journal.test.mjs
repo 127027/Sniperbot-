@@ -37,8 +37,8 @@ test('15 observed scans do not break a complete delta chain; coverage is separat
  const boundary=write(snap([a],15),t+3600000);
  assert.equal(boundary.kind,'scan_checkpoint');
  assert.equal(boundary.data.delta_count_present,14);
- assert.equal(boundary.data.observed_scan_count,15);
- assert.equal(boundary.data.observed_span_ms,14*60000);
+ assert.equal(Object.hasOwn(boundary.data,'observed_scan_count'),false);
+ assert.equal(Object.hasOwn(boundary.data,'observed_span_ms'),false);
  assert.equal(boundary.data.complete,true);
  assert.deepEqual(d.accept(boundary),snap([a],15));
 });
@@ -48,7 +48,7 @@ test('mid-hour restart starts a new independent checkpoint without inventing cov
  const row=writer()(snap([b],2),t+20*60000);row.session='new-session';
  assert.equal(row.kind,'scan_checkpoint');assert.equal(row.data.number,1);
  assert.equal(row.data.prev_checkpoint_at,null);assert.equal(row.data.previous_digest,null);
- assert.equal(row.data.observed_scan_count,0);
+ assert.equal(Object.hasOwn(row.data,'observed_scan_count'),false);
  assert.deepEqual(d.accept(row),snap([b],2));
 });
 test('a missing delta with renumbered sequence still fails the previous digest check',()=>{

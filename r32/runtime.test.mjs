@@ -168,12 +168,14 @@ test('hourly report counts observed scans across sessions independently of chain
  try{
   const opts={dir,clock:()=>clock};let bot=new Pilot(opts);await bot.init();
   const snapshot={mode:'PAPER_ONLY',ts:1,candidates:[],coverage:{identities:0}};
-  bot.recorder.appendScan(snapshot);clock+=60000;bot.recorder.appendScan({...snapshot,ts:2});
-  clock=now+20*60000;bot=new Pilot(opts);await bot.init();
-  bot.recorder.appendScan({...snapshot,ts:3});
+  for(let i=0;i<20;i++){clock=now+1000+i*60000;bot.recorder.appendScan({...snapshot,ts:i+1});}
+  clock=now+30*60000;bot=new Pilot(opts);await bot.init();
+  for(let i=0;i<20;i++){clock=now+(30+i)*60000;bot.recorder.appendScan({...snapshot,ts:21+i});}
+  const checkpoints=readRecords(bot.recorder.dir).filter(r=>r.kind==='scan_checkpoint');
+  assert.equal(checkpoints.length,2);assert.ok(checkpoints.every(r=>!Object.hasOwn(r.data,'observed_scan_count')));
   clock=now+3600000;const report=(await bot.hourlyReport()).data;
-  assert.equal(report.observed_scan_count,3);
-  assert.equal(report.observed_span_ms,20*60000-1000);
-  assert.equal(report.market.ts,3);
+  assert.equal(report.observed_scan_count,40);
+  assert.equal(report.observed_span_ms,49*60000-1000);
+  assert.equal(report.market.ts,40);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
