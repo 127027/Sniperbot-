@@ -68,7 +68,11 @@ async function entryTick(){
  if(!ready||bot.busy.entries||bot.busy.signals)return;
  await bot.signals();await bot.entries();await bot.guard('top_n',()=>bot.topNTick());
 }
-await bot.init();
+try { await bot.init(); }
+catch(e){
+ console.error('R32 START FAILED: journal initialization:',e?.stack??String(e));
+ process.exit(1);
+}
 server.listen(3030,'127.0.0.1',()=>{
  console.log('R32 LOCAL PAPER PILOT '+origin);
  if(process.env.R32_OFFLINE==='1')return;
