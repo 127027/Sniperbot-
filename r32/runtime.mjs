@@ -11,7 +11,7 @@ import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
 import {decide,qualify,applyBuy,monitor,paperBudgetRaw} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
 import {Recorder,readRecords} from './recorder.mjs';
-import {mergeSignals} from './signals.mjs';
+import {mergeSignals,validAdvisory} from './signals.mjs';
 const MINT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const iso=t=>new Date(t).toISOString();
 const blobSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/i.test(x)?x:null;
@@ -89,8 +89,11 @@ export class Pilot {
       throw Error('INVALID_PILOT_PORTFOLIO');
     const old=read(path.join(dir,'universe-pilot.json'),{candidates:[],backoff:{}});
     const limited=gatedFetch(fetcher),normal=(u,o)=>limited(u,o,0),entry=(u,o)=>limited(u,o,10),exit=(u,o)=>limited(u,o,20);
-    this.scanner=scanner??new Scanner({fetcher:limited,clock,
+    this.recorder=new Recorder(dir,{clock});
+    this.scanner=scanner??new Scanner({fetcher:limited,clock,recorder:this.recorder,
       universe:new Map(old.candidates.map(c=>[c.address,c])),backoff:old.backoff,pending_liquidity:old.pending_liquidity});
+    this.scanner.recorder=this.recorder;
+    this.scanner.isHeld=(chain,address)=>this.state.positions.some(p=>p.chain===chain&&p.address===address);
     this.readNarratives=readNarratives;this.readSignals=readSignals;this.signalFeeds=[];this.getFx=getFx??(()=>fxReference(normal));
     this.inspect=inspect??(a=>inspectMint(a,entry));
     this.quoteRoundtrip=quoteRoundtrip??((a,b)=>roundTrip(a,b,entry,async()=>{}));
@@ -99,7 +102,7 @@ export class Pilot {
       holder_config:process.env.R32_HELIUS_API_KEY?.trim()?'CONFIGURED':'NOT_CONFIGURED',
       holder_provider:process.env.R32_HELIUS_API_KEY?.trim()?'HELIUS_CONFIGURED_NOT_YET_VERIFIED':'HOLDER_PROVIDER_REQUIRED'};
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
-    this.buys=[];this.blocked=[];this.busy={};this.recorder=new Recorder(dir,{clock});this.save(this.state);
+    this.buys=[];this.blocked=[];this.busy={};this.save(this.state);
     this.record('session_start',{initial:this.state});
     this.qualityPolicy={quality_parts_enforced:false};
     this.qualityPolicyFile=path.join(dir,'quality-policy-local.json');
@@ -176,6 +179,7 @@ export class Pilot {
       for(const [address,n] of this.narratives){
         // Add candidates not discovered by the local sources; preserve original observation separately.
         if(!this.scanner.universe.has(address))upsert(this.scanner.universe,{address,source:n.meme_source,kind:'narrative'},this.clock());
+        this.scanner.observeDiscovery(this.scanner.universe.get(address));
       }
     }catch(e){errors.push('NARRATIVE '+e.message);}
     this.record('context',{fx:this.fx,narratives:[...this.narratives],errors});
@@ -197,11 +201,20 @@ export class Pilot {
     const seen=this.clock(),seenAt=iso(seen);
     this.diag.feed_receipts=[1,2,3,4].map(dot=>feedReceipt(dot,this.signalFeeds.find(f=>f.expected_dot===dot),seenAt,merged.fresh_dots.includes(dot)));
     this.recordReceipts(this.diag.feed_receipts,seen);
+    for(const f of this.signalFeeds){
+      if(!merged.fresh_dots.includes(f.expected_dot))continue;
+      for(const a of f.feed.advisories){
+        if(!validAdvisory(a,seen)||Date.parse(a.observed_at)>Date.parse(f.feed.run_at))continue;
+        try{this.recorder.appendJudgment(f.expected_dot,a,blobSha(f.sha));}
+        catch(e){this.diag.errors.market_journal=String(e.message);}
+      }
+    }
     let adopted=0;
     for(const n of merged.new_identities){
       const old=this.scanner.universe.get(n.address);
       if(!old){upsert(this.scanner.universe,{address:n.address,source:n.source,kind:'dot'},this.clock());adopted++;}
       const c=this.scanner.universe.get(n.address);
+      this.scanner.observeDiscovery(c);
       if(c){c.dot_observed_at=n.observed_at;c.dot_source=n.source;c.dot_priority_until=Date.parse(n.observed_at)+90*60000;}
     }
     this.diag.adopted_new_identities=adopted;
@@ -244,6 +257,7 @@ export class Pilot {
         const url='https://api.dexscreener.com/tokens/v1/solana/'+sig.address;
         const pairs=await this.scanner.request(url,10);
         const market=normalize(sig.address,pairs,this.clock());
+        this.scanner.observeMarket(sig.chain,sig.address,market,true);
         const c={chain:sig.chain,address:sig.address,dot_signal:sig,fx:this.fx,market,market_stale:!market};
         const early=qualify(c,this.clock()).filter(x=>!['RISK','ROUTE'].includes(x));
         if(early.length){this.blocked.push({address:sig.address,reasons:early});continue;}
@@ -278,6 +292,7 @@ export class Pilot {
         const url='https://api.dexscreener.com/tokens/v1/solana/'+p.address;
         const pairs=await this.scanner.request(url,20);
         market=normalize(p.address,pairs,this.clock());
+        this.scanner.observeMarket(p.chain,p.address,market,true);
       }catch(e){err=[err,String(e.message)].filter(Boolean).join('; ');}
       const now=this.clock(), evidence={quote,fx:this.fx,market,signal:this.currentSignals().sells.find(a=>a.address===p.address)};
       this.record('exit',{id:p.id,evidence,decision_at:now});
