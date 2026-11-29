@@ -1,6 +1,7 @@
 // Local append-only evidence journal. No uploads, no network, no secrets.
 import fs from 'node:fs';
 import path from 'node:path';
+import {StringDecoder} from 'node:string_decoder';
 import {randomUUID} from 'node:crypto';
 import {applyBuy,monitor,decide} from './decision.mjs';
 import {fresh,identity} from './paper.mjs';
@@ -31,21 +32,36 @@ export class Recorder{
  }
  // Lazy journal index: market dedup needs only recent days; immutable discoveries
  // and judgments use all retained history, not an independently mutable marker.
- loadMarketIndex(){
-  if(this.marketLast)return;
+ resetIndex(){
   this.marketLast=new Map();this.firstSeen=new Set();this.judged=new Map();this.judgmentEvents=new Set();
-  const cutoff=this.clock()-86400000;
-  for(const r of readRecords(this.dir)){
-   const d=r.data;if(!d||!mint(d.address)||d.chain!=='solana')continue;
-   const k=marketKey(d);
-   if(r.kind==='market'&&r.at>=cutoff)this.marketLast.set(k,d);
-   if(r.kind==='first_seen')this.firstSeen.add(k);
-   if(r.kind==='first_judged'||r.kind==='dot_judged'){
-    if(!this.judged.has(k))this.judged.set(k,new Set());
-    this.judged.get(k).add(d.dot);this.judgmentEvents.add(d.event_key);
-   }
+  this.hourlyKeys=new Set();this.shadowKeys=new Set();
+ }
+ indexRow(r){
+  const d=r.data;
+  if(r.kind==='hourly_report'&&safeTime(d?.hour_start))this.hourlyKeys.add(d.hour_start);
+  if(r.kind==='shadow_exit'&&typeof d?.event_key==='string')this.shadowKeys.add(d.event_key);
+  if(!d||!mint(d.address)||d.chain!=='solana')return;
+  const k=marketKey(d);
+  if(r.kind==='market'&&r.at>=this.clock()-86400000)this.marketLast.set(k,d);
+  if(r.kind==='first_seen')this.firstSeen.add(k);
+  if(r.kind==='first_judged'||r.kind==='dot_judged'){
+   if(!this.judged.has(k))this.judged.set(k,new Set());
+   this.judged.get(k).add(d.dot);this.judgmentEvents.add(d.event_key);
   }
  }
+ async init(){
+  if(this.indexReady)return;
+  this.resetIndex();
+  try{await readRecordsWindow(this.dir,{},r=>this.indexRow(r));this.indexReady=true;}
+  catch(e){this.marketLast=null;throw e;}
+ }
+ loadMarketIndex(){
+  if(this.indexReady)return;
+  this.resetIndex();
+  try{for(const r of iterateRecords(this.dir))this.indexRow(r);this.indexReady=true;}
+  catch(e){this.marketLast=null;throw e;}
+ }
+ hasShadowExit(key){this.loadMarketIndex();return this.shadowKeys.has(key);}
  appendMarket(chain,address,market,{priority=false}={}){
   const at=this.clock(),retrieved=Date.parse(market?.retrieved_at);
   if(chain!=='solana'||!mint(address)||!mint(market?.pool)||!['DEX_SCREENER_EXACT','GECKO_EXACT_POOL'].includes(market?.observation_kind)||
@@ -84,26 +100,70 @@ export class Recorder{
  appendHourly(data){
   if(!safeTime(data?.at)||!safeTime(data?.hour_start)||data.hour_start%3600000!==0||
     data.at<data.hour_start+3600000)throw Error('INVALID_HOURLY_WINDOW');
-  // Search all journal days: a delayed report can have been written after midnight.
-  if(readRecords(this.dir,{start:data.hour_start+3600000}).some(r=>r.kind==='hourly_report'&&r.data?.hour_start===data.hour_start))return null;
+  this.loadMarketIndex();
+  if(this.hourlyKeys.has(data.hour_start))return null;
   return this.append('hourly_report',data);
  }
  append(kind,data){
   const at=data?.decision_at??data?.at??this.clock();if(!safeTime(at))throw Error('INVALID_RECORD_TIME');
   const row={version:VERSION,mode:'PAPER_ONLY',session:this.session,seq:++this.seq,at,kind,data};
   const file=path.join(this.dir,new Date(at).toISOString().slice(0,10)+'.jsonl');
-  fs.appendFileSync(file,JSON.stringify(row)+'\n','utf8');return row;
+  fs.appendFileSync(file,JSON.stringify(row)+'\n','utf8');
+  if(this.indexReady)this.indexRow(row);return row;
  }
 }
-export function readRecords(dir,{start=null,end=null}={}){
- const rows=[];
- for(const name of fs.readdirSync(dir).filter(n=>/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)&& (start===null||Date.parse(n.slice(0,10))+86400000>start)&&(end===null||Date.parse(n.slice(0,10))<end)).sort()){
-  for(const [i,line] of fs.readFileSync(path.join(dir,name),'utf8').split('\n').entries()){
-   if(!line.trim())continue;
-   try{rows.push(JSON.parse(line));}catch{throw Error('INVALID_RECORD '+name+':'+(i+1));}
-  }
+const MAX_LINE_BYTES=32*1024*1024;
+function dayFiles(dir,{start=null,end=null}={}){
+ return fs.readdirSync(dir).filter(n=>/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)&&
+ (start===null||Date.parse(n.slice(0,10))+86400000>start)&&
+ (end===null||Date.parse(n.slice(0,10))<end)).sort();
+}
+function parseRow(line,name,n){
+ if(!line.trim())return null;
+ try{return JSON.parse(line);}catch{throw Error('INVALID_RECORD '+name+':'+n);}
+}
+// Compatibility iterator for synchronous callers. Bounded chunks, never a whole day.
+export function* iterateRecords(dir,{start=null,end=null,kinds=null}={}){
+ for(const name of dayFiles(dir,{start,end})){
+  const fd=fs.openSync(path.join(dir,name),'r'),buf=Buffer.alloc(65536);
+  const dec=new StringDecoder('utf8');let tail='',n=0,read;
+  try{
+   while((read=fs.readSync(fd,buf,0,buf.length,null))>0){
+    const parts=(tail+dec.write(buf.subarray(0,read))).split('\n');tail=parts.pop();
+    for(const line of parts){n++;if(Buffer.byteLength(line)>MAX_LINE_BYTES)throw Error('RECORD_TOO_LARGE '+name+':'+n);
+     const r=parseRow(line,name,n);if(r&&(start===null||r.at>=start)&&(end===null||r.at<end)&&(!kinds||kinds.has(r.kind)))yield r;}
+    if(Buffer.byteLength(tail)>MAX_LINE_BYTES)throw Error('RECORD_TOO_LARGE '+name+':'+(n+1));
+   }
+   tail+=dec.end();if(tail){n++;const r=parseRow(tail,name,n);if(r&&(start===null||r.at>=start)&&(end===null||r.at<end)&&(!kinds||kinds.has(r.kind)))yield r;}
+  }finally{fs.closeSync(fd);}
  }
- return rows;
+}
+// Async bounded byte framing. Do not assume event timestamps are monotone.
+export async function readRecordsWindow(dir,{start=null,end=null,kinds=null}={},onRow){
+ for(const name of dayFiles(dir,{start,end})){
+  const stream=fs.createReadStream(path.join(dir,name),{highWaterMark:65536});
+  let fragments=[],length=0,n=0;
+  const consume=async()=>{
+   n++;const line=Buffer.concat(fragments,length).toString('utf8');fragments=[];length=0;
+   const r=parseRow(line,name,n);
+   if(r&&(start===null||r.at>=start)&&(end===null||r.at<end)&&(!kinds||kinds.has(r.kind)))await onRow(r);
+  };
+  for await(const chunk of stream){
+   let pos=0;
+   while(pos<chunk.length){
+    const i=chunk.indexOf(10,pos),stop=i<0?chunk.length:i,part=chunk.subarray(pos,stop);
+    length+=part.length;if(length>MAX_LINE_BYTES)throw Error('RECORD_TOO_LARGE '+name+':'+(n+1));
+    if(part.length)fragments.push(part);
+    if(i>=0)await consume();
+    pos=i<0?chunk.length:i+1;
+   }
+  }
+  if(length)await consume();
+ }
+}
+export function readRecords(dir,options={}){
+ // Compatibility for explicit small-fixture callers; production paths use iterators.
+ return [...iterateRecords(dir,options)];
 }
 // Decision replay, NOT counterfactual strategy search. Uses recorded quotes only.
 // Start state is an explicit snapshot; gaps/other sessions must be disclosed.
