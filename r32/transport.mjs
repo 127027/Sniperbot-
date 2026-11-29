@@ -80,13 +80,13 @@ export class Transport{
    const path='r32/signals/dot-'+dot+'.json',cached=this.cache.get(path);
    try{
     const r=await this.request(path,{headers:cached?.etag?{'if-none-match':cached.etag}:{}});
-    if(r.status===304&&cached){feeds.push({expected_dot:dot,feed:cached.feed,sha:cached.sha??null,transport_status:'NOT_MODIFIED'});continue;}
+    if(r.status===304&&cached){feeds.push({expected_dot:dot,feed:cached.feed,sha:cached.sha??null,transport_status:'NOT_MODIFIED',read_at:new Date().toISOString()});continue;}
     if(!r.ok)throw Error('HTTP '+r.status);
     const j=await r.json();
     const feed=JSON.parse(Buffer.from(j.content,'base64').toString('utf8'));
     const sha=typeof j.sha==='string'&&/^[a-f0-9]{40}$/i.test(j.sha)?j.sha:null;
-    this.cache.set(path,{feed,sha,etag:r.headers.get('etag')});feeds.push({expected_dot:dot,feed,sha,transport_status:'FETCHED'});
-   }catch(e){feeds.push({expected_dot:dot,feed:null,sha:null,transport_status:'ERROR',error:String(e.message).slice(0,120)});}
+    this.cache.set(path,{feed,sha,etag:r.headers.get('etag')});feeds.push({expected_dot:dot,feed,sha,transport_status:'FETCHED',read_at:new Date().toISOString()});
+   }catch(e){feeds.push({expected_dot:dot,feed:null,sha:null,transport_status:'ERROR',read_at:new Date().toISOString(),error:String(e.message).slice(0,120)});}
   }
   return feeds;
  }
