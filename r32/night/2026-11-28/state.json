@@ -1,7 +1,7 @@
 {
-  "phase": 2,
-  "status": "PROMPTS_VERIFIED",
-  "run_context_utc": "2026-11-28T23:05:04Z",
+  "phase": 3,
+  "status": "MANIFEST_VERIFIED_PENDING_ACTIVATION",
+  "run_context_utc": "2026-11-29T00:04:28Z",
   "catalog_sha": "8b118a91f366a697a073293561936ff1961b9f52",
   "catalog_readback": true,
   "dot_statuses": [
@@ -36,42 +36,42 @@
       "error": null
     }
   ],
-  "manifest_sha": "59385622c6306b0f28e2f63f1e4a010ed8619029",
+  "manifest_sha": "4d8af6a91276af98e854ec6bb187537f575f9904",
   "manifest": {
     "version": 1,
     "mode": "PAPER_ONLY",
-    "generated_at": "2026-11-28T21:47:35Z",
-    "valid_until": "2026-11-29T21:47:35Z",
+    "generated_at": "2026-11-29T00:04:28Z",
+    "valid_until": "2026-11-29T03:59:59Z",
     "dots": [
       {
         "dot": 1,
-        "active": false,
-        "first_expected_at": null,
+        "active": true,
+        "first_expected_at": "2026-11-29T01:00:00.000Z",
         "interval_minutes": 60
       },
       {
         "dot": 2,
-        "active": false,
-        "first_expected_at": null,
+        "active": true,
+        "first_expected_at": "2026-11-29T01:15:00.000Z",
         "interval_minutes": 60
       },
       {
         "dot": 3,
-        "active": false,
-        "first_expected_at": null,
+        "active": true,
+        "first_expected_at": "2026-11-29T01:30:00.000Z",
         "interval_minutes": 60
       },
       {
         "dot": 4,
-        "active": false,
-        "first_expected_at": null,
+        "active": true,
+        "first_expected_at": "2026-11-29T01:42:00.000Z",
         "interval_minutes": 60
       },
       {
         "dot": 5,
-        "active": false,
-        "first_expected_at": null,
-        "interval_minutes": 60
+        "active": true,
+        "first_expected_at": "2026-11-29T03:55:00.000Z",
+        "interval_minutes": null
       }
     ]
   },
@@ -159,5 +159,43 @@
       "enabled": false,
       "error": null
     }
-  ]
+  ],
+  "plans": [
+    {
+      "dot": 1,
+      "id": "6b05edcf2d708191b2b7cade4b8dffe2",
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261129T020000\nRRULE:FREQ=HOURLY;COUNT=3\nEND:VEVENT",
+      "first": "2026-11-29T01:00:00.000Z",
+      "enabled": false
+    },
+    {
+      "dot": 2,
+      "id": "Automation_bdb5ea9437c88191956131ac0840cc39",
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261129T021500\nRRULE:FREQ=HOURLY;COUNT=3\nEND:VEVENT",
+      "first": "2026-11-29T01:15:00.000Z",
+      "enabled": false
+    },
+    {
+      "dot": 3,
+      "id": "Automation_05f11b20ad908191a39bed33643d4cbe",
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261129T023000\nRRULE:FREQ=HOURLY;COUNT=3\nEND:VEVENT",
+      "first": "2026-11-29T01:30:00.000Z",
+      "enabled": false
+    },
+    {
+      "dot": 4,
+      "id": "6b09451248dc8191a9fb8f4435b84155",
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261129T024200\nRRULE:FREQ=HOURLY;COUNT=3\nEND:VEVENT",
+      "first": "2026-11-29T01:42:00.000Z",
+      "enabled": false
+    },
+    {
+      "dot": 5,
+      "id": "Automation_8d6843ef02d0819188bcdff74890d3e5",
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261129T045500\nEND:VEVENT",
+      "first": "2026-11-29T03:55:00.000Z",
+      "enabled": false
+    }
+  ],
+  "lease_note": "Expires before fourth Dot1 slot; Dot5 grace extends past lease, renew Dot5-only if necessary."
 }
