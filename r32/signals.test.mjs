@@ -92,3 +92,42 @@ test('legacy duplicate BUYs retain newest-observation precedence across feed ord
   assert.equal(r.buys.length,1);assert.equal(r.buys[0].dot,3);assert.equal(r.buys[0].rank,9);
  }
 });
+
+const realMint='GXjSWDoMQkDEbhon9ALxz8chUUsVKg3x8V3NajjDpump';
+const parts={evidence:12,novelty:10,liquidity:10,narrative:10,risk:5};
+const source='https://example.org/meme/'+realMint;
+const technical=()=>advisory('BUY',{address:realMint,address_confirmation_strength:'TECHNICAL_CONFIRMED',mint_identity:'VERIFIED',quality_parts:parts,quality_score:47,sources:[source],risks:['fixture manipulation risk'],meme_evidence:{chain:'solana',address:realMint,classification:'MEME',source,reason:'fixture meme classification',observed_at:at}});
+const mergeTech=(a,verifyEvidence)=>mergeSignals([wrap(1,[a])],now,{verifyEvidence});
+test('technical claims cannot self verify; absent, expired and mismatched proof fail closed',async()=>{
+ const {recordEvidence,verifyEvidence}=await import('./mint-evidence.mjs');const m=new Map(),a=technical();
+ const verify=q=>verifyEvidence(m,q);
+ assert.equal(mergeTech(a).rejected[0].reason,'TECHNICAL_CONFIRMED_REJECTED:NO_VERIFIER');
+ assert.equal(mergeTech(a,verify).rejected[0].reason,'TECHNICAL_CONFIRMED_REJECTED:NO_LOCAL_EVIDENCE');
+ const proof={chain:'solana',address:realMint,identity:'VERIFIED',source:'HELIUS_RPC',slot:100,observed_at:at};
+ recordEvidence(m,proof,now);assert.equal(mergeTech(a,verify).buys.length,1);
+ assert.equal(mergeTech(a,q=>verifyEvidence(m,{...q,now:now+3600000})).rejected[0].reason,'TECHNICAL_CONFIRMED_REJECTED:EVIDENCE_EXPIRED');
+ m.set('solana:'+realMint,{...m.get('solana:'+realMint),address:'11111111111111111111111111111111'});
+ assert.equal(mergeTech(a,verify).rejected[0].reason,'TECHNICAL_CONFIRMED_REJECTED:KEY_MISMATCH');
+});
+test('technical proof requires explicit external meme assertion, risk and complete quality',()=>{
+ const a=technical(),verify=()=>({identity:'VERIFIED',reason:'OK',chain:'solana',address:realMint});
+ for(const bad of [{meme_evidence:undefined},{meme_evidence:{...a.meme_evidence,address:'other'}},{meme_evidence:{...a.meme_evidence,source:'https://github.com/127027/Sniperbot-'}},{quality_parts:undefined},{risks:[]},{quality_parts:{...parts,evidence:13},quality_score:48}]){
+  assert.equal(mergeTech({...a,...bad},verify).buys.length,0);
+ }
+ assert.equal(mergeTech(a,verify).buys.length,1);
+});
+test('quality policy preserves absent legacy parts until enabled and validates supplied parts',()=>{
+ const a=advisory(),f=x=>[wrap(1,[x])],policy={quality_parts_enforced:true};
+ assert.equal(mergeSignals(f(a),now).legacy_buys_without_parts.length,1);
+ assert.equal(mergeSignals(f(a),now,{policy}).rejected[0].reason,'QUALITY_PARTS_MISSING');
+ const good={...a,quality_parts:parts,quality_score:47};
+ assert.equal(mergeSignals(f(good),now,{policy}).buys.length,1);
+ assert.equal(mergeSignals(f({...good,quality_score:46}),now,{policy}).rejected[0].reason,'QUALITY_SCORE_NOT_SUM');
+ for(const v of [null,'12',-1,26])assert.equal(mergeSignals(f({...good,quality_parts:{...parts,evidence:v}}),now,{policy}).buys.length,0);
+ assert.equal(mergeSignals(f(advisory('SELL',{quality_parts:null,address_confirmation_strength:'TECHNICAL_CONFIRMED'})),now,{policy}).sells.length,1);
+});
+test('market context is diagnostic only',()=>{
+ const a=advisory();assert.equal(mergeSignals([wrap(1,[a])],now).thesis_context_missing.length,1);
+ const r=mergeSignals([wrap(1,[{...a,pool_address:realMint,market_observed_at:at,market_source:source}])],now);
+ assert.equal(r.buys.length,1);assert.equal(r.thesis_context_missing.length,0);
+});

@@ -49,3 +49,18 @@ test('no BUY discovery flows through Pilot to separate evidence-only queue',asyn
  assert.equal(p.state.cash,50000);assert.deepEqual(p.state.history,[]);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('no-BUY discovery followed by technical advisory requires actual local evidence',async()=>{
+ const dir=temp();try{
+ const at=new Date(start).toISOString(),source='https://example.org/meme/'+address;
+ const p=new Pilot({dir,clock:()=>start,inspectIdentity:async a=>proof(a,start)});
+ const wrap=(dot,advisories,extra={})=>({expected_dot:dot,feed:{version:1,mode:'PAPER_ONLY',dot,run_at:at,advisories,...extra}});
+ const a={chain:'solana',address,mode:'PAPER_ONLY',action:'BUY',rank:1,observed_at:at,expires_at:new Date(start+3600000).toISOString(),address_confirmation_strength:'TECHNICAL_CONFIRMED',mint_identity:'VERIFIED',thesis:'fixture thesis',sources:[source],risks:['fixture risk'],quality_parts:{evidence:12,novelty:10,liquidity:10,narrative:10,risk:5},quality_score:47,meme_evidence:{chain:'solana',address,classification:'MEME',source,reason:'fixture meme',observed_at:at}};
+ p.signalFeeds=[wrap(3,[a])];assert.equal(p.currentSignals().buys.length,0);
+ p.signalFeeds=[wrap(2,[],{new_identities:[{chain:'solana',address,source,observed_at:at}]})];
+ await p.identityTick();assert.equal(p.currentSignals().buys.length,0);
+ assert.equal(buildQueue(p.scanner.snapshot(),start,p.mintEvidence,p.mintWorker.attempts).evidence_only[0].mint_identity,'VERIFIED');
+ p.signalFeeds=[wrap(3,[a])];assert.equal(p.currentSignals().buys.length,1);
+ assert.equal(p.state.cash,50000);assert.deepEqual(p.state.history,[]);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

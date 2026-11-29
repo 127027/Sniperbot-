@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {Scanner,upsert,normalize} from './scanner.mjs';
 import {MintWorker,ProbeBudget} from './mint-checker.mjs';
-import {loadEvidence} from './mint-evidence.mjs';
+import {loadEvidence,verifyEvidence} from './mint-evidence.mjs';
 import {buildQueue} from './transport.mjs';
 import {inspectMint,inspectMintIdentity} from './risk.mjs';
 import {fxReference,roundTrip,routeQuote,USDC} from './providers.mjs';
@@ -95,6 +95,11 @@ export class Pilot {
     this.narratives=new Map();this.fx=null;this.snapshot=this.scanner.snapshot();
     this.buys=[];this.blocked=[];this.busy={};this.recorder=new Recorder(dir,{clock});this.save(this.state);
     this.record('session_start',{initial:this.state});
+    this.qualityPolicy={quality_parts_enforced:false};
+    this.qualityPolicyFile=path.join(dir,'quality-policy-local.json');
+    try{const p=read(this.qualityPolicyFile,null);if(p&&!this.setQualityPolicy(p,false))throw Error('INVALID_QUALITY_POLICY');}
+    catch{this.qualityPolicy={quality_parts_enforced:true};this.diag.quality_policy_load_error='INVALID_LOCAL_POLICY_FAIL_CLOSED';}
+    this.diag.quality_parts_enforced=this.qualityPolicy.quality_parts_enforced;
     this.mintEvidence=loadEvidence(dir,clock());
     this.mintWorker=new MintWorker({dir,evidence:this.mintEvidence,budget:new ProbeBudget(dir),clock,
       inspect:inspectIdentity??(a=>inspectMintIdentity(a,(u,o)=>limited(u,o,-10),clock)),canRun:()=>!this.busy.entries&&!this.busy.exits});
@@ -129,11 +134,19 @@ export class Pilot {
     this.record('context',{fx:this.fx,narratives:[...this.narratives],errors});
     if(errors.length)throw Error(errors.join('; '));
   });}
-  currentSignals(){return mergeSignals(this.signalFeeds,this.clock());}
+  setQualityPolicy(policy,persist=true){
+    if(policy?.version!==1||policy.mode!=='PAPER_ONLY'||typeof policy.quality_parts_enforced!=='boolean')return false;
+    if(persist&&(this.qualityPolicy?.quality_parts_enforced!==policy.quality_parts_enforced||!fs.existsSync(this.qualityPolicyFile)))atomic(this.qualityPolicyFile,{version:1,mode:'PAPER_ONLY',quality_parts_enforced:policy.quality_parts_enforced});
+    this.qualityPolicy={quality_parts_enforced:policy.quality_parts_enforced};
+    this.diag.quality_parts_enforced=policy.quality_parts_enforced;return true;
+  }
+  currentSignals(){return mergeSignals(this.signalFeeds,this.clock(),{verifyEvidence:q=>verifyEvidence(this.mintEvidence,q),policy:this.qualityPolicy});}
   async signals(){return this.guard('signals',async()=>{
     this.signalFeeds=await this.readSignals();
     const merged=this.currentSignals();
     this.diag.signal_sources=merged.fresh_dots;
+    this.diag.legacy_buys_without_parts=merged.legacy_buys_without_parts;
+    this.diag.thesis_context_missing=merged.thesis_context_missing;
     const seenAt=iso(this.clock());
     this.diag.feed_receipts=this.signalFeeds.map(f=>({dot:f.expected_dot,sha:f.sha??null,
       transport_status:f.transport_status??'UNKNOWN',read_at:seenAt,run_at:f.feed?.run_at??null,

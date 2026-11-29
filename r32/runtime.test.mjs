@@ -60,3 +60,19 @@ test('holder diagnostic reflects fresh actual Helius PASS, not key presence or i
  assert.equal(p.state.cash,50000);assert.deepEqual(p.state.history,[]);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('quality migration persists across restart and supports explicit rollback',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'r32-policy-'));
+ try{
+ const p=new Pilot({dir,clock:()=>now});
+ assert.equal(p.qualityPolicy.quality_parts_enforced,false);
+ const policy={version:1,mode:'PAPER_ONLY',quality_parts_enforced:true};
+ assert.equal(p.setQualityPolicy(policy),true);
+ assert.equal(p.setQualityPolicy({...policy,quality_parts_enforced:'false'}),false);
+ assert.equal(new Pilot({dir,clock:()=>now}).qualityPolicy.quality_parts_enforced,true);
+ assert.equal(p.setQualityPolicy({...policy,quality_parts_enforced:false}),true);
+ assert.equal(new Pilot({dir,clock:()=>now}).qualityPolicy.quality_parts_enforced,false);
+ fs.writeFileSync(path.join(dir,'quality-policy-local.json'),'bad');
+ assert.equal(new Pilot({dir,clock:()=>now}).qualityPolicy.quality_parts_enforced,true);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
