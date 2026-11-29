@@ -249,7 +249,9 @@ export async function runLocalScanner(dir,once=false) {
   const file=path.join(dir,'universe.json');
   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{candidates:[],backoff:{}};
   const {Recorder}=await import('./recorder.mjs');
-  const scanner=new Scanner({recorder:new Recorder(dir),universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
+  const recorder=new Recorder(dir);
+  await recorder.init();
+  const scanner=new Scanner({recorder,universe:new Map(saved.candidates.filter(c=>valid(c.address)).map(c=>[c.address,c])),backoff:saved.backoff,pending_liquidity:saved.pending_liquidity});
   do {
     const result=await scanner.cycle();
     fs.writeFileSync(file+'.tmp',JSON.stringify(result,null,2));
