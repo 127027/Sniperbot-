@@ -33,7 +33,9 @@ let ready=false;
 const lastReceived=new Map();
 async function watchTick(){
  await bot.guard('feed_watchdog',async()=>{
-  const {manifest,scorecard}=await transport.readControl();
+  const {manifest,scorecard,qualityPolicy}=await transport.readControl();
+  const policyOk=qualityPolicy?.sha&&bot.setQualityPolicy(qualityPolicy.feed);
+  bot.diag.quality_policy={status:policyOk?'VALID':'MISSING_OR_INVALID_RETAIN_LAST',sha:qualityPolicy?.sha??null,read_at:qualityPolicy?.read_at??null,enforced:bot.qualityPolicy?.quality_parts_enforced===true};
   const now=Date.now(),run=Date.parse(scorecard.feed?.run_at),read=Date.parse(scorecard.read_at);
   const scorecardReceipt={dot:5,sha:scorecard.sha,read_at:scorecard.read_at,run_at:scorecard.feed?.run_at??null,
    transport_status:scorecard.transport_status,error:scorecard.error,
