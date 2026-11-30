@@ -105,6 +105,7 @@ export class HeliusSolanaAdapter{
   async getHolders(mint){
     if(!this.apiKey)return{status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
     try{
+      await this.#ensureTokenCheck(mint);
       let cached=this.supplyCache.get(mint);
       if(!cached){
         const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
