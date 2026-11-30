@@ -1,6 +1,6 @@
 # A02 Provider Integration – F1/F2
 
-Status: adapters implemented and offline-tested; live Windows acceptance remains NOT_TESTED until `npm run probe:providers` is executed on the operator's laptop.
+Status: all three API connections and four Helius read methods were confirmed by the operator on 2026-11-30. Holder coverage validation failed in the old release; the corrected release requires a new live USDC probe.
 
 ## DexScreener (public market data)
 
@@ -24,8 +24,8 @@ Status: adapters implemented and offline-tested; live Windows acceptance remains
 - Environment variable: `R32_HELIUS_API_KEY`; the key is never written to files or logs.
 - Read-only methods: `getSlot`, `getTokenSupply`, DAS `getAsset`, and Helius `getTokenAccounts`.
 - A shared global budget allows at most 12 token/holder analyses per hour by default (configurable in `defaults.json`), separate from the per-minute request counter. This conservative ceiling protects monthly DAS credits until the operator confirms the Helius plan.
-- Holder scan is bounded by `max_holder_pages` and `holder_page_size`. If pagination reaches the cap, status is PARTIAL and capability is STALE; it is never reported as a complete holder census.
-- Owner-share metrics are calculated only from the owner balances returned by the queried pages, divided by token supply. They are named `max_owner_share_observed_pct` and `top_10_owner_share_observed_pct` because the API page order is not assumed to be a globally sorted holder ranking. If coverage is partial, these are observed-page metrics only and must not be used as a complete distribution.
+- Holder scan is bounded by `max_holder_pages` and `holder_page_size`. Only an explicit empty page, reconciled supply and clean account records permit COMPLETE. A page limit, duplicate account, missing fields, inconsistent supply or mid-scan failure yields PARTIAL and capability UNAVAILABLE.
+- Owner-share metrics are calculated only from the owner balances returned by the queried pages, divided by token supply. They are named `max_owner_share_observed_pct` and `top_10_owner_share_observed_pct` because the API page order is not assumed to be a globally sorted holder ranking. If coverage is partial, numeric concentration fields are omitted, concentration is UNVERWERTBAR and risk_input_status is UNAVAILABLE. See A02-P0-P1-HOLDER-COVERAGE.md.
 
 ## Shared source rate accounting
 

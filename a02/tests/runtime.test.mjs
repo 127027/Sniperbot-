@@ -103,3 +103,22 @@ test("collector preserves provider field coverage and bounded chain evidence wit
   assert.ok(result.source_quotas.some(q=>q.source_id==="fixture-chain"));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("collector strips legacy false COMPLETE and stale concentration from untouched catalog entries",async()=>{
+ const dir=await temp();try{
+  const time="2026-11-30T10:00:00.000Z";
+  const old=(id,verified)=>({schema_version:"1.0.0",chain_id:"solana:mainnet-beta",contract_address:id,asset_id:"solana:mainnet-beta:"+id,first_discovered_at:time,last_seen_at:time,identity_status:"TECHNICALLY_VERIFIED",chain_health:"AVAILABLE",capabilities:{holders:"SUPPORTED",token_info:"SUPPORTED"},lifecycle_status:"DISCOVERED",market_history:[],sources:[],chain_evidence:{status:"SUPPORTED",checked_at:time,holders:{status:"SUPPORTED",coverage_complete:true,coverage_status:"COMPLETE",checked_at:time,max_owner_share_observed_pct:0.01,top_10_owner_share_observed_pct:0.1,data_fields:{concentration:"SUPPORTED"},...(verified?{coverage_contract:"HELIUS_EMPTY_PAGE_RECONCILED_V1",pagination_end_observed:true,supply_reconciled:true,risk_input_status:"AVAILABLE"}:{})}}});
+  const transport=fakeTransport({...catalog(),candidates:[old("LegacyMint",false),old("StaleMint",true)]});
+  const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"FreshMint",price_usd:1,observed_at:"2026-11-30T10:20:00.000Z"}];}};
+  const collector=new MarketCollector({providerRegistry:{list:()=>[provider]},transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:20:00.000Z")});
+  await collector.runOnce();
+  const out=JSON.parse(transport.writes[0].content);
+  for(const id of ["LegacyMint","StaleMint"]){
+   const c=out.candidates.find(x=>x.contract_address===id);
+   assert.equal(c.capabilities.holders,"UNAVAILABLE");
+   assert.equal(c.chain_evidence.holders.risk_input_status,"UNAVAILABLE");
+   assert.equal(c.chain_evidence.holders.max_owner_share_observed_pct,undefined);
+   assert.equal(c.chain_evidence.holders.data_fields.concentration,"UNVERWERTBAR");
+  }
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

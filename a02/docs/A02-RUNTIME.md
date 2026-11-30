@@ -55,3 +55,7 @@ This starts runtime shells, not a production market-data/trading system. Product
 - Market history is created by A02's own polling snapshots (at least three, target five); it is not misrepresented as provider-supplied historical OHLCV.
 - Helius is Solana-only. It reads `R32_HELIUS_API_KEY`; no key is printed or stored. Holder scans are bounded to configured pages, with partial coverage explicitly reported.
 - Run `npm run probe:providers` on Windows for live read-only connectivity checks. Offline CI fixtures do not count as a live provider acceptance test.
+
+## Holder coverage correction
+
+The Helius adapter requires an explicit empty page, reconciliation of unique account balances with a recent supply sample, and no duplicates or missing fields. Incomplete results have no numeric concentration fields and cannot satisfy the holders capability. The collector strips legacy and stale Solana concentration values on catalog assembly. This is a conservative evidence rule, not a guarantee of an atomic chain snapshot or full risk assessment. See A02-P0-P1-HOLDER-COVERAGE.md.

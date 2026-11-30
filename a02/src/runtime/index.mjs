@@ -34,17 +34,22 @@ function validateHoldings(holdings){
 }
 function sha256(value){return createHash("sha256").update(value,"utf8").digest("hex");}
 
-function guardHolderEvidence(candidate){
+function guardHolderEvidence(candidate,now,maxAgeSeconds=900){
+ if(candidate.chain_id!=="solana:mainnet-beta")return candidate;
  const evidence=candidate.chain_evidence,holders=evidence?.holders;
- if(candidate.chain_id!=="solana:mainnet-beta"&&!holders)return candidate;
- if(holders?.coverage_complete===true&&holders.coverage_contract==="HELIUS_EMPTY_PAGE_RECONCILED_V1"&&holders.status==="SUPPORTED"&&holders.risk_input_status==="AVAILABLE"&&holders.data_fields?.concentration==="SUPPORTED")return candidate;
+ const age=Date.parse(now)-Date.parse(holders?.checked_at);
+ const metricKeys=["max_owner_share_observed_pct","top_10_owner_share_observed_pct"];
+ const validMetrics=metricKeys.every(key=>Number.isFinite(holders?.[key])&&holders[key]>=0&&holders[key]<=100);
+ const valid=holders?.coverage_complete===true&&holders.coverage_status==="COMPLETE"&&holders.coverage_contract==="HELIUS_EMPTY_PAGE_RECONCILED_V1"&&holders.pagination_end_observed===true&&holders.supply_reconciled===true&&holders.status==="SUPPORTED"&&holders.risk_input_status==="AVAILABLE"&&holders.data_fields?.concentration==="SUPPORTED"&&candidate.capabilities?.holders==="SUPPORTED"&&candidate.chain_health==="AVAILABLE"&&Number.isFinite(age)&&age>=0&&age<maxAgeSeconds*1000&&validMetrics;
+ if(valid)return candidate;
  const safe={...(holders??{})};
- delete safe.max_owner_share_observed_pct;delete safe.top_10_owner_share_observed_pct;
- delete safe.top_holder_concentration_pct;delete safe.top_10_holder_concentration_pct;
+ for(const key of [...metricKeys,"top_holder_concentration_pct","top_10_holder_concentration_pct"])delete safe[key];
  safe.coverage_complete=false;safe.coverage_status="PARTIAL";safe.risk_input_status="UNAVAILABLE";
- safe.status=holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL";
- safe.data_fields={...safe.data_fields,concentration:"UNVERWERTBAR"};
- return {...candidate,capabilities:{...candidate.capabilities,holders:candidate.capabilities?.holders==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE"},chain_evidence:{...evidence,status:evidence?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL",holders:safe}};
+ safe.status=holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":holders?.status==="UNAVAILABLE"?"UNAVAILABLE":"PARTIAL";
+ safe.data_fields={...safe.data_fields,concentration:"UNVERWERTBAR",unique_owner_count:"PARTIAL"};
+ safe.coverage_reasons=[...new Set([...(Array.isArray(safe.coverage_reasons)?safe.coverage_reasons:[]),"HOLDER_EVIDENCE_NOT_RISK_ELIGIBLE"])];
+ const status=evidence?.status==="SUPPORTED"?"PARTIAL":evidence?.status??"NOT_TESTED";
+ return {...candidate,capabilities:{...candidate.capabilities,holders:candidate.capabilities?.holders==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE"},chain_evidence:{...evidence,status,holders:safe}};
 }
 
 export class MarketCollector{
@@ -97,7 +102,7 @@ export class MarketCollector{
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
-  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,guardHolderEvidence(c)])),providerResults=[];
+  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900)])),providerResults=[];
   let accepted=0,rejected=0,received=0;
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
@@ -144,7 +149,7 @@ export class MarketCollector{
        lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
        sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
       incoming.chain_evidence=chain.evidence;
-      const merged=guardHolderEvidence(existing?mergeCandidate(existing,incoming):incoming);
+      const merged=guardHolderEvidence(existing?mergeCandidate(existing,incoming):incoming,nowIso(this.clock),this.config.runtime?.chain_evidence_refresh_seconds??900);
       merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);
       const errors=validateCandidate(merged);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));
       candidates.set(merged.asset_id,merged);await this.index.upsert(merged);accepted++;result.snapshots_accepted++;

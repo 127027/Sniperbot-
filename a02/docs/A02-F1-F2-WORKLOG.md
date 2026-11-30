@@ -221,3 +221,7 @@ Die Probe führt nur Lesezugriffe aus und schreibt nicht in `r32-data`.
 ## P0-Nachtrag: CLI-Hotfix
 
 Der Windows-ReferenceError wurde behoben. Historischer Regressionstest rot, danach 56/56 CI-PASS. Vollständige Belege und echte Offline-Ausgaben: [A02-P0-PROBE-HOTFIX.md](A02-P0-PROBE-HOTFIX.md). Live-Abnahme weiterhin NOT_TESTED.
+
+## P0/P1 follow-up – live provider probe
+
+Operator Windows test: 56/56 PASS; DexScreener and GeckoTerminal returned live snapshots, Helius getSlot/getTokenSupply/getAsset/getTokenAccounts responded. Old USDC scan incorrectly marked one full 1,000-row page COMPLETE; this is a failed holder-coverage acceptance, not a successful risk assessment. Correction and source-backed mapping are documented in [A02-P0-P1-HOLDER-COVERAGE.md](A02-P0-P1-HOLDER-COVERAGE.md). Corrected live probe pending.
