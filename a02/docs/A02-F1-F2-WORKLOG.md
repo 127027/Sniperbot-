@@ -201,7 +201,7 @@ Die Probe führt nur Lesezugriffe aus und schreibt nicht in `r32-data`.
 | PAPER_ONLY-Produktivtest F4 | NOT_TESTED | erst nach F3 |
 | Gemeinsame eindeutige Käufer-/Verkäuferadressen | DATENFELD_FEHLT | zusätzlicher Transaktions-/Trade-Datenprovider nötig |
 | Vollständige globale Discovery-Abdeckung | NOT_TESTED | Dex-Profile und Gecko-Seite 1 sind nicht vollständig |
-| EVM-Holder-/Identitätsadapter | NOT_IMPLEMENTED | Helius deckt nur Solana ab |
+| EVM-Holder-/Identitätsadapter | BLOCKED | Noch kein EVM-Chain-Adapter implementiert; Helius deckt nur Solana ab |
 | Vollständige Holder-Zählung bei großen Tokens | PARTIAL bei Seitenlimit | mehr als 3.000 Accounts werden nicht vollständig ausgewertet |
 
 ## 10. Unveränderte Grenzen und Branches
