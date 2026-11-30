@@ -90,10 +90,12 @@ test("collector preserves provider field coverage and bounded chain evidence wit
    transport,dataDir:dir,config:{runtime:{chain_checks_per_run:1,chain_evidence_refresh_seconds:900}},clock:()=>new Date("2026-11-30T10:00:05.000Z")});
   const result=await collector.runOnce();
   assert.equal(result.status,"PARTIAL");assert.notEqual(result.status,"NOT_CONFIGURED");
-  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_addresses_5m"&&x.status==="DATENFELD_FEHLT"));\n  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_sellers_5m"&&x.status==="DATENFELD_FEHLT"));
+  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_addresses_5m"&&x.status==="DATENFELD_FEHLT"));
+  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_sellers_5m"&&x.status==="DATENFELD_FEHLT"));
   assert.equal(remote.candidates[0].market_history[0].received_at,"2026-11-30T10:00:03.000Z");
   assert.equal(remote.candidates[0].market_history[0].unique_buyers_5m,6);
-  assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");\n  assert.equal(remote.candidates[0].identity_status,"TECHNICALLY_VERIFIED");
+  assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");
+  assert.equal(remote.candidates[0].identity_status,"TECHNICALLY_VERIFIED");
   assert.equal(remote.candidates[0].capabilities.holders,"STALE");
   assert.equal(remote.candidates[0].chain_evidence.holders.coverage_complete,false);
  }finally{await rm(dir,{recursive:true,force:true});}
