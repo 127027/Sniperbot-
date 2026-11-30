@@ -156,7 +156,7 @@ export class MarketCollector{
   else status=failed||partial||rejected?"PARTIAL":"SUCCESS";
   const dataFieldGaps=providerResults.flatMap(p=>Object.entries(p.data_fields??{}).filter(([,v])=>v==="DATENFELD_FEHLT").map(([field])=>({provider_id:p.provider_id,field,status:"DATENFELD_FEHLT"})));
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
-   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps,
+   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps:dataFieldGaps,
    publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
  }
 }
