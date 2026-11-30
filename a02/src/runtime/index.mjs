@@ -73,7 +73,8 @@ export class MarketCollector{
   const cap=v=>v?.status==="SUPPORTED"?"SUPPORTED":v?.status==="PARTIAL"?"STALE":v?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE";
   const evidenceStatus=tokenInfo?.status==="SUPPORTED"&&holders?.status==="SUPPORTED"?"SUPPORTED":
    (tokenInfo?.status==="NOT_CONFIGURED"||holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL");
-  const quota=adapter.getQuotaReport?.()??[];this.chainQuotaEvents.push(...quota);\n  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
+  const quota=adapter.getQuotaReport?.()??[];this.chainQuotaEvents.push(...quota);
+  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
    evidence:{provider_id:providerId,status:evidenceStatus,checked_at:nowIso(this.clock),health:{status:"AVAILABLE",slot:health.slot??null},
     token_info:tokenInfo??{status:"UNAVAILABLE"},holders:holders??{status:"UNAVAILABLE"},...(quota.length?{quota}: {})}};
  }

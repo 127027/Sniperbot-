@@ -75,7 +75,9 @@ async function refresh(){
   text("branchHead",s.system.data_branch_head);text("codeVersion","Codeversion: "+s.system.code_version);
   text("portfolioMeta","Snapshot: "+(s.portfolio.generated_at??"–")+" · Alter: "+(s.portfolio.age_seconds??"–")+" s · Frisch: "+s.portfolio.fresh);
   renderRows("portfolioRows",s.portfolio.positions,["chain_id","contract_address","quantity","entry_price_usd","status"]);
-  const providerRuns=s.runtime.collector?.providers??[];renderProviderRows(providerRuns);\n  const quotaSummary=(s.runtime.collector?.source_quotas??[]).map(q=>q.source_id+": Rest "+q.remaining+"/"+q.limit).join(" · ");\n  text("providerMeta","Provider-Läufe: "+providerRuns.length+" · Datenfeld-Lücken: "+(s.runtime.collector?.data_field_gaps?.length??0)+(quotaSummary?" · Quota: "+quotaSummary:""));
+  const providerRuns=s.runtime.collector?.providers??[];renderProviderRows(providerRuns);
+  const quotaSummary=(s.runtime.collector?.source_quotas??[]).map(q=>q.source_id+": Rest "+q.remaining+"/"+q.limit).join(" · ");
+  text("providerMeta","Provider-Läufe: "+providerRuns.length+" · Datenfeld-Lücken: "+(s.runtime.collector?.data_field_gaps?.length??0)+(quotaSummary?" · Quota: "+quotaSummary:""));
   const candidates=(s.candidates.items??[]).slice(0,200).map(c=>({chain_id:c.chain_id,contract_address:c.contract_address,price_usd:c.current_market?.price_usd,liquidity_usd:c.current_market?.liquidity_usd,history_count:c.market_history?.length,identity_status:c.identity_status,chain_health:c.chain_health}));
   renderRows("candidateRows",candidates,["chain_id","contract_address","price_usd","liquidity_usd","history_count","identity_status","chain_health"]);
   $("scorecard").dataset.status=s.scorecard.status;text("scorecard","Scorecard: "+s.scorecard.status+" · "+(s.scorecard.run_status??"–")+" · "+(s.scorecard.generated_at??"–"));
