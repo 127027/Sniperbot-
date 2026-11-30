@@ -40,7 +40,7 @@ export class MarketCollector{
   if(!transport||typeof transport.readFile!=="function"||typeof transport.writeLocalFile!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
   if(typeof dataDir!=="string"||!dataDir.trim())throw new TypeError("DATA_DIRECTORY_REQUIRED");
   this.providerRegistry=providerRegistry;this.chainRegistry=chainRegistry??{get:()=>null};this.transport=transport;
-  this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;this.chainChecksThisRun=0;
+  this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;this.chainChecksThisRun=0;this.chainQuotaEvents=[];
   this.index=new ShardedIndex(path.join(this.dataDir,"index"));
   this.journal=new DiscoveryJournal(path.join(this.dataDir,"journal","discovery.jsonl"));
   this.history=new MarketHistoryStore(path.join(this.dataDir,"history"));
@@ -65,22 +65,21 @@ export class MarketCollector{
   let health;try{health=await adapter.getHealth();}catch(e){health={health:"UNAVAILABLE",status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_HEALTH_CHECK_FAILED"};}
   let declared={};try{declared=await adapter.getCapabilities();}catch{declared={token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};}
   const providerId=adapter.providerId??adapter.chainId??"unknown-chain-adapter";
-  if(health?.health!=="AVAILABLE")return{chainHealth:health?.health??"UNAVAILABLE",capabilities:{...fallback,...declared,market_data:"SUPPORTED"},
-   evidence:{provider_id:providerId,status:health?.status??"UNAVAILABLE",reason:health?.reason??"CHAIN_UNAVAILABLE",checked_at:nowIso(this.clock),
-    ...(adapter.getQuotaReport?{quota:adapter.getQuotaReport()}: {})}};
+  if(health?.health!=="AVAILABLE"){const quota=adapter.getQuotaReport?.()??[];this.chainQuotaEvents.push(...quota);return{chainHealth:health?.health??"UNAVAILABLE",capabilities:{...fallback,...declared,market_data:"SUPPORTED"},
+   evidence:{provider_id:providerId,status:health?.status??"UNAVAILABLE",reason:health?.reason??"CHAIN_UNAVAILABLE",checked_at:nowIso(this.clock),...(quota.length?{quota}: {})}};}
   let tokenInfo,holders;
   try{tokenInfo=await adapter.getTokenInfo(address);}catch(e){tokenInfo={status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_TOKEN_INFO_FAILED"};}
   try{holders=await adapter.getHolders(address);}catch(e){holders={status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_HOLDER_QUERY_FAILED"};}
   const cap=v=>v?.status==="SUPPORTED"?"SUPPORTED":v?.status==="PARTIAL"?"STALE":v?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE";
   const evidenceStatus=tokenInfo?.status==="SUPPORTED"&&holders?.status==="SUPPORTED"?"SUPPORTED":
    (tokenInfo?.status==="NOT_CONFIGURED"||holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL");
-  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
+  const quota=adapter.getQuotaReport?.()??[];this.chainQuotaEvents.push(...quota);\n  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
    evidence:{provider_id:providerId,status:evidenceStatus,checked_at:nowIso(this.clock),health:{status:"AVAILABLE",slot:health.slot??null},
-    token_info:tokenInfo??{status:"UNAVAILABLE"},holders:holders??{status:"UNAVAILABLE"},...(adapter.getQuotaReport?{quota:adapter.getQuotaReport()}: {})}};
+    token_info:tokenInfo??{status:"UNAVAILABLE"},holders:holders??{status:"UNAVAILABLE"},...(quota.length?{quota}: {})}};
  }
  async runOnce(){
   await this.initialize();this.chainChecksThisRun=0;
-  const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();
+  const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();this.chainQuotaEvents=[];
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
@@ -164,7 +163,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps:dataFieldGaps,
-   publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
+   publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 
