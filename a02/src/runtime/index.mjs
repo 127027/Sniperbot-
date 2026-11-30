@@ -156,7 +156,9 @@ export class MarketCollector{
   else if(accepted===0)status="NO_NEW_MARKET_DATA";
   else status=failed||partial||rejected?"PARTIAL":"SUCCESS";
   const gapMap=new Map();
-  for(const p of providerResults){\n   for(const [field,state] of Object.entries(p.data_fields??{}))if(state==="DATENFELD_FEHLT")gapMap.set(p.provider_id+":"+field,{provider_id:p.provider_id,field,status:state});\n   for(const gap of p.data_field_gaps??[])gapMap.set(p.provider_id+":"+gap.field,{provider_id:p.provider_id,...gap});
+  for(const p of providerResults){
+   for(const [field,state] of Object.entries(p.data_fields??{}))if(state==="DATENFELD_FEHLT")gapMap.set(p.provider_id+":"+field,{provider_id:p.provider_id,field,status:state});
+   for(const gap of p.data_field_gaps??[])gapMap.set(p.provider_id+":"+gap.field,{provider_id:p.provider_id,...gap});
   }
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
