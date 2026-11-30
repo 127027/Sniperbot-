@@ -216,3 +216,8 @@ Die Probe führt nur Lesezugriffe aus und schreibt nicht in `r32-data`.
 - Kein Token wurde in Code, Konfiguration oder Dokumentation gespeichert.
 
 **Übergabehinweis:** Die Implementierung und Offline-Abnahme von F1/F2 sind erfolgt. Die Live-Probe auf Windows, der Dot-Kompatibilitätsnachweis F3 und der PAPER_ONLY-Produktivtest F4 sind ausdrücklich noch offen.
+
+
+## P0-Nachtrag: CLI-Hotfix
+
+Der Windows-ReferenceError wurde behoben. Historischer Regressionstest rot, danach 56/56 CI-PASS. Vollständige Belege und echte Offline-Ausgaben: [A02-P0-PROBE-HOTFIX.md](A02-P0-PROBE-HOTFIX.md). Live-Abnahme weiterhin NOT_TESTED.
