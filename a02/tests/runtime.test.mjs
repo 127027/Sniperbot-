@@ -81,7 +81,7 @@ test("collector preserves provider field coverage and bounded chain evidence wit
   const transport={async readFile(p){return p==="catalog/candidates.json"?{path:p,content:JSON.stringify(remote,null,2)+String.fromCharCode(10),blobSha:"catalog-0"}:null;},
    async writeLocalFile(p,content){remote=JSON.parse(content);return{path:p,commitSha:"commit",blobSha:"blob",contentSha256:"hash",readbackVerified:true};}};
   const provider={providerId:"fixture-provider",async getHealth(){return{status:"AVAILABLE"};},
-   async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintCoverage",observed_at:"2026-11-30T10:00:00.000Z",received_at:"2026-11-30T10:00:03.000Z",price_usd:1,buys_5m:8,sells_5m:3,unique_buyers_5m:6,unique_sellers_5m:2,data_quality:{observation_time_basis:"REQUEST_STARTED_AT",unique_addresses_5m:"DATENFELD_FEHLT"}}];},
+   async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintCoverage",observed_at:"2026-11-30T10:00:00.000Z",received_at:"2026-11-30T10:00:03.000Z",price_usd:1,buys_5m:8,sells_5m:3,unique_buyers_5m:6,unique_sellers_5m:2,data_quality:{observation_time_basis:"REQUEST_STARTED_AT",unique_addresses_5m:"DATENFELD_FEHLT",unique_sellers_5m:"DATENFELD_FEHLT"}}];},
    getLastReport(){return{status:"PARTIAL",data_fields:{unique_addresses_5m:"DATENFELD_FEHLT"},issues:[],quota:[{source_id:"fixture",remaining:9}]};}};
   const chain={chainId:"solana:mainnet-beta",providerId:"fixture-chain",async getHealth(){return{health:"AVAILABLE",status:"AVAILABLE",slot:42};},
    async getCapabilities(){return{token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};},async getTokenInfo(){return{status:"SUPPORTED",supply_raw:"1000",decimals:0};},
@@ -90,10 +90,10 @@ test("collector preserves provider field coverage and bounded chain evidence wit
    transport,dataDir:dir,config:{runtime:{chain_checks_per_run:1,chain_evidence_refresh_seconds:900}},clock:()=>new Date("2026-11-30T10:00:05.000Z")});
   const result=await collector.runOnce();
   assert.equal(result.status,"PARTIAL");assert.notEqual(result.status,"NOT_CONFIGURED");
-  assert.equal(result.data_field_gaps[0].status,"DATENFELD_FEHLT");
+  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_addresses_5m"&&x.status==="DATENFELD_FEHLT"));\n  assert.ok(result.data_field_gaps.some(x=>x.field==="unique_sellers_5m"&&x.status==="DATENFELD_FEHLT"));
   assert.equal(remote.candidates[0].market_history[0].received_at,"2026-11-30T10:00:03.000Z");
   assert.equal(remote.candidates[0].market_history[0].unique_buyers_5m,6);
-  assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");
+  assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");\n  assert.equal(remote.candidates[0].identity_status,"TECHNICALLY_VERIFIED");
   assert.equal(remote.candidates[0].capabilities.holders,"STALE");
   assert.equal(remote.candidates[0].chain_evidence.holders.coverage_complete,false);
  }finally{await rm(dir,{recursive:true,force:true});}

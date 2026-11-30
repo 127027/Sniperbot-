@@ -87,7 +87,7 @@ export class MarketCollector{
   const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
   let accepted=0,rejected=0,received=0;
   for(const provider of providers){
-   const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[]};
+   const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
    let report={};
    try{
     const health=await provider.getHealth();
@@ -117,7 +117,7 @@ export class MarketCollector{
        ...(s.unique_buyers_5m===undefined?{}:{unique_buyers_5m:s.unique_buyers_5m}),
        ...(s.unique_sellers_5m===undefined?{}:{unique_sellers_5m:s.unique_sellers_5m}),
        ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd}),
-       ...(s.data_quality?{data_quality:s.data_quality}:{})};
+       ...(s.data_quality?{data_quality:s.data_quality}:{})};\n      for(const [field,state] of Object.entries(s.data_quality??{}))if(state==="DATENFELD_FEHLT")result.data_field_gaps.push({field,status:state});
       const assetId=chainId+":"+address,existing=candidates.get(assetId)??null;
       if(existing)await this.journal.seedFirstDiscoveredAt(chainId,address,existing.first_discovered_at);
       const event=await this.journal.record({chain_id:chainId,contract_address:address,observed_at:s.observed_at,source_id:point.source_id,source_url:point.source_url??null,event_type:"OBSERVED",details:{provider_id:provider.providerId}});
@@ -154,7 +154,7 @@ export class MarketCollector{
   if(accepted===0&&failed){const states=providerResults.filter(p=>errorStates.has(p.status)).map(p=>p.status);status=states.length&&states.every(x=>x===states[0])?states[0]:"UNAVAILABLE";}
   else if(accepted===0)status="NO_NEW_MARKET_DATA";
   else status=failed||partial||rejected?"PARTIAL":"SUCCESS";
-  const dataFieldGaps=providerResults.flatMap(p=>Object.entries(p.data_fields??{}).filter(([,v])=>v==="DATENFELD_FEHLT").map(([field])=>({provider_id:p.provider_id,field,status:"DATENFELD_FEHLT"})));
+  const gapMap=new Map();\n  for(const p of providerResults){\n   for(const [field,state] of Object.entries(p.data_fields??{}))if(state==="DATENFELD_FEHLT")gapMap.set(p.provider_id+":"+field,{provider_id:p.provider_id,field,status:state});\n   for(const gap of p.data_field_gaps??[])gapMap.set(p.provider_id+":"+gap.field,{provider_id:p.provider_id,...gap});\n  }\n  const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps:dataFieldGaps,
    publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
