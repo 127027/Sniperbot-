@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm,readdir} from "node:fs/promises";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import path from "node:path";
+import os from "node:os";
+const here=path.dirname(fileURLToPath(import.meta.url));
+const root=process.env.A02_PROBE_TEST_ROOT??path.resolve(here,"..");
+const historical=Boolean(process.env.A02_PROBE_TEST_ROOT);
+async function run(name){
+ const cwd=await mkdtemp(path.join(os.tmpdir(),"a02-cli-"));
+ try{
+  const script=path.join(root,"scripts",name);
+  const syntax=spawnSync(process.execPath,["--check",script],{encoding:"utf8",timeout:10000});
+  assert.equal(syntax.status,0,syntax.stderr);
+  const preload=path.join(here,historical?"probe-historical-preload.mjs":"probe-network-guard.mjs");
+  const env={...process.env,R32_PROBE_OFFLINE:"1",R32_HELIUS_API_KEY:"fixture-key",A02_GITHUB_TOKEN:"fixture-token",A02_HELIUS_PROBE_MINT:"FixtureMint",NODE_OPTIONS:""};
+  const result=spawnSync(process.execPath,["--import",pathToFileURL(preload).href,script],{cwd,env,encoding:"utf8",timeout:30000});
+  assert.equal(result.status,0,result.stderr||String(result.error??"CLI failed"));
+  return JSON.parse(result.stdout);
+ }finally{await rm(cwd,{recursive:true,force:true});}
+}
+test("every delivered mjs script is covered by CLI smoke tests",async()=>{
+ const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
+ assert.deepEqual(names,["check-github-data-transport.mjs","probe-providers.mjs"]);
+});
+test("provider CLI executes all three providers offline",async()=>{
+ const out=await run("probe-providers.mjs");
+ assert.equal(out.mode,"OFFLINE_FIXTURE_PROVIDER_PROBE");
+ assert.equal(out.network_access,"DISABLED");
+ assert.equal(out.providers.length,3);
+ for(const id of ["dexscreener","geckoterminal"]){
+  const p=out.providers.find(x=>x.provider_id===id);
+  assert.equal(p.status,"AVAILABLE");assert.equal(p.snapshots_received,1);
+ }
+ const h=out.providers.find(x=>x.provider_id==="helius-solana");
+ assert.equal(h.health.slot,42);assert.equal(h.token_info.status,"SUPPORTED");assert.equal(h.holders.status,"SUPPORTED");
+});
+test("GitHub transport CLI reads all seven fixture paths without real network",async()=>{
+ const out=await run("check-github-data-transport.mjs");
+ assert.equal(out.mode,"OFFLINE_FIXTURE_READ_ONLY");assert.equal(out.network_access,"DISABLED");
+ assert.equal(out.files.length,7);assert.equal(out.files.filter(x=>x.status==="PRESENT").length,2);
+});
