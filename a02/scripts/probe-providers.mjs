@@ -34,6 +34,7 @@ if(mint&&heliusHealth.health==="AVAILABLE"){
 }
 heliusResult.quota=helius.getQuotaReport();output.providers.push(heliusResult);
 console.log(JSON.stringify(output,null,2));
-const failed=output.providers.some(x=>["UNAVAILABLE","RATE_LIMITED","TIMEOUT","FAILED"].includes(x.status)||
+const bad=new Set(["UNAVAILABLE","RATE_LIMITED","TIMEOUT","FAILED","INVALID_RESPONSE"]);
+const failed=output.providers.some(x=>bad.has(x.status)||bad.has(x.token_probe_status)||bad.has(x.token_info?.status)||bad.has(x.holders?.status)||
  (x.health?.health==="UNAVAILABLE"&&x.health?.status!=="NOT_CONFIGURED"));
 process.exitCode=failed?1:0;
