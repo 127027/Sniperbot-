@@ -68,3 +68,12 @@ test("atomic writer closes directory FileHandle when directory sync is unsupport
   assert.deepEqual(await readJson(f),{ok:true});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("discovery journal can restore immutable first_discovered_at from remote catalog",async()=>{
+ const dir=await temp();try{
+  const j=new DiscoveryJournal(path.join(dir,"discovery.jsonl"));await j.load();
+  await j.seedFirstDiscoveredAt("solana:mainnet-beta","MintRestore","2026-11-30T09:00:00.000Z");
+  const event=await j.record({chain_id:"solana:mainnet-beta",contract_address:"MintRestore",observed_at:"2026-11-30T10:00:00.000Z",source_id:"dex"});
+  assert.equal(event.first_discovered_at,"2026-11-30T09:00:00.000Z");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

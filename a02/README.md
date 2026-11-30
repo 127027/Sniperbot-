@@ -28,7 +28,17 @@ npm test
 
 ## Important status
 
-This release is the A02 core/library and offline test package. It does **not** yet contain an autonomous runtime, market-data collector, production Chain/Provider adapters, dashboard, GitHub data-branch transport or live/paper execution loop. `START.bat` validates the core; it does not start an autonomous trading bot.
+This release includes the A02 core, GitHub data-branch transport, separate collector and paper-engine runtime processes, and offline tests. It does **not** yet include production market-data providers, a Dot-to-paper-action mapper or the dashboard. The collector therefore reports `NOT_CONFIGURED` until a provider is registered. The engine monitors candidate and Dot feeds and refreshes the published holdings snapshot, but deliberately creates no BUY/SELL decisions until the approved signal mapping is implemented and tested. `START.bat` validates the core; `START_RUNTIME.bat` starts the two separate runtime processes.
+
+## Start the separate runtime processes
+
+1. Ensure GitHub CLI is authenticated to repository `127027/Sniperbot-`.
+2. Run `START_RUNTIME.bat` from the A02 directory.
+3. Two separate console windows open: Collector and Paper Engine.
+
+The batch file obtains the GitHub token from `gh auth token` when `A02_GITHUB_TOKEN` is not already set. It never prints the token. Local runtime state is stored in `.a02-data/` and is excluded from Git.
+
+The collector currently has no production provider registered and reports `NOT_CONFIGURED`; it does not invent market data. The engine reads the seven canonical data paths, checks Dot-feed validity/freshness, verifies Dot 4's holdings input hash, and republishes `portfolio/holdings.json` every 240 seconds so its `generated_at` snapshot timestamp remains inside the 300-second freshness limit. It does not create trades until Dot-to-paper-action mapping is approved and implemented.
 
 ## Safety
 

@@ -1,0 +1,162 @@
+import path from "node:path";
+import {mkdir} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
+import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
+import {validateCandidate,validateDotFeed} from "../contracts/index.mjs";
+
+const CATALOG_PATH="catalog/candidates.json";
+const HOLDINGS_PATH="portfolio/holdings.json";
+const DOT_PATHS=[["dot-1","signals/dot-1.json"],["dot-2","signals/dot-2.json"],["dot-3","signals/dot-3.json"],["dot-4","signals/dot-4.json"]];
+
+function nowIso(clock){
+ const value=clock(),date=value instanceof Date?value:new Date(value);
+ if(!Number.isFinite(date.getTime()))throw new TypeError("CLOCK_RETURNED_INVALID_DATE");
+ return date.toISOString();
+}
+function uniqueBy(items,keyFn){const map=new Map();for(const item of items??[])map.set(keyFn(item),item);return [...map.values()];}
+function mergeHistory(existing,local){
+ return uniqueBy([...(existing??[]),...(local??[])],p=>p.source_id+"|"+p.observed_at)
+  .sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)).slice(-100);
+}
+function mergeSources(existing,incoming){return uniqueBy([...(existing??[]),...(incoming??[])],s=>s.source_id+"|"+s.observed_at);}
+function validateCatalog(catalog){
+ if(!catalog||catalog.schema_version!=="1.0.0"||catalog.mode!=="PAPER_ONLY"||!Array.isArray(catalog.candidates))throw new Error("CANDIDATE_CATALOG_INVALID");
+ for(const candidate of catalog.candidates){const errors=validateCandidate(candidate);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));}
+}
+function validateHoldings(holdings){
+ if(!holdings||holdings.schema_version!=="1.0.0"||holdings.mode!=="PAPER_ONLY"||!Array.isArray(holdings.positions))throw new Error("HOLDINGS_INVALID");
+ parseUtc(holdings.generated_at,"holdings.generated_at");
+ for(const p of holdings.positions){
+  if(!p||typeof p.chain_id!=="string"||typeof p.contract_address!=="string"||typeof p.opened_at!=="string"||!Number.isFinite(p.quantity)||p.quantity<=0||!["OPEN","CLOSED"].includes(p.status))throw new Error("HOLDING_POSITION_INVALID");
+  parseUtc(p.opened_at,"position.opened_at");
+ }
+}
+function sha256(value){return createHash("sha256").update(value,"utf8").digest("hex");}
+
+export class MarketCollector{
+ constructor({providerRegistry,chainRegistry,transport,dataDir,config={},clock=()=>new Date()}={}){
+  if(!providerRegistry||typeof providerRegistry.list!=="function")throw new TypeError("PROVIDER_REGISTRY_REQUIRED");
+  if(!transport||typeof transport.readFile!=="function"||typeof transport.writeLocalFile!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
+  if(typeof dataDir!=="string"||!dataDir.trim())throw new TypeError("DATA_DIRECTORY_REQUIRED");
+  this.providerRegistry=providerRegistry;this.chainRegistry=chainRegistry??{get:()=>null};this.transport=transport;
+  this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;
+  this.index=new ShardedIndex(path.join(this.dataDir,"index"));
+  this.journal=new DiscoveryJournal(path.join(this.dataDir,"journal","discovery.jsonl"));
+  this.history=new MarketHistoryStore(path.join(this.dataDir,"history"));
+ }
+ async #status(value){await writeJsonAtomic(path.join(this.dataDir,"status","collector.json"),value);return value;}
+ async initialize(){await mkdir(this.dataDir,{recursive:true});await this.index.initialize();await this.journal.load();}
+ async runOnce(){
+  await this.initialize();const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();
+  if(!providers.length)return this.#status({process:"collector",status:"NOT_CONFIGURED",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
+  const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
+  const catalog=JSON.parse(remote.content);validateCatalog(catalog);
+  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
+  let accepted=0,rejected=0,received=0;
+  for(const provider of providers){
+   const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[]};
+   try{
+    const health=await provider.getHealth();
+    if(health?.status!=="AVAILABLE"){result.status=health?.status??"UNAVAILABLE";result.issues.push("PROVIDER_NOT_AVAILABLE");providerResults.push(result);continue;}
+    const snapshots=await provider.getMarketSnapshots({requested_at:startedAt});
+    if(!Array.isArray(snapshots))throw new Error("PROVIDER_SNAPSHOTS_NOT_ARRAY");
+    result.snapshots_received=snapshots.length;received+=snapshots.length;
+    for(const s of snapshots){
+     try{
+      const chainId=normalizeChainId(s.chain_id),address=normalizeContractAddress(chainId,s.contract_address);
+      parseUtc(s.observed_at,"observed_at");
+      const receivedAt=nowIso(this.clock);
+      if(inspectClock(s.observed_at,Date.parse(receivedAt),(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")throw new Error("OBSERVATION_TIMESTAMP_IN_FUTURE");
+      if(!Number.isFinite(s.price_usd)||s.price_usd<=0)throw new Error("PRICE_USD_INVALID");
+      const point={chain_id:chainId,contract_address:address,observed_at:s.observed_at,received_at:receivedAt,
+       source_id:typeof s.source_id==="string"&&s.source_id.trim()?s.source_id:provider.providerId,
+       ...(s.source_url?{source_url:s.source_url}:{}),price_usd:s.price_usd,
+       ...(s.liquidity_usd===undefined?{}:{liquidity_usd:s.liquidity_usd}),
+       ...(s.volume_5m_usd===undefined?{}:{volume_5m_usd:s.volume_5m_usd}),
+       ...(s.volume_1h_usd===undefined?{}:{volume_1h_usd:s.volume_1h_usd}),
+       ...(s.buys_5m===undefined?{}:{buys_5m:s.buys_5m}),
+       ...(s.sells_5m===undefined?{}:{sells_5m:s.sells_5m}),
+       ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd})};
+      const assetId=chainId+":"+address,existing=candidates.get(assetId)??null;
+      if(existing)await this.journal.seedFirstDiscoveredAt(chainId,address,existing.first_discovered_at);
+      const event=await this.journal.record({chain_id:chainId,contract_address:address,observed_at:s.observed_at,source_id:point.source_id,source_url:point.source_url??null,event_type:"OBSERVED",details:{provider_id:provider.providerId}});
+      await this.history.append(point);
+      const history=mergeHistory(existing?.market_history,await this.history.readLast(chainId,address,100));
+      let chainHealth="UNAVAILABLE",capabilities={market_data:"SUPPORTED",token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
+      const chainAdapter=this.chainRegistry.get(chainId);
+      if(chainAdapter){try{const h=await chainAdapter.getHealth();chainHealth=h?.health??"UNAVAILABLE";capabilities={...capabilities,...(await chainAdapter.getCapabilities()),market_data:"SUPPORTED"};}
+       catch{chainHealth="UNAVAILABLE";capabilities={...capabilities,token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};}}
+      const incoming=createCandidate({chain_id:chainId,contract_address:address,first_discovered_at:existing?.first_discovered_at??event.first_discovered_at,
+       last_seen_at:s.observed_at,identity_status:existing?.identity_status??"UNCONFIRMED",chain_health:chainHealth,capabilities,
+       lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
+       sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
+      const merged=existing?mergeCandidate(existing,incoming):incoming;
+      merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);
+      const errors=validateCandidate(merged);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));
+      candidates.set(merged.asset_id,merged);await this.index.upsert(merged);accepted++;result.snapshots_accepted++;
+     }catch(error){rejected++;result.issues.push(error.message??"SNAPSHOT_REJECTED");}
+    }
+    result.status=result.issues.length?"PARTIAL":"AVAILABLE";
+   }catch(error){result.status="FAILED";result.issues.push(error.message??"PROVIDER_FAILED");}
+   providerResults.push(result);
+  }
+  let publication=null;
+  if(accepted){
+   const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
+   const content=JSON.stringify(output,null,2)+"\n";
+   await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
+   publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
+  }
+  const failed=providerResults.some(p=>p.status==="FAILED"||p.status==="UNAVAILABLE");
+  const status=accepted===0?(failed?"UNAVAILABLE":"NO_NEW_MARKET_DATA"):(failed||rejected?"PARTIAL":"SUCCESS");
+  return this.#status({process:"collector",status,generated_at:nowIso(this.clock),providers:providerResults,snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
+ }
+}
+
+export class PaperEngine{
+ constructor({transport,dataDir,config={},clock=()=>new Date()}={}){
+  if(!transport||typeof transport.readFile!=="function"||typeof transport.writeLocalFile!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
+  if(typeof dataDir!=="string"||!dataDir.trim())throw new TypeError("DATA_DIRECTORY_REQUIRED");
+  this.transport=transport;this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;
+ }
+ async #status(value){await writeJsonAtomic(path.join(this.dataDir,"status","engine.json"),value);return value;}
+ async initialize(){await mkdir(this.dataDir,{recursive:true});}
+ async #readFeed(dotId,pathName,nowMs,holdingsHash){
+  const file=await this.transport.readFile(pathName);if(!file)return{dot_id:dotId,path:pathName,status:"MISSING"};
+  let feed;try{feed=JSON.parse(file.content);}catch{return{dot_id:dotId,path:pathName,status:"INVALID_JSON"};}
+  const check=validateDotFeed(feed);if(!check.valid)return{dot_id:dotId,path:pathName,status:"INVALID",issues:check.errors};
+  if(inspectClock(feed.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return{dot_id:dotId,path:pathName,status:"FUTURE_TIMESTAMP"};
+  if(Date.parse(feed.expires_at)<=nowMs)return{dot_id:dotId,path:pathName,status:"STALE"};
+  if(dotId==="dot-4"){
+   const input=feed.input_hashes.find(x=>x.path===HOLDINGS_PATH);
+   if(!input||input.sha256!==holdingsHash)return{dot_id:dotId,path:pathName,status:"HOLDINGS_INPUT_MISMATCH"};
+  }
+  return{dot_id:dotId,path:pathName,status:"FRESH",run_id:feed.run_id,cycle_id:feed.cycle_id,generated_at:feed.generated_at,expires_at:feed.expires_at};
+ }
+ async runOnce(){
+  await this.initialize();const now=nowIso(this.clock),nowMs=Date.parse(now);
+  const [catalogFile,holdingsFile]=await Promise.all([this.transport.readFile(CATALOG_PATH),this.transport.readFile(HOLDINGS_PATH)]);
+  if(!catalogFile||!holdingsFile)return this.#status({process:"engine",status:"BLOCKED",reason:!catalogFile?"CANDIDATE_CATALOG_MISSING":"HOLDINGS_MISSING",generated_at:now});
+  const catalog=JSON.parse(catalogFile.content),holdings=JSON.parse(holdingsFile.content);
+  validateCatalog(catalog);validateHoldings(holdings);
+  const holdingsAgeMs=nowMs-parseUtc(holdings.generated_at,"holdings.generated_at");
+  if(inspectClock(holdings.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_TIMESTAMP_IN_FUTURE",generated_at:now,holdings_generated_at:holdings.generated_at,holdings_age_seconds:holdingsAgeMs/1000});
+  const holdingsHash=sha256(holdingsFile.content);
+  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash)));
+  const interval=(this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.holdings_max_age_seconds??300;
+  let publication=null;
+  if(holdingsAgeMs>=interval){
+   const updated={...holdings,generated_at:now},content=JSON.stringify(updated,null,2)+"\n";
+   await writeJsonAtomic(path.join(this.dataDir,"portfolio","holdings.json"),updated);
+   publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(HOLDINGS_PATH,content,{message:"Refresh A02 PAPER_ONLY holdings snapshot",expectedBlobSha:holdingsFile.blobSha}));
+  }
+  const effectiveAge=publication?0:holdingsAgeMs;
+  return this.#status({process:"engine",status:"MONITORING_ONLY",generated_at:now,mode:"PAPER_ONLY",candidate_count:catalog.candidates.length,
+   open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,
+   holdings:{generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})},
+   dot_feeds:feeds,fresh_dot_feeds:feeds.filter(f=>f.status==="FRESH").length,
+   decision_mapping_status:"NOT_CONFIGURED",decisions_created:0,
+   note:"No BUY/SELL actions are processed until the approved Dot-to-paper-action mapping is implemented and tested."});
+ }
+}

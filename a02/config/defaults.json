@@ -1,24 +1,31 @@
 {
-  "mode":"PAPER_ONLY",
-  "schema_version":"1.0.0",
-  "signal_ttl_minutes":90,
-  "history_min_points_for_trend":3,
-  "history_target_points":5,
-  "index_shard_count":256,
-  "max_future_clock_skew_seconds":60,
-  "movement_evaluation":{
-    "threshold_percent":100,
-    "window_minutes":120,
-    "movement_start_status":"NOT_DEFINED",
-    "use_for_trading":false
+  "mode": "PAPER_ONLY",
+  "schema_version": "1.0.0",
+  "signal_ttl_minutes": 90,
+  "history_min_points_for_trend": 3,
+  "history_target_points": 5,
+  "index_shard_count": 256,
+  "max_future_clock_skew_seconds": 60,
+  "movement_evaluation": {
+    "threshold_percent": 100,
+    "window_minutes": 120,
+    "movement_start_status": "NOT_DEFINED",
+    "use_for_trading": false
   },
-  "data_paths":{
-    "candidate_catalog":"catalog/candidates.json",
-    "paper_holdings":"portfolio/holdings.json",
-    "dot_1_feed":"signals/dot-1.json",
-    "dot_2_feed":"signals/dot-2.json",
-    "dot_3_feed":"signals/dot-3.json",
-    "dot_4_feed":"signals/dot-4.json",
-    "dot_5_scorecard":"reports/dot-5-scorecard.json"
+  "data_paths": {
+    "candidate_catalog": "catalog/candidates.json",
+    "paper_holdings": "portfolio/holdings.json",
+    "dot_1_feed": "signals/dot-1.json",
+    "dot_2_feed": "signals/dot-2.json",
+    "dot_3_feed": "signals/dot-3.json",
+    "dot_4_feed": "signals/dot-4.json",
+    "dot_5_scorecard": "reports/dot-5-scorecard.json"
+  },
+  "runtime": {
+    "data_directory": ".a02-data",
+    "collector_interval_seconds": 60,
+    "engine_interval_seconds": 60,
+    "holdings_publish_interval_seconds": 240,
+    "holdings_max_age_seconds": 300
   }
 }

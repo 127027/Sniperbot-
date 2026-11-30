@@ -132,6 +132,13 @@ export class DiscoveryJournal{
     for(const e of events)if(!this.firstSeen.has(e.asset_id))this.firstSeen.set(e.asset_id,e.first_discovered_at);
     this.loaded=true;return events.length;
   }
+  async seedFirstDiscoveredAt(chainId,address,timestamp){
+    if(!this.loaded)await this.load();
+    parseUtc(timestamp,"first_discovered_at");
+    const id=makeAssetId(chainId,address);
+    if(!this.firstSeen.has(id))this.firstSeen.set(id,timestamp);
+    return this.firstSeen.get(id);
+  }
   async record(input){
     if(!this.loaded)await this.load();
     const id=makeAssetId(input.chain_id,input.contract_address);parseUtc(input.observed_at,"observed_at");

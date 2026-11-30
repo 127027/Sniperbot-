@@ -82,11 +82,14 @@ A successful write response alone is not proof. Publisher fetches the path again
 
 ## Holdings access
 
-portfolio/holdings.json is written only by the local paper engine.
+portfolio/holdings.json is owned by the local paper engine and is published to the root of r32-data through the allowlisted GitHub transport so cloud Dots can read it.
+- The laptop paper engine writes and publishes the file; no Dot may write it.
+- generated_at is the UTC snapshot-creation timestamp, not the Git commit timestamp.
+- The engine refreshes the snapshot every 240 seconds; Dot 4's maximum accepted snapshot age is 300 seconds.
 - Dot 1: no holdings access.
 - Dot 2: denied by default until the exact prompt explicitly grants access.
 - Dot 3: denied by default until the exact prompt explicitly grants access.
-- Dot 4: read-only for risk/exit context.
+- Dot 4: read-only for risk/exit context; it must verify the generated_at age and include the exact holdings content SHA-256 in input_hashes.
 - Dot 5: read-only for consistency checks.
 No Dot writes holdings.
 

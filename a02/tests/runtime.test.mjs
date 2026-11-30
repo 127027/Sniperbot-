@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {MarketProviderRegistry} from "../src/adapters/provider-registry.mjs";
+import {MarketCollector,PaperEngine} from "../src/runtime/index.mjs";
+async function temp(){return mkdtemp(path.join(os.tmpdir(),"a02-runtime-"));}
+const catalog=()=>({schema_version:"1.0.0",generated_at:"2026-11-30T09:00:00.000Z",mode:"PAPER_ONLY",candidates:[]});
+const holdings=(at="2026-11-30T10:00:00.000Z")=>({schema_version:"1.0.0",generated_at:at,mode:"PAPER_ONLY",initialization_status:"INITIALIZED",positions:[]});
+function fakeTransport(cat=catalog(),hold=holdings()){
+ let catText=JSON.stringify(cat,null,2)+"\n",holdText=JSON.stringify(hold,null,2)+"\n";const writes=[];
+ return{writes,
+  async readFile(p){if(p==="catalog/candidates.json")return{path:p,content:catText,blobSha:"catalog-blob"};if(p==="portfolio/holdings.json")return{path:p,content:holdText,blobSha:"holdings-blob"};return null;},
+  async writeLocalFile(p,content,options){writes.push({path:p,content,options});if(p==="catalog/candidates.json")catText=content;if(p==="portfolio/holdings.json")holdText=content;return{path:p,commitSha:"commit-test",blobSha:"blob-test",contentSha256:"hash-test",readbackVerified:true};}
+ };
+}
+test("provider registry rejects incomplete and duplicate providers",()=>{
+ const r=new MarketProviderRegistry(),p={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[];}};
+ assert.equal(r.register(p),"fixture");assert.deepEqual(r.ids(),["fixture"]);assert.throws(()=>r.register(p),/already registered/i);assert.throws(()=>r.register({providerId:"broken"}),/missing/i);
+});
+test("collector with no providers reports NOT_CONFIGURED and never writes fabricated data",async()=>{
+ const dir=await temp();try{
+  const transport={async readFile(){throw Error("unexpected read");},async writeLocalFile(){throw Error("unexpected write");}};
+  const c=new MarketCollector({providerRegistry:new MarketProviderRegistry(),transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z")});
+  const r=await c.runOnce();assert.equal(r.status,"NOT_CONFIGURED");assert.equal(r.snapshots_accepted,0);assert.equal(r.publication_status,"NOT_ATTEMPTED");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test("collector records history and restores first discovery after local journal loss",async()=>{
+ const d1=await temp(),d2=await temp();try{
+  let remote=catalog(),blob="catalog-0",now="2026-11-30T10:00:05.000Z",observed="2026-11-30T10:00:00.000Z",price=1;
+  const transport={async readFile(p){return{path:p,content:JSON.stringify(remote,null,2)+"\n",blobSha:blob};},async writeLocalFile(p,content){assert.equal(p,"catalog/candidates.json");remote=JSON.parse(content);blob="catalog-"+(Number(blob.split("-")[1])+1);return{path:p,commitSha:"commit",blobSha:blob,contentSha256:"hash",readbackVerified:true};}};
+  const r=new MarketProviderRegistry();r.register({providerId:"fixture-market",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintA",observed_at:observed,price_usd:price,source_id:"fixture-market"}];}});
+  const first=new MarketCollector({providerRegistry:r,transport,dataDir:d1,clock:()=>new Date(now)});
+  assert.equal((await first.runOnce()).status,"SUCCESS");const firstSeen=remote.candidates[0].first_discovered_at;assert.equal(firstSeen,"2026-11-30T10:00:00.000Z");
+  now="2026-11-30T10:02:05.000Z";observed="2026-11-30T10:02:00.000Z";price=1.2;
+  const restarted=new MarketCollector({providerRegistry:r,transport,dataDir:d2,clock:()=>new Date(now)});
+  assert.equal((await restarted.runOnce()).status,"SUCCESS");assert.equal(remote.candidates[0].first_discovered_at,firstSeen);assert.equal(remote.candidates[0].market_history.length,2);
+  assert.equal(remote.candidates[0].market_history[1].received_at,"2026-11-30T10:02:05.000Z");
+ }finally{await rm(d1,{recursive:true,force:true});await rm(d2,{recursive:true,force:true});}
+});
+test("engine refreshes holdings before the 300-second freshness limit and does not invent decisions",async()=>{
+ const dir=await temp();try{
+  const t=fakeTransport(catalog(),holdings("2026-11-30T10:00:00.000Z"));
+  const e=new PaperEngine({transport:t,dataDir:dir,config:{holdings_publish_interval_seconds:240,holdings_max_age_seconds:300,max_future_clock_skew_seconds:60},clock:()=>new Date("2026-11-30T10:04:30.000Z")});
+  const r=await e.runOnce();assert.equal(r.status,"MONITORING_ONLY");assert.equal(r.holdings.publication_status,"VERIFIED");assert.equal(t.writes.length,1);assert.equal(t.writes[0].path,"portfolio/holdings.json");
+  const updated=JSON.parse(t.writes[0].content);assert.equal(updated.generated_at,"2026-11-30T10:04:30.000Z");assert.deepEqual(updated.positions,[]);assert.equal(updated.mode,"PAPER_ONLY");
+  assert.equal("run_id" in updated,false);assert.equal("cycle_id" in updated,false);assert.equal(r.decision_mapping_status,"NOT_CONFIGURED");assert.equal(r.decisions_created,0);assert.ok(r.holdings.fresh);assert.equal(r.holdings.age_seconds,0);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test("engine rejects Dot-4 feed whose holdings input hash does not match the current snapshot",async()=>{
+ const dir=await temp();try{
+  const t=fakeTransport(catalog(),holdings("2026-11-30T10:00:00.000Z"));
+  const feed={schema_version:"1.0.0",run_id:"dot-4-12345678",cycle_id:"2026-11-30T10:00:00.000Z",dot_id:"dot-4",run_status:"SUCCESS",feed_content_status:"EMPTY",generated_at:"2026-11-30T10:00:10.000Z",observed_at:"2026-11-30T10:00:00.000Z",expires_at:"2026-11-30T11:30:10.000Z",input_hashes:[{path:"catalog/candidates.json",sha256:"a".repeat(64)}],sources:[],risks:[],results:{empty:true},self_report:{}};
+  const read=t.readFile.bind(t);t.readFile=async p=>p==="signals/dot-4.json"?{path:p,content:JSON.stringify(feed),blobSha:"dot4"}:read(p);
+  const e=new PaperEngine({transport:t,dataDir:dir,config:{holdings_publish_interval_seconds:240,holdings_max_age_seconds:300,max_future_clock_skew_seconds:60},clock:()=>new Date("2026-11-30T10:00:30.000Z")});
+  const r=await e.runOnce();assert.equal(r.dot_feeds.find(x=>x.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");assert.equal(r.decisions_created,0);assert.equal(t.writes.length,0);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
