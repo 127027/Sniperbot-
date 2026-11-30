@@ -76,7 +76,8 @@ export class HeliusSolanaAdapter{
   }
   async getTokenInfo(mint){
     if(!this.apiKey)return{status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
-    await this.#ensureTokenCheck(mint);\n    const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
+    await this.#ensureTokenCheck(mint);
+    const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
     const supply=supplyResponse.result?.value;
     if(!supply||typeof supply.amount!=="string"||!Number.isInteger(supply.decimals))
       throw Object.assign(new Error("HELIUS_TOKEN_SUPPLY_INVALID"),{code:"INVALID_RESPONSE"});
