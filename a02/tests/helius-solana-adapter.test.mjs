@@ -24,9 +24,9 @@ test("Helius verifies RPC, token supply/metadata and distinct holder owners with
       if(body.method==="getSlot")return response({jsonrpc:"2.0",result:475});
       if(body.method==="getTokenSupply")return response({jsonrpc:"2.0",result:{value:{amount:"1000000",decimals:6,uiAmount:1,uiAmountString:"1"}}});
       if(body.method==="getAsset")return response({jsonrpc:"2.0",result:{content:{metadata:{name:"Test Token",symbol:"TST"}}}});
-      if(body.method==="getTokenAccounts")return response({jsonrpc:"2.0",result:{token_accounts:[
+      if(body.method==="getTokenAccounts")return response({jsonrpc:"2.0",result:{token_accounts:body.params.page===1?[
         {address:"AccountA",owner:"OwnerA",amount:"600000"},{address:"AccountB",owner:"OwnerB",amount:"400000"}
-      ]}});
+      ]:[]}});
       throw Error("unexpected method");
     }
   });
@@ -35,7 +35,7 @@ test("Helius verifies RPC, token supply/metadata and distinct holder owners with
   const holders=await h.getHolders("MintA");assert.equal(holders.status,"SUPPORTED");assert.equal(holders.unique_owner_count,2);
   assert.equal(holders.max_owner_share_observed_pct,60);assert.equal(holders.top_10_owner_share_observed_pct,100);
   assert.deepEqual(await h.getCapabilities(),{token_info:"SUPPORTED",holders:"SUPPORTED"});
-  assert.deepEqual(methods,["getSlot","getTokenSupply","getAsset","getTokenAccounts"]);
+  assert.deepEqual(methods,["getSlot","getTokenSupply","getAsset","getTokenAccounts","getTokenAccounts"]);
 });
 test("Helius marks capped holder pagination as PARTIAL, never as complete",async()=>{
   const h=new HeliusSolanaAdapter({
@@ -44,7 +44,7 @@ test("Helius marks capped holder pagination as PARTIAL, never as complete",async
       const body=JSON.parse(options.body);
       if(body.method==="getTokenSupply")return response({result:{value:{amount:"1000",decimals:0}}});
       if(body.method==="getTokenAccounts")return response({result:{token_accounts:[
-        {owner:"OwnerA",amount:"600"},{owner:"OwnerB",amount:"400"}
+        {address:"A",owner:"OwnerA",amount:"600"},{address:"B",owner:"OwnerB",amount:"400"}
       ]}});
       throw Error("unexpected method");
     }
@@ -52,8 +52,9 @@ test("Helius marks capped holder pagination as PARTIAL, never as complete",async
   const holders=await h.getHolders("MintA");
   assert.equal(holders.status,"PARTIAL");
   assert.equal(holders.coverage_complete,false);
-  assert.equal(holders.coverage_status,"PAGE_LIMIT_REACHED");
-  assert.equal((await h.getCapabilities()).holders,"STALE");
+  assert.equal(holders.coverage_status,"PARTIAL");
+  assert.ok(holders.coverage_reasons.includes("PAGE_LIMIT_REACHED"));
+  assert.equal((await h.getCapabilities()).holders,"UNAVAILABLE");
 });
 test("Helius classifies HTTP rate limiting without exposing the API key",async()=>{
   const h=new HeliusSolanaAdapter({apiKey:"sensitive-test-key",fetchImpl:async()=>response({},429)});
@@ -72,7 +73,7 @@ test("Helius applies a shared 12-per-hour token-analysis budget once per mint ch
       const method=JSON.parse(options.body).method;
       if(method==="getTokenSupply")return response({result:{value:{amount:"1000",decimals:0}}});
       if(method==="getAsset")return response({result:{content:{metadata:{name:"T",symbol:"T"}}}});
-      if(method==="getTokenAccounts")return response({result:{token_accounts:[{owner:"OwnerA",amount:"1000"}]}});
+      if(method==="getTokenAccounts")return response({result:{token_accounts:JSON.parse(options.body).params.page===1?[{address:"A",owner:"OwnerA",amount:"1000"}]:[]}});
       throw Error("unexpected method");
     }});
   assert.equal((await h.getTokenInfo("MintA")).status,"SUPPORTED");

@@ -106,45 +106,76 @@ export class HeliusSolanaAdapter{
     if(!this.apiKey)return{status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
     try{
       await this.#ensureTokenCheck(mint);
+      // Only reuse a recent supply sample; an old denominator is unsafe.
       let cached=this.supplyCache.get(mint);
-      if(!cached){
+      const age=cached?isoMs(this.clock)-Date.parse(cached.received_at):Infinity;
+      if(!cached||age<0||age>60000){
         const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
         const value=supplyResponse.result?.value;
         if(!value||typeof value.amount!=="string")throw Object.assign(new Error("HELIUS_TOKEN_SUPPLY_INVALID"),{code:"INVALID_RESPONSE"});
         cached={value,received_at:supplyResponse.received_at};this.supplyCache.set(mint,cached);
       }
       const totalSupply=asBigInt(cached.value.amount);
-      const owners=new Map();let tokenAccountCount=0,missingOwnerCount=0,missingAmountCount=0,complete=false,pagesRead=0,lastPageCount=0;
+      const accounts=new Map(),owners=new Map();
+      let missingOwnerCount=0,missingAmountCount=0,missingAddressCount=0,duplicateCount=0,conflictCount=0,emptyPage=false,pagesRead=0,rowsReceived=0,pageError=null;
       for(let page=1;page<=this.maxHolderPages;page++){
-        const response=await this.#rpc("getTokenAccounts",{mint,page,limit:this.pageSize,displayOptions:{}});
-        const result=response.result??{},rows=result.token_accounts;
-        if(!Array.isArray(rows))throw Object.assign(new Error("HELIUS_TOKEN_ACCOUNTS_INVALID"),{code:"INVALID_RESPONSE"});
-        pagesRead++;lastPageCount=rows.length;tokenAccountCount+=rows.length;
-        for(const account of rows){
-          const owner=account.owner??account.owner_address;
-          if(typeof owner!=="string"||!owner){missingOwnerCount++;continue;}
-          const amount=asBigInt(account.amount??account.amount_raw??account.token_amount?.amount);
-          if(amount===null){missingAmountCount++;continue;}
-          owners.set(owner,(owners.get(owner)??0n)+amount);
+        let rows;
+        try{
+          const response=await this.#rpc("getTokenAccounts",{mint,page,limit:this.pageSize,displayOptions:{}});
+          rows=response.result?.token_accounts;
+          if(!Array.isArray(rows)||rows.length>this.pageSize)throw Object.assign(new Error("HELIUS_TOKEN_ACCOUNTS_INVALID"),{code:"INVALID_RESPONSE"});
+        }catch(error){
+          if(pagesRead===0)throw error;
+          pageError=error.code??"UNAVAILABLE";break;
         }
-        const total=Number(result.total??result.total_count);
-        if(rows.length<this.pageSize||(Number.isFinite(total)&&total<=page*this.pageSize)){complete=true;break;}
+        pagesRead++;rowsReceived+=rows.length;
+        // The API total is not proof of global coverage. Only an explicit empty page ends this scan.
+        if(rows.length===0){emptyPage=true;break;}
+        for(const account of rows){
+          const id=account?.address,owner=account?.owner??account?.owner_address;
+          const amount=asBigInt(account?.amount??account?.amount_raw??account?.token_amount?.amount);
+          const validId=typeof id==="string"&&id.trim().length>0;
+          const validOwner=typeof owner==="string"&&owner.trim().length>0;
+          if(!validId)missingAddressCount++;
+          if(!validOwner)missingOwnerCount++;
+          if(amount===null||amount<0n)missingAmountCount++;
+          if(!validId||!validOwner||amount===null||amount<0n)continue;
+          if(accounts.has(id)){
+            duplicateCount++;
+            const prior=accounts.get(id);
+            if(prior.owner!==owner||prior.amount!==amount)conflictCount++;
+            continue;
+          }
+          accounts.set(id,{owner,amount});
+          if(amount>0n)owners.set(owner,(owners.get(owner)??0n)+amount);
+        }
       }
+      const accounted=[...accounts.values()].reduce((sum,a)=>sum+a.amount,0n);
+      const supplyReconciled=totalSupply!==null&&totalSupply>0n&&accounted===totalSupply;
+      const complete=emptyPage&&!pageError&&missingOwnerCount===0&&missingAmountCount===0&&missingAddressCount===0&&duplicateCount===0&&conflictCount===0&&supplyReconciled;
       const balances=[...owners.values()].sort((a,b)=>a===b?0:a>b?-1:1);
-      const topHolderPct=totalSupply!==null&&balances.length?percentage(balances[0],totalSupply):null;
-      const top10Pct=totalSupply!==null&&balances.length?percentage(balances.slice(0,10).reduce((a,b)=>a+b,0n),totalSupply):null;
-      const status=complete&&missingOwnerCount===0?"SUPPORTED":"PARTIAL";
-      this.capabilities.holders=status==="SUPPORTED"?"SUPPORTED":"STALE";
+      const topHolderPct=complete&&balances.length?percentage(balances[0],totalSupply):null;
+      const top10Pct=complete&&balances.length?percentage(balances.slice(0,10).reduce((a,b)=>a+b,0n),totalSupply):null;
+      const usable=complete&&topHolderPct!==null&&top10Pct!==null;
+      this.capabilities.holders=usable?"SUPPORTED":"UNAVAILABLE";
+      const reasons=[];
+      if(!emptyPage)reasons.push(pageError?"PAGE_ERROR":"PAGE_LIMIT_REACHED");
+      if(missingOwnerCount||missingAmountCount||missingAddressCount)reasons.push("INVALID_ACCOUNT_FIELDS");
+      if(duplicateCount)reasons.push("DUPLICATE_ACCOUNTS");
+      if(conflictCount)reasons.push("CONFLICTING_ACCOUNTS");
+      if(!supplyReconciled)reasons.push("SUPPLY_NOT_RECONCILED");
       return{
-        status,checked_at:new Date(isoMs(this.clock)).toISOString(),
-        token_account_count:tokenAccountCount,unique_owner_count:owners.size,pages_read:pagesRead,
-        max_pages:this.maxHolderPages,coverage_complete:complete,coverage_status:complete?"COMPLETE":"PAGE_LIMIT_REACHED",
-        missing_owner_count:missingOwnerCount,missing_amount_count:missingAmountCount,
-        ...(topHolderPct!==null?{max_owner_share_observed_pct:topHolderPct}:{}),
-        ...(top10Pct!==null?{top_10_owner_share_observed_pct:top10Pct}:{}),
+        status:usable?"SUPPORTED":"PARTIAL",checked_at:new Date(isoMs(this.clock)).toISOString(),
+        coverage_contract:"HELIUS_EMPTY_PAGE_RECONCILED_V1",token_account_count:accounts.size,rows_received:rowsReceived,
+        unique_owner_count:owners.size,pages_read:pagesRead,max_pages:this.maxHolderPages,
+        coverage_complete:usable,coverage_status:usable?"COMPLETE":"PARTIAL",coverage_reasons:reasons,
+        pagination_end_observed:emptyPage,supply_reconciled:supplyReconciled,accounted_supply_raw:accounted.toString(),
+        missing_owner_count:missingOwnerCount,missing_amount_count:missingAmountCount,missing_address_count:missingAddressCount,
+        duplicate_account_count:duplicateCount,conflicting_account_count:conflictCount,...(pageError?{page_error:pageError}:{}),
+        risk_input_status:usable?"AVAILABLE":"UNAVAILABLE",
+        ...(usable?{max_owner_share_observed_pct:topHolderPct,top_10_owner_share_observed_pct:top10Pct}:{}),
         concentration_basis:"AGGREGATED_OWNERS_IN_RETURNED_TOKEN_ACCOUNTS",
-        data_fields:{unique_owner_count:complete&&missingOwnerCount===0?"SUPPORTED":"PARTIAL",
-          concentration:topHolderPct!==null&&missingAmountCount===0?"SUPPORTED":"DATENFELD_FEHLT"}
+        data_fields:{unique_owner_count:usable?"SUPPORTED":"PARTIAL",concentration:usable?"SUPPORTED":"UNVERWERTBAR"}
       };
     }catch(error){
       this.capabilities.holders=error.code==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE";

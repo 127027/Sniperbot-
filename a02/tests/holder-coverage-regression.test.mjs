@@ -28,3 +28,24 @@ test("USDC regression: full 1000-account page with total=1000 is not COMPLETE",a
  assert.equal(result.top_10_owner_share_observed_pct,undefined);
  assert.equal((await h.getCapabilities()).holders,"UNAVAILABLE");
 });
+
+test("short page plus explicit empty page and exact supply permits complete evidence",async()=>{
+ const {h,calls}=adapter([[{address:"a",owner:"A",amount:"6"},{address:"b",owner:"B",amount:"4"}],[]],{supply:"10"});
+ const x=await h.getHolders("mint");assert.deepEqual(calls,[1,2]);assert.equal(x.coverage_status,"COMPLETE");assert.equal(x.max_owner_share_observed_pct,60);assert.equal(x.risk_input_status,"AVAILABLE");
+});
+test("error on second page retains counts but suppresses all concentration",async()=>{
+ const {h}=adapter([full,new Error("page two failed")]);
+ const x=await h.getHolders("mint");assert.equal(x.coverage_status,"PARTIAL");assert.equal(x.token_account_count,1000);assert.equal(x.page_error,"UNAVAILABLE");assert.equal(x.max_owner_share_observed_pct,undefined);
+});
+test("duplicate token account is deduplicated and blocks full risk evidence",async()=>{
+ const a={address:"a",owner:"A",amount:"10"};const {h}=adapter([[a],[a],[]],{supply:"10"});
+ const x=await h.getHolders("mint");assert.equal(x.token_account_count,1);assert.equal(x.duplicate_account_count,1);assert.equal(x.accounted_supply_raw,"10");assert.equal(x.coverage_complete,false);assert.equal(x.risk_input_status,"UNAVAILABLE");
+});
+test("missing owner or amount or address is counted and never silently approved",async()=>{
+ const {h}=adapter([[{address:"a",amount:"1"},{address:"b",owner:"B"},{owner:"C",amount:"1"}],[]],{supply:"2"});
+ const x=await h.getHolders("mint");assert.equal(x.missing_owner_count,1);assert.equal(x.missing_amount_count,1);assert.equal(x.missing_address_count,1);assert.equal(x.coverage_complete,false);assert.equal(x.data_fields.concentration,"UNVERWERTBAR");
+});
+test("empty page alone does not establish full risk evidence when supply differs",async()=>{
+ const {h}=adapter([[{address:"a",owner:"A",amount:"1"}],[]],{supply:"10"});
+ const x=await h.getHolders("mint");assert.equal(x.pagination_end_observed,true);assert.equal(x.supply_reconciled,false);assert.equal(x.coverage_complete,false);assert.equal(x.max_owner_share_observed_pct,undefined);
+});

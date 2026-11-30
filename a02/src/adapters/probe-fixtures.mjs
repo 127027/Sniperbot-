@@ -16,7 +16,7 @@ export async function fixtureFetch(input,options={}){
    case "getSlot":result=42;break;
    case "getTokenSupply":result={value:{amount:"1000",decimals:0,uiAmount:1000}};break;
    case "getAsset":result={content:{metadata:{name:"Fixture",symbol:"FIX"}}};break;
-   case "getTokenAccounts":result={token_accounts:[{owner:"FixtureOwner",amount:"1000"}]};break;
+   case "getTokenAccounts":result={token_accounts:rpc.params.page===1?[{address:"FixtureAccount",owner:"FixtureOwner",amount:"1000"}]:[]};break;
    default:throw Error("OFFLINE_RPC_NOT_ALLOWLISTED");
   }
   return reply({jsonrpc:"2.0",id:rpc.id,result});

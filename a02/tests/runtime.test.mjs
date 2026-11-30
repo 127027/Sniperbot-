@@ -96,7 +96,9 @@ test("collector preserves provider field coverage and bounded chain evidence wit
   assert.equal(remote.candidates[0].market_history[0].unique_buyers_5m,6);
   assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");
   assert.equal(remote.candidates[0].identity_status,"TECHNICALLY_VERIFIED");
-  assert.equal(remote.candidates[0].capabilities.holders,"STALE");
+  assert.equal(remote.candidates[0].capabilities.holders,"UNAVAILABLE");
+  assert.equal(remote.candidates[0].chain_evidence.holders.risk_input_status,"UNAVAILABLE");
+  assert.equal(remote.candidates[0].chain_evidence.holders.data_fields.concentration,"UNVERWERTBAR");
   assert.equal(remote.candidates[0].chain_evidence.holders.coverage_complete,false);
   assert.ok(result.source_quotas.some(q=>q.source_id==="fixture-chain"));
  }finally{await rm(dir,{recursive:true,force:true});}

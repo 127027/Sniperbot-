@@ -34,6 +34,19 @@ function validateHoldings(holdings){
 }
 function sha256(value){return createHash("sha256").update(value,"utf8").digest("hex");}
 
+function guardHolderEvidence(candidate){
+ const evidence=candidate.chain_evidence,holders=evidence?.holders;
+ if(candidate.chain_id!=="solana:mainnet-beta"&&!holders)return candidate;
+ if(holders?.coverage_complete===true&&holders.coverage_contract==="HELIUS_EMPTY_PAGE_RECONCILED_V1"&&holders.status==="SUPPORTED"&&holders.risk_input_status==="AVAILABLE"&&holders.data_fields?.concentration==="SUPPORTED")return candidate;
+ const safe={...(holders??{})};
+ delete safe.max_owner_share_observed_pct;delete safe.top_10_owner_share_observed_pct;
+ delete safe.top_holder_concentration_pct;delete safe.top_10_holder_concentration_pct;
+ safe.coverage_complete=false;safe.coverage_status="PARTIAL";safe.risk_input_status="UNAVAILABLE";
+ safe.status=holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL";
+ safe.data_fields={...safe.data_fields,concentration:"UNVERWERTBAR"};
+ return {...candidate,capabilities:{...candidate.capabilities,holders:candidate.capabilities?.holders==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE"},chain_evidence:{...evidence,status:evidence?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL",holders:safe}};
+}
+
 export class MarketCollector{
  constructor({providerRegistry,chainRegistry,transport,dataDir,config={},clock=()=>new Date()}={}){
   if(!providerRegistry||typeof providerRegistry.list!=="function")throw new TypeError("PROVIDER_REGISTRY_REQUIRED");
@@ -53,7 +66,7 @@ export class MarketCollector{
   if(!adapter)return{chainHealth:"UNAVAILABLE",capabilities:fallback,evidence:{status:"NOT_CONFIGURED",reason:"NO_CHAIN_ADAPTER_REGISTERED"}};
   const prior=existing?.chain_evidence,refresh=this.config.runtime?.chain_evidence_refresh_seconds??900;
   const age=prior?.checked_at?Date.parse(receivedAt)-Date.parse(prior.checked_at):Infinity;
-  if(prior?.checked_at&&prior.status!=="NOT_CONFIGURED"&&age>=0&&age<refresh*1000)
+  if(prior?.checked_at&&prior.status!=="NOT_CONFIGURED"&&age>=0&&age<refresh*1000&&!(chainId==="solana:mainnet-beta"&&prior.holders?.coverage_contract!=="HELIUS_EMPTY_PAGE_RECONCILED_V1"))
    return{chainHealth:existing?.chain_health??"DEGRADED",capabilities:{...fallback,...(existing?.capabilities??{}),market_data:"SUPPORTED"},evidence:prior};
   const max=this.config.runtime?.chain_checks_per_run??1;
   if(this.chainChecksThisRun>=max){
@@ -74,7 +87,7 @@ export class MarketCollector{
   const evidenceStatus=tokenInfo?.status==="SUPPORTED"&&holders?.status==="SUPPORTED"?"SUPPORTED":
    (tokenInfo?.status==="NOT_CONFIGURED"||holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL");
   const quota=adapter.getQuotaReport?.()??[];this.chainQuotaEvents.push(...quota);
-  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
+  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:holders?.coverage_complete===false?"UNAVAILABLE":cap(holders)},
    evidence:{provider_id:providerId,status:evidenceStatus,checked_at:nowIso(this.clock),health:{status:"AVAILABLE",slot:health.slot??null},
     token_info:tokenInfo??{status:"UNAVAILABLE"},holders:holders??{status:"UNAVAILABLE"},...(quota.length?{quota}: {})}};
  }
@@ -84,7 +97,7 @@ export class MarketCollector{
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
-  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
+  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,guardHolderEvidence(c)])),providerResults=[];
   let accepted=0,rejected=0,received=0;
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
@@ -131,7 +144,7 @@ export class MarketCollector{
        lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
        sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
       incoming.chain_evidence=chain.evidence;
-      const merged=existing?mergeCandidate(existing,incoming):incoming;
+      const merged=guardHolderEvidence(existing?mergeCandidate(existing,incoming):incoming);
       merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);
       const errors=validateCandidate(merged);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));
       candidates.set(merged.asset_id,merged);await this.index.upsert(merged);accepted++;result.snapshots_accepted++;
