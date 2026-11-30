@@ -15,7 +15,7 @@ export class GeckoTerminalProvider{
   async getHealth(){return{status:"AVAILABLE",source_id:this.providerId,authentication:"PUBLIC",network_probe:"ON_FIRST_REQUEST"};}
   getLastReport(){return this.lastReport??{};}
   async getMarketSnapshots({requested_at,tracked_candidates=[]}={}){
-    const observedAt=requested_at??isoNow(this.clock);
+    this.lastReport=null;
     const report={provider_id:this.providerId,status:"STARTED",discovery_scope:"global_new_pools_page_1",pools_received:0,pools_used:0,snapshots_created:0,
       unmapped_network_ids:[],missing_base_token_count:0,missing_price_count:0,issues:[],quota:[],data_fields:{
         price_usd:"SUPPORTED_IF_RETURNED",liquidity_usd:"SUPPORTED_IF_RETURNED",volume_5m_usd:"SUPPORTED_IF_RETURNED",
@@ -48,7 +48,7 @@ export class GeckoTerminalProvider{
       const buyers=asInteger(tx.buyers),sellers=asInteger(tx.sellers);
       const liquidity=asNumber(attrs.reserve_in_usd);
       const snapshot={
-        chain_id:chainId,contract_address:address,observed_at:observedAt,received_at:response.received_at,
+        chain_id:chainId,contract_address:address,observed_at:response.requested_at,received_at:response.received_at,
         source_id:this.providerId,price_usd:price,
         ...(typeof attrs.address==="string"?{pool_address:attrs.address}:{}),
         ...(liquidity!==null?{liquidity_usd:liquidity}:{}),

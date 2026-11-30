@@ -133,6 +133,14 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "pool_address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transactions_5m": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -255,6 +263,21 @@
         "movement_analysis": {
           "type": "object",
           "additionalProperties": true
+        },
+        "tracking": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "last_attempt_at"
+            ],
+            "properties": {
+              "last_attempt_at": {
+                "$ref": "#/$defs/utcDateTime"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": true

@@ -19,7 +19,7 @@ export class DexScreenerProvider{
     return requestJson({url,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,rateLimiter:this.rateLimiter,sourceId,limitPerMinute:limit,clock:this.clock});
   }
   async getMarketSnapshots({requested_at,tracked_candidates=[]}={}){
-    const observedAt=requested_at??isoNow(this.clock);
+    this.lastReport=null;
     const report={provider_id:this.providerId,status:"STARTED",discovery_scope:"latest_token_profiles_only",profiles_received:0,profiles_used:0,pairs_received:0,snapshots_created:0,unmapped_chain_ids:[],missing_price_count:0,issues:[],quota:[],data_fields:{
       price_usd:"SUPPORTED",liquidity_usd:"SUPPORTED_IF_RETURNED",volume_5m_usd:"SUPPORTED_IF_RETURNED",buys_5m:"SUPPORTED_IF_RETURNED",sells_5m:"SUPPORTED_IF_RETURNED",
       unique_buyers_5m:"DATENFELD_FEHLT",unique_sellers_5m:"DATENFELD_FEHLT",unique_addresses_5m:"DATENFELD_FEHLT",observation_time_basis:"REQUEST_STARTED_AT"
@@ -68,7 +68,7 @@ export class DexScreenerProvider{
           const tx=pair.txns?.m5??{},vol=pair.volume??{};
           const buys=asInteger(tx.buys),sells=asInteger(tx.sells);
           const snapshot={
-            chain_id:profile.chainId,contract_address:profile.address,observed_at:observedAt,received_at:response.received_at,
+            chain_id:profile.chainId,contract_address:profile.address,observed_at:response.requested_at,received_at:response.received_at,
             source_id:this.providerId,price_usd:price,
             ...(typeof pair.pairAddress==="string"?{pool_address:pair.pairAddress}:{}),
             ...(typeof pair.url==="string"?{source_url:pair.url}:{}),

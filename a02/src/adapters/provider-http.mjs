@@ -13,7 +13,7 @@ function nowIso(clock){
   return date.toISOString();
 }
 export function asNumber(value){
-  if(value===null||value===undefined||value==="")return null;
+  if(typeof value!=="number"&&(typeof value!=="string"||!value.trim()))return null;
   const n=typeof value==="number"?value:Number(value);
   return Number.isFinite(n)?n:null;
 }
@@ -25,6 +25,7 @@ export async function requestJson({url,fetchImpl=globalThis.fetch,headers={},met
   if(typeof fetchImpl!=="function")throw new ProviderHttpError("UNAVAILABLE","FETCH_NOT_AVAILABLE");
   let quota=null;
   if(rateLimiter&&sourceId&&limitPerMinute)quota=await rateLimiter.acquire(sourceId,limitPerMinute,60000);
+  const requested_at=nowIso(clock);
   let response;
   try{
     const options={method,headers:{accept:"application/json",...headers},signal:AbortSignal.timeout(timeoutMs)};
@@ -44,5 +45,5 @@ export async function requestJson({url,fetchImpl=globalThis.fetch,headers={},met
   let data;
   try{data=await response.json();}
   catch{throw new ProviderHttpError("INVALID_RESPONSE","PROVIDER_JSON_INVALID",{http_status:response.status,quota});}
-  return{data,received_at:nowIso(clock),http_status:response.status,quota};
+  return{data,requested_at,received_at:nowIso(clock),http_status:response.status,quota};
 }

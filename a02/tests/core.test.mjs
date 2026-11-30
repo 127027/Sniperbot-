@@ -6,7 +6,7 @@ import {
   createPaperDecision
 } from "../src/core/index.mjs";
 
-const p=(at,price)=>({chain_id:"solana:mainnet-beta",contract_address:"MintA",observed_at:at,source_id:"dex-a",price_usd:price});
+const p=(at,price)=>({chain_id:"solana:mainnet-beta",contract_address:"MintA",observed_at:at,received_at:at,source_id:"dex-a",price_usd:price});
 
 test("identity uses chain plus full address; EVM normalizes case, Solana preserves base58",()=>{
   assert.equal(makeAssetId("solana:mainnet-beta","AbC"),"solana:mainnet-beta:AbC");
@@ -52,4 +52,9 @@ test("paper decision refuses live mode and HOLD",()=>{
   assert.equal(d.mode,"PAPER_ONLY");assert.equal("signed_transaction" in d,false);
   assert.throws(()=>createPaperDecision({mode:"LIVE",decision:"BUY",decided_at:"2026-11-30T10:00:00.000Z"}));
   assert.throws(()=>createPaperDecision({mode:"PAPER_ONLY",decision:"HOLD",decided_at:"2026-11-30T10:00:00.000Z"}));
+});
+
+test("as-of trend excludes observations received after the decision",()=>{
+ const points=[p("2026-11-30T10:00:00Z",1),p("2026-11-30T10:01:00Z",2),{...p("2026-11-30T10:02:00Z",100),received_at:"2026-11-30T10:04:00Z"}];
+ const r=evaluateTrend(points,{asOf:"2026-11-30T10:03:00Z"});assert.equal(r.status,"INSUFFICIENT_HISTORY");assert.equal(r.point_count,2);
 });

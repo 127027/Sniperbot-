@@ -81,13 +81,14 @@ export function mergeCandidate(existing,incoming) {
     const key=p.source_id+"|"+p.observed_at;if(!history.has(key))history.set(key,p);
   }
   const last=Date.parse(existing.last_seen_at)>=Date.parse(incoming.last_seen_at)?existing.last_seen_at:incoming.last_seen_at;
-  return {...existing,...incoming,first_discovered_at:existing.first_discovered_at,last_seen_at:last,
+  const current=existing.current_market&&(!incoming.current_market||Date.parse(existing.current_market.observed_at)>Date.parse(incoming.current_market.observed_at))?existing.current_market:incoming.current_market;
+  return {...existing,...incoming,current_market:current,first_discovered_at:existing.first_discovered_at,last_seen_at:last,
     market_history:[...history.values()].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at))};
 }
 
 export function normalizeHistory(points,asOf=null) {
   const cutoff=asOf===null?Infinity:parseUtc(asOf,"asOf");
-  const valid=points.filter(p=>parseUtc(p.observed_at)<=cutoff).slice().sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at));
+  const valid=points.filter(p=>{const observed=parseUtc(p.observed_at);if(observed>cutoff)return false;if(asOf===null)return true;try{const received=parseUtc(p.received_at);return received>=observed&&received<=cutoff;}catch{return false;}}).slice().sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at));
   const seen=new Set();return valid.filter(p=>{const k=p.source_id+"|"+p.observed_at;if(seen.has(k))return false;seen.add(k);return true;});
 }
 export function evaluateTrend(points,{minPoints=3,asOf=null}={}) {
@@ -125,6 +126,6 @@ export function createPaperDecision(input) {
   if(!["BUY","SELL","NO_TRADE"].includes(input.decision))throw new TypeError("Invalid paper decision");
   parseUtc(input.decided_at,"decided_at");if(input.observed_at)parseUtc(input.observed_at,"observed_at");
   return Object.freeze({decision_id:input.decision_id??randomUUID(),mode:"PAPER_ONLY",decision:input.decision,
-    chain_id:input.chain_id,contract_address:input.contract_address,observed_at:input.observed_at??null,
+    chain_id:input.chain_id,contract_address:input.contract_address,...(input.observed_at?{observed_at:input.observed_at}:{}),
     decided_at:input.decided_at,reason_codes:[...(input.reason_codes??[])],input_hashes:[...(input.input_hashes??[])]});
 }
