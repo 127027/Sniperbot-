@@ -18,19 +18,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Reproduce historical provider CLI regression
-        working-directory: a02
-        shell: bash
-        run: |
-          git fetch --depth=1 origin 5c7b1059f911339af7a31148fa092eeb3ed01c00
-          git worktree add --detach "$RUNNER_TEMP/a02-regression-old" FETCH_HEAD
-          set +e
-          A02_PROBE_TEST_ROOT="$RUNNER_TEMP/a02-regression-old/a02" node --test --test-name-pattern="provider CLI executes" tests/scripts-smoke.test.mjs > "$RUNNER_TEMP/a02-red.log" 2>&1
-          rc=$?
-          set -e
-          cat "$RUNNER_TEMP/a02-red.log"
-          test "$rc" -ne 0
-          grep -F "ReferenceError: rateLimiter is not defined" "$RUNNER_TEMP/a02-red.log"
       - name: Run A02 offline tests
         working-directory: a02
         run: npm test
+      - name: Execute provider CLI with offline fixtures
+        working-directory: a02
+        env:
+          R32_PROBE_OFFLINE: "1"
+        run: npm run probe:providers
+      - name: Execute transport CLI with offline fixtures
+        working-directory: a02
+        env:
+          R32_PROBE_OFFLINE: "1"
+        run: node scripts/check-github-data-transport.mjs
