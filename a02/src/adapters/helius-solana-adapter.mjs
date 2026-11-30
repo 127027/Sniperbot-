@@ -29,7 +29,8 @@ export class HeliusSolanaAdapter{
     const response=await requestJson({url,fetchImpl:this.fetchImpl,method:"POST",
       headers:{"content-type":"application/json"},body:{jsonrpc:"2.0",id:"a02-"+method,method,params},
       timeoutMs:this.timeoutMs,rateLimiter:this.rateLimiter,sourceId:"helius:rpc",limitPerMinute:this.requestsPerMinute,clock:this.clock});
-    if(response.quota)this.quotaEvents.push(response.quota);\n    const body=response.data;
+    if(response.quota)this.quotaEvents.push(response.quota);
+    const body=response.data;
     if(body?.error){
       const message=String(body.error.message??"");
       const code=/rate|limit|429|too many/i.test(message)?"RATE_LIMITED":Number(body.error.code)===-32601?"UNAVAILABLE":"INVALID_RESPONSE";
@@ -53,7 +54,8 @@ export class HeliusSolanaAdapter{
       this.healthCache={at_ms:now,value};return value;
     }
   }
-  getQuotaReport(){const out=this.quotaEvents.splice(0);return out;}\n  async getCapabilities(){
+  getQuotaReport(){const out=this.quotaEvents.splice(0);return out;}
+  async getCapabilities(){
     if(!this.apiKey)return{token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
     return{...this.capabilities};
   }
