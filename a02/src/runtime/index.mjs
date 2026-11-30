@@ -3,7 +3,7 @@ import {mkdir} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
 import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
-import {validateCandidate} from "../contracts/index.mjs";
+import {validateCandidate,validateMarketPoint} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
 
 const CATALOG_PATH="catalog/candidates.json";
@@ -139,6 +139,7 @@ export class MarketCollector{
        ...(s.unique_sellers_5m===undefined?{}:{unique_sellers_5m:s.unique_sellers_5m}),
        ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd}),
        ...(s.data_quality?{data_quality:s.data_quality}:{})};
+      const pointErrors=validateMarketPoint(point);if(pointErrors.length)throw Error("MARKET_POINT_INVALID:"+pointErrors.join(","));
       for(const [field,state] of Object.entries(s.data_quality??{}))if(state==="DATENFELD_FEHLT")result.data_field_gaps.push({field,status:state});
       const assetId=chainId+":"+address,existing=candidates.get(assetId)??null;
       if(existing)await this.journal.seedFirstDiscoveredAt(chainId,address,existing.first_discovered_at);
@@ -150,7 +151,7 @@ export class MarketCollector{
       const incoming=createCandidate({chain_id:chainId,contract_address:address,first_discovered_at:existing?.first_discovered_at??event.first_discovered_at,
        last_seen_at:s.observed_at,identity_status:identityStatus,chain_health:chain.chainHealth,capabilities:chain.capabilities,
        lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
-       sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
+       sources:[{source_id:point.source_id,...(point.source_url?{source_url:point.source_url}:{}),observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
       incoming.chain_evidence=chain.evidence;
       const merged=guardHolderEvidence(existing?mergeCandidate(existing,incoming):incoming,nowIso(this.clock),this.config.runtime?.chain_evidence_refresh_seconds??900);
       merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);

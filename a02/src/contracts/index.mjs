@@ -37,3 +37,19 @@ export function validateCandidate(c){
   else for(const p of c.market_history)if(p.chain_id!==c.chain_id||p.contract_address!==c.contract_address)errors.push("HISTORY_IDENTITY_MISMATCH");
   return errors;
 }
+
+export function validateMarketPoint(p){
+ const errors=[];
+ if(!p||typeof p!=="object"||Array.isArray(p))return ["MARKET_POINT_NOT_OBJECT"];
+ for(const field of ["chain_id","contract_address","source_id"])if(typeof p[field]!=="string"||!p[field].trim())errors.push("STRING_REQUIRED:"+field);
+ let observed,received;
+ try{observed=parseUtc(p.observed_at);}catch{errors.push("TIMESTAMP_INVALID:observed_at");}
+ try{received=parseUtc(p.received_at);}catch{errors.push("TIMESTAMP_INVALID:received_at");}
+ if(Number.isFinite(observed)&&Number.isFinite(received)&&received<observed)errors.push("RECEIVED_BEFORE_OBSERVED");
+ if(!Number.isFinite(p.price_usd)||p.price_usd<=0)errors.push("PRICE_INVALID");
+ for(const field of ["liquidity_usd","volume_5m_usd","volume_1h_usd","market_cap_usd"])if(p[field]!=null&&(!Number.isFinite(p[field])||p[field]<0))errors.push("METRIC_INVALID:"+field);
+ for(const field of ["buys_5m","sells_5m","unique_buyers_5m","unique_sellers_5m","transactions_5m"])if(p[field]!=null&&(!Number.isSafeInteger(p[field])||p[field]<0))errors.push("COUNT_INVALID:"+field);
+ if(p.transactions_5m!==undefined&&(!Number.isSafeInteger(p.buys_5m)||!Number.isSafeInteger(p.sells_5m)||p.transactions_5m!==p.buys_5m+p.sells_5m))errors.push("TRANSACTION_COUNT_MISMATCH");
+ if(p.pool_address!==undefined&&(typeof p.pool_address!=="string"||!p.pool_address.trim()))errors.push("POOL_ADDRESS_INVALID");
+ return errors;
+}

@@ -146,7 +146,7 @@ export class DiscoveryJournal{
     const event={event_id:randomUUID(),event_type:prior?(input.event_type??"OBSERVED"):"DISCOVERED",
       asset_id:id,chain_id:input.chain_id,contract_address:input.contract_address,
       observed_at:input.observed_at,first_discovered_at:first,source_id:input.source_id,
-      source_url:input.source_url??null,details:input.details??{}};
+      ...(input.source_url?{source_url:input.source_url}:{}),details:input.details??{}};
     await appendJsonl(this.filePath,event);if(!prior)this.firstSeen.set(id,first);return event;
   }
   getFirstDiscoveredAt(chainId,address){return this.firstSeen.get(makeAssetId(chainId,address))??null;}

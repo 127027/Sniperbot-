@@ -122,3 +122,14 @@ test("collector strips legacy false COMPLETE and stale concentration from untouc
   }
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("collector persists tracking attempts without inventing price history and passes known candidates to providers",async()=>{
+ const dir=await temp();try{
+  let stage=0,now="2026-11-30T10:00:00.000Z";
+  const t=fakeTransport();const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots({tracked_candidates}){if(stage===0)return[{chain_id:"solana:mainnet-beta",contract_address:"MintTracking",observed_at:now,price_usd:1,buys_5m:2,sells_5m:3,pool_address:"Pool"}];assert.equal(tracked_candidates[0].contract_address,"MintTracking");return[];},getLastReport(){return stage===0?{}:{tracking:{attempted:[{asset_id:"solana:mainnet-beta:MintTracking",attempted_at:now}],covered:[],deferred:0}};}};
+  const collector=new MarketCollector({providerRegistry:{list:()=>[provider]},transport:t,dataDir:dir,clock:()=>new Date(now)});
+  await collector.runOnce();stage=1;now="2026-11-30T10:01:00.000Z";const result=await collector.runOnce();
+  const out=JSON.parse(t.writes.at(-1).content).candidates[0];
+  assert.equal(result.snapshots_accepted,0);assert.equal(result.tracking_updates,1);assert.equal(out.market_history.length,1);assert.equal(out.last_seen_at,"2026-11-30T10:00:00.000Z");assert.equal(out.tracking.fixture.last_attempt_at,now);assert.equal(out.current_market.transactions_5m,5);assert.equal(out.current_market.pool_address,"Pool");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
