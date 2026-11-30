@@ -41,7 +41,7 @@ The catalog envelope is schema_version, generated_at, mode and candidates. Candi
 
 chain and address may appear as display aliases. chain_id and contract_address are canonical.
 
-A market point requires chain_id, contract_address, observed_at, received_at, source_id and price_usd. Missing optional metrics remain absent or null; never estimate them. Three points are the minimum for a calculable trend; five are the target. Fewer points remain visible as INSUFFICIENT_HISTORY.
+A market point requires chain_id, contract_address, observed_at, received_at, source_id and price_usd. Optional metrics include liquidity_usd, volume_5m_usd, volume_1h_usd, buys_5m, sells_5m, unique_buyers_5m, unique_sellers_5m and data_quality. Buys/sells are transaction counts; unique_buyers/unique_sellers are distinct trader counts only when the provider explicitly supplies them. A combined unique_addresses_5m count is not inferred by adding buyers and sellers because one address may occur in both sets. Missing optional metrics remain absent and are marked DATENFELD_FEHLT in data_quality; never estimate them. Current provider endpoints do not supply a source observation timestamp, so A02 records request-start as observed_at with observation_time_basis=REQUEST_STARTED_AT and actual response receipt as received_at. Three points are the minimum for a calculable trend; five are the target. Fewer points remain visible as INSUFFICIENT_HISTORY.
 
 ## Dot feed envelope
 

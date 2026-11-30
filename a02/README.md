@@ -28,7 +28,7 @@ npm test
 
 ## Important status
 
-This release includes the A02 core, GitHub data-branch transport, separate collector and paper-engine runtime processes, and offline tests. It does **not** yet include production market-data providers, a Dot-to-paper-action mapper or the dashboard. The collector therefore reports `NOT_CONFIGURED` until a provider is registered. The engine monitors candidate and Dot feeds and refreshes the published holdings snapshot, but deliberately creates no BUY/SELL decisions until the approved signal mapping is implemented and tested. `START.bat` validates the core; `START_RUNTIME.bat` starts the two separate runtime processes.
+This release includes the A02 core, GitHub data-branch transport, separate collector and paper-engine runtime processes, DexScreener and GeckoTerminal public market-data adapters, a Helius Solana RPC adapter, and offline tests. It does **not** include a Dot-to-paper-action mapper or live trade execution. The collector registers both public market-data providers and reports concrete availability, rate-limit, timeout and data-quality states rather than fabricating market data. The engine monitors candidate and Dot feeds and refreshes the published holdings snapshot, but deliberately creates no BUY/SELL decisions until the approved signal mapping is implemented and tested. `START.bat` validates the core; `START_RUNTIME.bat` starts the two separate runtime processes.
 
 ## Start the separate runtime processes
 
@@ -38,7 +38,7 @@ This release includes the A02 core, GitHub data-branch transport, separate colle
 
 The batch file obtains the GitHub token from `gh auth token` when `A02_GITHUB_TOKEN` is not already set. It never prints the token. Local runtime state is stored in `.a02-data/` and is excluded from Git.
 
-The local dashboard is available at `http://127.0.0.1:3030` and binds only to loopback. It has no login, external assets or telemetry. The collector currently has no production provider registered and reports `NOT_CONFIGURED`; it does not invent market data. The engine reads the seven canonical data paths, checks Dot-feed validity/freshness, verifies Dot 4's holdings input hash, and republishes `portfolio/holdings.json` every 240 seconds so its `generated_at` snapshot timestamp remains inside the 300-second freshness limit. It does not create trades until Dot-to-paper-action mapping is approved and implemented.
+Run `npm run probe:providers` for a read-only live provider smoke test; it does not write the GitHub data branch. The local dashboard is available at `http://127.0.0.1:3030` and binds only to loopback. It has no login, external assets or telemetry. The collector registers DexScreener and GeckoTerminal. Helius uses the existing `R32_HELIUS_API_KEY` environment variable for Solana-only token/holder checks; without it, Solana token/holder capabilities are explicitly `NOT_CONFIGURED`, while public market-data collection continues. The engine reads the seven canonical data paths, checks Dot-feed validity/freshness, verifies Dot 4's holdings input hash, and republishes `portfolio/holdings.json` every 240 seconds so its `generated_at` snapshot timestamp remains inside the 300-second freshness limit. It does not create trades until Dot-to-paper-action mapping is approved and implemented.
 
 ## Safety
 

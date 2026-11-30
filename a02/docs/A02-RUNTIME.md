@@ -15,7 +15,7 @@ The provider registry is an extension point. No production provider is registere
 
 A registered provider must expose \`providerId\`, \`getHealth()\` returning \`{status:"AVAILABLE"}\`, and \`getMarketSnapshots()\`. Every accepted snapshot requires a canonical chain ID, contract address, observed UTC timestamp and positive USD price. The collector records its actual receive timestamp, appends market history, records discovery events, restores immutable first-discovery timestamps from the remote catalog, updates the 256-shard index and publishes only after verified readback.
 
-Chain identity/holder capabilities remain unavailable unless a matching Chain adapter is registered. Market discovery does not imply identity or risk verification.
+Helius is registered only for `solana:mainnet-beta` and reads the existing `R32_HELIUS_API_KEY` environment variable. It uses read-only `getSlot`, `getTokenSupply`, `getAsset` and Helius `getTokenAccounts` calls. Holder pagination is capped and explicitly marked PARTIAL when the configured page limit is reached. Helius is not a multi-chain provider. Market discovery does not imply identity or risk verification. Other chains remain UNAVAILABLE/NOT_CONFIGURED for chain-specific checks until their own adapter is implemented.
 
 ## Paper engine behavior
 
@@ -44,3 +44,14 @@ Run \`START_RUNTIME.bat\` from the A02 directory. It obtains \`A02_GITHUB_TOKEN\
 The dashboard binds only to `127.0.0.1:3030`, serves a local HTML page and read-only JSON endpoints, and reads the canonical GitHub data paths plus local runtime status. It has no login, external assets, CORS allowance or telemetry.
 
 This starts runtime shells, not a production market-data/trading system. Production providers and signal mapping remain later acceptance gates.
+
+## Etappe F provider integration
+
+- DexScreener discovery uses the latest token-profile endpoint and batched token-pair lookups (maximum 30 addresses per request).
+- GeckoTerminal discovery uses the global new-pools endpoint, page 1, with base-token and network relationships included.
+- DexScreener supplies m5 buy/sell transaction counts but not distinct trader counts in this API response.
+- GeckoTerminal supplies m5 buys/sells and separate distinct buyers/sellers counts. The union of unique buyer and seller addresses is not returned by those aggregate fields and remains `DATENFELD_FEHLT`.
+- Neither current-snapshot API provides an exact per-snapshot source observation timestamp. A02 records the request-start timestamp as `observed_at`, the response receipt timestamp as `received_at`, and `data_quality.observation_time_basis=REQUEST_STARTED_AT`.
+- Market history is created by A02's own polling snapshots (at least three, target five); it is not misrepresented as provider-supplied historical OHLCV.
+- Helius is Solana-only. It reads `R32_HELIUS_API_KEY`; no key is printed or stored. Holder scans are bounded to configured pages, with partial coverage explicitly reported.
+- Run `npm run probe:providers` on Windows for live read-only connectivity checks. Offline CI fixtures do not count as a live provider acceptance test.
