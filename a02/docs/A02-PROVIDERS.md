@@ -60,3 +60,7 @@ npm run probe:providers
 ```
 
 The script performs read-only requests only. It never writes to GitHub data branches, signs, creates wallets or sends transactions. Do not paste the API key into ChatGPT or commit it to the repository.
+
+## Candidate follow-up (bounded)
+
+Discovery is not the entire monitoring universe. DexScreener also polls up to 60 existing mapped candidates per run using its existing 30-address batch endpoint. GeckoTerminal polls up to 3 additional existing mapped candidates via `/networks/{network}/tokens/{token_address}/pools`; only matching base-token identities are accepted. The oldest attempted candidate is selected first, with deterministic tie breaks; timestamps persist in candidate tracking metadata even on empty results. No price point is fabricated on failure. Both share the existing per-minute limits. These conservative defaults do not guarantee that a large catalog can be refreshed every minute. Provider docs: https://docs.dexscreener.com/api/reference and https://api.geckoterminal.com/docs/index.html . Live validation pending.

@@ -14,8 +14,8 @@ const config=JSON.parse(await readFile(path.resolve(here,"../../config/defaults.
 const dataDir=path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data");
 const rateLimiter=new SourceRateLimiter({dataDir});
 const providerRegistry=new MarketProviderRegistry();
-providerRegistry.register(new DexScreenerProvider({rateLimiter}));
-providerRegistry.register(new GeckoTerminalProvider({rateLimiter}));
+providerRegistry.register(new DexScreenerProvider({rateLimiter,maxTracked:config.runtime?.dexscreener_tracked_per_run??60}));
+providerRegistry.register(new GeckoTerminalProvider({rateLimiter,maxTracked:config.runtime?.geckoterminal_tracked_per_run??3}));
 const chainRegistry=new ChainRegistry();
 chainRegistry.register(new HeliusSolanaAdapter({apiKey:process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,
  requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));

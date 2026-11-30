@@ -104,14 +104,14 @@ export class MarketCollector{
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
   const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900)])),providerResults=[];
-  let accepted=0,rejected=0,received=0;
+  let accepted=0,rejected=0,received=0,trackingUpdates=0;
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
    let report={};
    try{
     const health=await provider.getHealth();
     if(health?.status!=="AVAILABLE"){result.status=health?.status??"UNAVAILABLE";result.issues.push("PROVIDER_NOT_AVAILABLE");providerResults.push(result);continue;}
-    const snapshots=await provider.getMarketSnapshots({requested_at:startedAt});
+    const snapshots=await provider.getMarketSnapshots({requested_at:startedAt,tracked_candidates:[...candidates.values()]});
     if(!Array.isArray(snapshots))throw Object.assign(new Error("PROVIDER_SNAPSHOTS_NOT_ARRAY"),{code:"INVALID_RESPONSE"});
     report=provider.getLastReport?.()??{};
     result.provider_report=report;result.data_fields=report.data_fields??{};result.quota=report.quota??[];result.discovery_scope=report.discovery_scope??"NOT_REPORTED";
@@ -127,12 +127,14 @@ export class MarketCollector{
       if(!Number.isFinite(s.price_usd)||s.price_usd<=0)throw new Error("PRICE_USD_INVALID");
       const point={chain_id:chainId,contract_address:address,observed_at:s.observed_at,received_at:receivedAt,
        source_id:typeof s.source_id==="string"&&s.source_id.trim()?s.source_id:provider.providerId,
+       ...(s.pool_address?{pool_address:s.pool_address}:{}),
        ...(s.source_url?{source_url:s.source_url}:{}),price_usd:s.price_usd,
        ...(s.liquidity_usd===undefined?{}:{liquidity_usd:s.liquidity_usd}),
        ...(s.volume_5m_usd===undefined?{}:{volume_5m_usd:s.volume_5m_usd}),
        ...(s.volume_1h_usd===undefined?{}:{volume_1h_usd:s.volume_1h_usd}),
        ...(s.buys_5m===undefined?{}:{buys_5m:s.buys_5m}),
        ...(s.sells_5m===undefined?{}:{sells_5m:s.sells_5m}),
+       ...(Number.isInteger(s.buys_5m)&&Number.isInteger(s.sells_5m)?{transactions_5m:s.buys_5m+s.sells_5m}:{}),
        ...(s.unique_buyers_5m===undefined?{}:{unique_buyers_5m:s.unique_buyers_5m}),
        ...(s.unique_sellers_5m===undefined?{}:{unique_sellers_5m:s.unique_sellers_5m}),
        ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd}),
@@ -160,10 +162,24 @@ export class MarketCollector{
     result.status=report.status==="PARTIAL"||result.issues.length||missing?"PARTIAL":"AVAILABLE";
    }catch(error){result.status=["RATE_LIMITED","TIMEOUT","UNAVAILABLE","INVALID_RESPONSE","NOT_CONFIGURED"].includes(error.code)?error.code:"FAILED";
     result.issues.push(error.code?error.code+":"+error.message:(error.message??"PROVIDER_FAILED"));}
+   // Persist attempt timestamps even when the requested token no longer has a pool.
+   // These are scheduler metadata, not price observations.
+   const tracking=report.tracking??provider.getLastReport?.()?.tracking;
+   if(tracking){
+    result.tracking=tracking;
+    for(const attempt of tracking.attempted??[]){
+     const candidate=candidates.get(attempt.asset_id);if(!candidate)continue;
+     const previous=candidate.tracking?.[provider.providerId]?.last_attempt_at;
+     if(!previous||Date.parse(attempt.attempted_at)>Date.parse(previous)){
+      candidate.tracking={...candidate.tracking,[provider.providerId]:{last_attempt_at:attempt.attempted_at}};
+      trackingUpdates++;
+     }
+    }
+   }
    providerResults.push(result);
   }
   let publication=null;
-  if(accepted){
+  if(accepted||trackingUpdates){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
    const content=JSON.stringify(output,null,2)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
@@ -182,7 +198,7 @@ export class MarketCollector{
   }
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
-   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps:dataFieldGaps,
+   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,data_field_gaps:dataFieldGaps,
    publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
