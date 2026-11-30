@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {
+  CANONICAL_DATA_PATHS,
+  LOCAL_WRITABLE_DATA_PATHS,
+  GitHubDataTransport
+} from "../src/adapters/github-data-transport.mjs";
+
+const sha=value=>createHash("sha256").update(value,"utf8").digest("hex");
+const response=(status,payload,headers={})=>({
+  status,ok:status>=200&&status<300,
+  headers:{get:name=>headers[name.toLowerCase()]??null},
+  json:async()=>payload
+});
+
+test("transport allowlist contains exactly the seven canonical interface paths",()=>{
+ assert.deepEqual(CANONICAL_DATA_PATHS,[
+  "catalog/candidates.json","portfolio/holdings.json",
+  "signals/dot-1.json","signals/dot-2.json","signals/dot-3.json",
+  "signals/dot-4.json","reports/dot-5-scorecard.json"
+ ]);
+ assert.deepEqual(LOCAL_WRITABLE_DATA_PATHS,["catalog/candidates.json","portfolio/holdings.json"]);
+});
+
+test("transport rejects paths outside the canonical allowlist",async()=>{
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async()=>{throw new Error("must not fetch");}});
+ await assert.rejects(client.readFile("r32/signals/dot-1.json"),{code:"DATA_PATH_NOT_ALLOWLISTED"});
+});
+
+test("transport never allows the laptop to overwrite Dot-owned feeds or scorecard",async()=>{
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async()=>{throw new Error("must not fetch");}});
+ for(const path of ["signals/dot-1.json","signals/dot-2.json","signals/dot-3.json","signals/dot-4.json","reports/dot-5-scorecard.json"]){
+  await assert.rejects(client.writeLocalFile(path,"{}",{message:"test"}),{code:"DATA_PATH_OWNED_BY_DOT"});
+ }
+});
+
+test("readFile returns decoded content and verified content hash",async()=>{
+ const content='{"mode":"PAPER_ONLY"}\n';
+ const blobSha="blob-read";
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async()=>response(200,{
+  type:"file",encoding:"base64",content:Buffer.from(content).toString("base64"),sha:blobSha
+ })});
+ assert.deepEqual(await client.readFile("catalog/candidates.json"),{
+  path:"catalog/candidates.json",content,blobSha,contentSha256:sha(content)
+ });
+});
+
+test("writeLocalFile creates a missing local-owned file and verifies readback",async()=>{
+ const content='{"schema_version":"1.0.0","mode":"PAPER_ONLY"}\n';
+ const blobSha="blob-new",commitSha="commit-new";
+ let reads=0,puts=0;
+ const client=new GitHubDataTransport({token:"test-token",sleep:async()=>{},fetchImpl:async(url,options)=>{
+  if(url.endsWith("/git/ref/heads/r32-data"))return response(200,{object:{sha:reads===0?"head-before":"head-after"}});
+  if(options.method==="PUT"){
+   puts++;
+   assert.equal(JSON.parse(options.body).branch,"r32-data");
+   return response(201,{commit:{sha:commitSha},content:{sha:blobSha}});
+  }
+  reads++;
+  if(reads===1)return response(404,{message:"Not Found"});
+  return response(200,{type:"file",encoding:"base64",content:Buffer.from(content).toString("base64"),sha:blobSha});
+ }});
+ const receipt=await client.writeLocalFile("catalog/candidates.json",content,{message:"test publish"});
+ assert.equal(puts,1);
+ assert.equal(receipt.commitSha,commitSha);
+ assert.equal(receipt.blobSha,blobSha);
+ assert.equal(receipt.contentSha256,sha(content));
+ assert.equal(receipt.readbackVerified,true);
+});
+
+test("writeLocalFile refuses an existing file without its current blob SHA",async()=>{
+ let puts=0;
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async(url,options)=>{
+  if(url.endsWith("/git/ref/heads/r32-data"))return response(200,{object:{sha:"head"}});
+  if(options.method==="PUT"){puts++;return response(201,{});}
+  return response(200,{type:"file",encoding:"base64",content:Buffer.from("{}").toString("base64"),sha:"current-blob"});
+ }});
+ await assert.rejects(client.writeLocalFile("catalog/candidates.json","[]",{message:"update"}),/EXPECTED_BLOB_SHA_REQUIRED/);
+ assert.equal(puts,0);
+});
+
+test("writeLocalFile rejects a stale expected blob SHA before writing",async()=>{
+ let puts=0;
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async(url,options)=>{
+  if(url.endsWith("/git/ref/heads/r32-data"))return response(200,{object:{sha:"head"}});
+  if(options.method==="PUT"){puts++;return response(201,{});}
+  return response(200,{type:"file",encoding:"base64",content:Buffer.from("{}").toString("base64"),sha:"current-blob"});
+ }});
+ await assert.rejects(client.writeLocalFile("catalog/candidates.json","[]",{message:"update",expectedBlobSha:"stale-blob"}),/BLOB_SHA_CONFLICT/);
+ assert.equal(puts,0);
+});
+
+test("transport retries transient GET responses with bounded backoff",async()=>{
+ let calls=0,delays=0;
+ const client=new GitHubDataTransport({token:"test-token",sleep:async()=>{delays++;},maxReadAttempts:3,fetchImpl:async()=>{
+  calls++;
+  if(calls<3)return response(503,{message:"unavailable"});
+  return response(200,{object:{sha:"head-ok"}});
+ }});
+ assert.equal(await client.getBranchHead(),"head-ok");
+ assert.equal(calls,3);
+ assert.equal(delays,2);
+});
