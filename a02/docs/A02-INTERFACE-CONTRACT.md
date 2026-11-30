@@ -1,0 +1,105 @@
+# A02 Interface Contract v1.0.0
+
+Status: Etappe-A contract. The five current Dot prompts specify semantic requirements but leave several exact JSON keys and nesting choices undefined. This shared contract fills that structural gap; no Dot prompt is edited.
+
+## Repository and branches
+
+- Repository: 127027/Sniperbot-
+- Default code branch: main
+- A02 code branch: a02-core, created from main
+- Existing Dot data branch: r32-data, retained and not modified by Etappe A
+- A02 data root on r32-data: repository root
+- Legacy r32/* remains frozen and is not the A02 contract.
+
+Canonical A02 data paths:
+- catalog/candidates.json
+- portfolio/holdings.json
+- signals/dot-1.json
+- signals/dot-2.json
+- signals/dot-3.json
+- signals/dot-4.json
+- reports/dot-5-scorecard.json
+
+## Identity and chain IDs
+
+Canonical identity is chain_id plus contract_address. asset_id is their normalized concatenation. Ticker/symbol is never identity. EVM addresses normalize to lowercase; non-EVM addresses preserve case. Initial internal IDs: solana:mainnet-beta and eip155:<chain-number>. The EVM fixture eip155:8453 proves interface compatibility only, not production network support.
+
+## Candidate catalog
+
+The catalog envelope is schema_version, generated_at, mode and candidates. Candidate fields:
+- chain_id
+- contract_address
+- asset_id
+- first_discovered_at (immutable)
+- last_seen_at
+- identity_status
+- chain_health
+- capabilities
+- current_market
+- market_history
+- sources
+
+chain and address may appear as display aliases. chain_id and contract_address are canonical.
+
+A market point requires chain_id, contract_address, observed_at, received_at, source_id and price_usd. Missing optional metrics remain absent or null; never estimate them. Three points are the minimum for a calculable trend; five are the target. Fewer points remain visible as INSUFFICIENT_HISTORY.
+
+## Dot feed envelope
+
+Required common fields:
+- schema_version: 1.0.0
+- run_id: unique ID for one Dot execution
+- cycle_id: UTC timestamp of the planned Dot-1 start for the shared hourly cycle
+- dot_id: dot-1 through dot-4
+- run_status: SUCCESS, PARTIAL or FAILED
+- feed_content_status: POPULATED, EMPTY or INVALID
+- generated_at: UTC feed creation time
+- observed_at: latest source observation represented
+- expires_at: after generated_at and no later than 90 minutes later
+- input_hashes: path and SHA-256 content hash; optional blob/commit metadata
+- sources
+- risks
+- results
+- self_report
+
+Run status, feed-content status and publication status are separate dimensions. Publication is not self-certified inside the feed. Dot 5 independently checks the GitHub commit, blob, fetched content and SHA-256. Publication status in the scorecard is VERIFIED, FAILED, NOT_ATTEMPTED or UNKNOWN.
+
+Role-specific fields are preserved. The base validator reports unknown fields rather than discarding them. Strict per-role schemas require exact final prompt bodies and are a later integration gate.
+
+## Time and cycle
+
+Planning timezone: Europe/Berlin. Stored timestamps: UTC.
+- Dot 1 :15
+- Dot 2 :30
+- Dot 3 :45
+- Dot 4 :00
+- Dot 5 :05
+
+cycle_id is the planned UTC start of Dot 1 for the hourly cycle. All four Dots copy the same cycle_id. run_id is unique per individual execution. Dot 5 groups only matching cycle_id values and verifies run_id independently.
+
+## Publication proof
+
+A successful write response alone is not proof. Publisher fetches the path again, compares exact content and SHA-256, and records commit SHA and blob SHA in its execution report. Dot 5 independently verifies those facts from GitHub history and the fetched blob. The feed does not self-embed its final commit SHA.
+
+## Holdings access
+
+portfolio/holdings.json is written only by the local paper engine.
+- Dot 1: no holdings access.
+- Dot 2: denied by default until the exact prompt explicitly grants access.
+- Dot 3: denied by default until the exact prompt explicitly grants access.
+- Dot 4: read-only for risk/exit context.
+- Dot 5: read-only for consistency checks.
+No Dot writes holdings.
+
+## Discovery and history
+
+Discovery events are append-only. first_discovered_at is assigned on the first DISCOVERED event and cannot be overwritten by later observations. Each market point retains observed_at and received_at. Historical evaluation uses only points at or before the requested as-of time.
+
+The +100% / 120-minute event uses the earliest chronological observed price point for which a later point within 120 minutes is at least twice that price. It is retrospective evaluation only, never information available to the historical decision-maker. Movement-beginning remains NOT_DEFINED; the second lead-time metric is not calculable until the operator approves a deterministic definition.
+
+## Capability and outage rules
+
+Capability values: SUPPORTED, UNSUPPORTED, UNAVAILABLE, STALE, NOT_CONFIGURED. Chain health: AVAILABLE, DEGRADED, UNAVAILABLE. Any required capability other than SUPPORTED blocks eligibility. Whole-chain outage blocks dependent checks while other chains continue independently.
+
+## Safety
+
+PAPER_ONLY only. No wallets, private keys, signing, real orders, payment rails or blockchain transactions. No third-party runtime dependency. Node.js 22+ built-ins only.

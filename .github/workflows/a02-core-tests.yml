@@ -1,0 +1,23 @@
+name: A02 Core Offline Tests
+
+on:
+  push:
+    branches: [a02-core]
+    paths: ["a02/**", ".github/workflows/a02-core-tests.yml"]
+  pull_request:
+    paths: ["a02/**", ".github/workflows/a02-core-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run A02 offline tests
+        working-directory: a02
+        run: node --test tests/*.test.mjs
