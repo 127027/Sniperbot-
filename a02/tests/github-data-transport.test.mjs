@@ -102,3 +102,15 @@ test("transport retries transient GET responses with bounded backoff",async()=>{
  assert.equal(calls,3);
  assert.equal(delays,2);
 });
+
+test("transport retries GitHub primary rate-limit GET responses",async()=>{
+ let calls=0,delays=0;
+ const client=new GitHubDataTransport({token:"test-token",sleep:async()=>{delays++;},maxReadAttempts:2,fetchImpl:async()=>{
+  calls++;
+  if(calls===1)return response(403,{message:"rate limited"},{"x-ratelimit-remaining":"0","x-ratelimit-reset":String(Math.floor(Date.now()/1000))});
+  return response(200,{object:{sha:"after-limit"}});
+ }});
+ assert.equal(await client.getBranchHead(),"after-limit");
+ assert.equal(calls,2);
+ assert.equal(delays,1);
+});

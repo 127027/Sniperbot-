@@ -34,6 +34,8 @@ function delay(ms){
 function retryDelay(response,attempt){
   const header=response?.headers?.get?.("retry-after");
   if(header&&Number.isFinite(Number(header)))return Math.min(30000,Math.max(0,Number(header)*1000));
+  const reset=Number(response?.headers?.get?.("x-ratelimit-reset"));
+  if(Number.isFinite(reset)&&reset>0)return Math.min(30000,Math.max(0,reset*1000-Date.now()));
   return Math.min(4000,250*(2**attempt));
 }
 function apiError(status){
@@ -94,7 +96,8 @@ export class GitHubDataTransport{
         if(attempt+1<attempts){await this.sleep(250*(2**attempt));continue;}
         throw lastError;
       }
-      if((response.status===429||response.status>=500)&&attempt+1<attempts){
+      const primaryRateLimit=response.status===403&&response.headers?.get?.("x-ratelimit-remaining")==="0";
+      if((response.status===429||primaryRateLimit||response.status>=500)&&attempt+1<attempts){
         await this.sleep(retryDelay(response,attempt));
         continue;
       }

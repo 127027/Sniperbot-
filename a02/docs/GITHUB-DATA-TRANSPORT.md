@@ -26,6 +26,16 @@ Set `A02_GITHUB_TOKEN` in the Windows process environment. The token must have t
 - After a write, the transport fetches the path again and verifies exact UTF-8 content, blob SHA and SHA-256.
 - Transient GET/network errors use bounded exponential backoff. Write conflicts are surfaced; there is no force-push.
 
+## Windows read-only smoke test
+
+From the `a02` directory, set `A02_GITHUB_TOKEN` in the current PowerShell session and run:
+
+```powershell
+node scripts/check-github-data-transport.mjs
+```
+
+The script reads the `r32-data` branch HEAD and probes all seven allowlisted paths. It never writes. A `MISSING` result is expected before Etappe C initializes the files; authentication, permission or API errors produce `FAILED`.
+
 ## Current limitations
 
-The offline tests prove request policy and response handling with mocked GitHub responses. They do not prove that the Windows environment has a correctly scoped token, that GitHub accepts that token, or that a real write/readback succeeds. Those remain explicit runtime acceptance tests.
+The offline tests prove request policy and response handling with mocked GitHub responses. The Windows read-only smoke test proves the operator's token can access the branch and read the allowlisted paths. Neither alone proves a real write/readback. A credential-backed write/readback acceptance test remains required before declaring the transport fully operational.
