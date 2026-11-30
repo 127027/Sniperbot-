@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {createHash} from "node:crypto";
 import {MarketProviderRegistry} from "../src/adapters/provider-registry.mjs";
 import {MarketCollector,PaperEngine} from "../src/runtime/index.mjs";
 async function temp(){return mkdtemp(path.join(os.tmpdir(),"a02-runtime-"));}
@@ -55,5 +56,21 @@ test("engine rejects Dot-4 feed whose holdings input hash does not match the cur
   const read=t.readFile.bind(t);t.readFile=async p=>p==="signals/dot-4.json"?{path:p,content:JSON.stringify(feed),blobSha:"dot4"}:read(p);
   const e=new PaperEngine({transport:t,dataDir:dir,config:{holdings_publish_interval_seconds:240,holdings_max_age_seconds:300,max_future_clock_skew_seconds:60},clock:()=>new Date("2026-11-30T10:00:30.000Z")});
   const r=await e.runOnce();assert.equal(r.dot_feeds.find(x=>x.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");assert.equal(r.decisions_created,0);assert.equal(t.writes.length,0);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("engine rechecks Dot 4 after a holdings heartbeat changes the snapshot hash",async()=>{
+ const dir=await temp();try{
+  const initial=holdings("2026-11-30T10:00:00.000Z");
+  const oldContent=JSON.stringify(initial,null,2)+"\n";
+  const oldHash=createHash("sha256").update(oldContent,"utf8").digest("hex");
+  const t=fakeTransport(catalog(),initial);
+  const feed={schema_version:"1.0.0",run_id:"dot-4-12345678",cycle_id:"2026-11-30T10:00:00.000Z",dot_id:"dot-4",run_status:"SUCCESS",feed_content_status:"EMPTY",generated_at:"2026-11-30T10:03:00.000Z",observed_at:"2026-11-30T10:03:00.000Z",expires_at:"2026-11-30T11:33:00.000Z",input_hashes:[{path:"portfolio/holdings.json",sha256:oldHash}],sources:[],risks:[],results:{empty:true},self_report:{}};
+  const read=t.readFile.bind(t);
+  t.readFile=async p=>p==="signals/dot-4.json"?{path:p,content:JSON.stringify(feed),blobSha:"dot4-blob"}:read(p);
+  const e=new PaperEngine({transport:t,dataDir:dir,config:{holdings_publish_interval_seconds:240,holdings_max_age_seconds:300,max_future_clock_skew_seconds:60},clock:()=>new Date("2026-11-30T10:04:30.000Z")});
+  const result=await e.runOnce();
+  assert.equal(result.holdings.publication_status,"VERIFIED");
+  assert.equal(result.dot_feeds.find(x=>x.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");
  }finally{await rm(dir,{recursive:true,force:true});}
 });

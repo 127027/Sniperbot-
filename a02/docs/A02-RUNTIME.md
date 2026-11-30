@@ -21,7 +21,7 @@ Chain identity/holder capabilities remain unavailable unless a matching Chain ad
 
 The engine reads the candidate catalog, holdings and all four Dot feeds. It validates feed envelopes, expiry and Dot 4's holdings input hash. Missing or invalid feeds are reported individually and are never treated as successful.
 
-The holdings JSON Schema requires \`generated_at\`; A02 defines it as the actual UTC snapshot-creation time, not the commit time. The engine republishes unchanged virtual positions every 240 seconds. The configured maximum age is 300 seconds.
+The holdings JSON Schema requires \`generated_at\`; A02 defines it as the actual UTC snapshot-creation time, not the commit time. The engine republishes unchanged virtual positions every 240 seconds. The configured maximum age is 300 seconds. After a heartbeat publication, it re-reads Dot 4 and re-checks its holdings input hash; a feed based on the previous snapshot is marked HOLDINGS_INPUT_MISMATCH until Dot 4 publishes against the new snapshot.
 
 Etappe D intentionally has no Dot-to-paper-action mapper. Until Etappe F defines and tests that mapping against the unchanged Dot prompts, the engine reports \`decision_mapping_status: NOT_CONFIGURED\` and creates zero BUY/SELL decisions. It does not invent a feed field, quantity, entry price or exit rule.
 

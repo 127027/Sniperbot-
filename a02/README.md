@@ -7,7 +7,7 @@ This clean release contains only the A02 chain-neutral core, its shared JSON Sch
 - Windows 10/11
 - Node.js 22 or newer (the official Node.js installer includes npm)
 - No third-party runtime dependencies
-- No API keys, wallet, signing or blockchain transaction capability
+- No market-provider API key is currently required; GitHub data-branch access requires the existing GitHub CLI token. No wallet, signing or blockchain transaction capability is included.
 
 ## Validate the A02 core on Windows
 

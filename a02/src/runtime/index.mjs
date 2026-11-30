@@ -145,11 +145,17 @@ export class PaperEngine{
   const holdingsHash=sha256(holdingsFile.content);
   const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash)));
   const interval=(this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.holdings_max_age_seconds??300;
-  let publication=null;
+  let publication=null,publishedContent=null;
   if(holdingsAgeMs>=interval){
    const updated={...holdings,generated_at:now},content=JSON.stringify(updated,null,2)+"\n";
    await writeJsonAtomic(path.join(this.dataDir,"portfolio","holdings.json"),updated);
    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(HOLDINGS_PATH,content,{message:"Refresh A02 PAPER_ONLY holdings snapshot",expectedBlobSha:holdingsFile.blobSha}));
+   publishedContent=content;
+  }
+  // A heartbeat changes the holdings hash. Re-check Dot 4 against the newly
+  // published snapshot so an old feed is not still reported as fresh.
+  if(publication&&publishedContent){
+   feeds[3]=await this.#readFeed("dot-4","signals/dot-4.json",nowMs,sha256(publishedContent));
   }
   const effectiveAge=publication?0:holdingsAgeMs;
   return this.#status({process:"engine",status:"MONITORING_ONLY",generated_at:now,mode:"PAPER_ONLY",candidate_count:catalog.candidates.length,

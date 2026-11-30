@@ -6,8 +6,8 @@ Status: Etappe-A contract. The five current Dot prompts specify semantic require
 
 - Repository: 127027/Sniperbot-
 - Default code branch: main
-- A02 code branch: a02-core, created from main
-- Existing Dot data branch: r32-data, retained and not modified by Etappe A
+- A02 code branch: a02-clean, the clean release branch derived from the verified A02 core
+- Dot data branch: r32-data; Etappe C initialized catalog/candidates.json and portfolio/holdings.json. Dot-owned signal/scorecard paths remain absent until their first real publications.
 - A02 data root on r32-data: repository root
 - Legacy r32/* remains frozen and is not the A02 contract.
 
