@@ -9,7 +9,7 @@ export async function readJson(filePath,fallback){
   try{return JSON.parse(await readFile(filePath,"utf8"));}
   catch(error){if(error.code==="ENOENT"&&arguments.length>1)return fallback;throw error;}
 }
-export async function writeJsonAtomic(filePath,value){
+export async function writeJsonAtomic(filePath,value,{openDirectory=open}={}){
   const dir=path.dirname(filePath);await mkdir(dir,{recursive:true});
   const tmp=filePath+"."+process.pid+"."+randomUUID()+".tmp";
   const handle=await open(tmp,"wx");
@@ -17,8 +17,15 @@ export async function writeJsonAtomic(filePath,value){
   finally{await handle.close();}
   try{
     await rename(tmp,filePath);
-    try{const dh=await open(dir,"r");await dh.sync();await dh.close();}
-    catch(error){if(!["EPERM","EISDIR","EINVAL","ENOTSUP"].includes(error.code))throw error;}
+    let dh;
+    try{
+      dh=await openDirectory(dir,"r");
+      await dh.sync();
+    }catch(error){
+      if(!["EPERM","EISDIR","EINVAL","ENOTSUP"].includes(error.code))throw error;
+    }finally{
+      if(dh)await dh.close().catch(()=>{});
+    }
   }catch(error){await unlink(tmp).catch(()=>{});throw error;}
 }
 export async function appendJsonl(filePath,value){

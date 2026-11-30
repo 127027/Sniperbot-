@@ -53,3 +53,18 @@ test("history store keeps observed and received time and rejects duplicate sourc
   assert.equal((await s.readLast(p.chain_id,p.contract_address)).length,1);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("atomic writer closes directory FileHandle when directory sync is unsupported",async()=>{
+ const dir=await temp();let closed=false;
+ try{
+  const f=path.join(dir,"state","x.json");
+  await writeJsonAtomic(f,{ok:true},{openDirectory:async()=>{
+   return{
+    sync:async()=>{const error=new Error("directory fsync unsupported");error.code="EPERM";throw error;},
+    close:async()=>{closed=true;}
+   };
+  }});
+  assert.equal(closed,true);
+  assert.deepEqual(await readJson(f),{ok:true});
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
