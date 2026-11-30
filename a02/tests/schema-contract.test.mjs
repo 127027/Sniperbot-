@@ -29,3 +29,16 @@ test("candidate identity must equal chain_id plus full address",()=>{
  const c={chain_id:"solana:mainnet-beta",contract_address:"MintA",asset_id:"solana:mainnet-beta:MintA",first_discovered_at:"2026-11-30T10:00:00.000Z",last_seen_at:"2026-11-30T10:01:00.000Z",market_history:[],sources:[]};
  assert.deepEqual(validateCandidate(c),[]);assert.ok(validateCandidate({...c,asset_id:"wrong"}).includes("ASSET_ID_MISMATCH"));
 });
+
+test("configured A02 data paths exactly match the canonical Dot interface paths",async()=>{
+ const c=JSON.parse(await readFile(path.resolve(base,"../config/defaults.json"),"utf8"));
+ assert.deepEqual(c.data_paths,{
+  candidate_catalog:"catalog/candidates.json",
+  paper_holdings:"portfolio/holdings.json",
+  dot_1_feed:"signals/dot-1.json",
+  dot_2_feed:"signals/dot-2.json",
+  dot_3_feed:"signals/dot-3.json",
+  dot_4_feed:"signals/dot-4.json",
+  dot_5_scorecard:"reports/dot-5-scorecard.json"
+ });
+});
