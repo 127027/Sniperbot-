@@ -125,8 +125,9 @@ export class MarketCollector{
       await this.history.append(point);
       const history=mergeHistory(existing?.market_history,await this.history.readLast(chainId,address,100));
       const chain=await this.#checkChainAdapter(chainId,address,existing,receivedAt);
+      const identityStatus=existing?.identity_status==="EXTERNALLY_VERIFIED"?"EXTERNALLY_VERIFIED":(chain.evidence?.token_info?.status==="SUPPORTED"?"TECHNICALLY_VERIFIED":(existing?.identity_status??"UNCONFIRMED"));
       const incoming=createCandidate({chain_id:chainId,contract_address:address,first_discovered_at:existing?.first_discovered_at??event.first_discovered_at,
-       last_seen_at:s.observed_at,identity_status:existing?.identity_status??"UNCONFIRMED",chain_health:chain.chainHealth,capabilities:chain.capabilities,
+       last_seen_at:s.observed_at,identity_status:identityStatus,chain_health:chain.chainHealth,capabilities:chain.capabilities,
        lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
        sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
       incoming.chain_evidence=chain.evidence;
