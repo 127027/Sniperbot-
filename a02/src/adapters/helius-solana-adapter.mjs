@@ -15,12 +15,12 @@ function percentage(part,total){
 
 export class HeliusSolanaAdapter{
   constructor({apiKey=process.env.R32_HELIUS_API_KEY,endpoint=DEFAULT_ENDPOINT,fetchImpl=globalThis.fetch,rateLimiter=null,
-    clock=()=>new Date(),timeoutMs=12000,requestsPerMinute=60,maxHolderPages=3,pageSize=1000,healthCacheMs=30000}={}){
+    clock=()=>new Date(),timeoutMs=12000,requestsPerMinute=60,tokenChecksPerHour=12,maxHolderPages=3,pageSize=1000,healthCacheMs=30000}={}){
     this.chainId="solana:mainnet-beta";this.providerId="helius-solana";
     this.apiKey=typeof apiKey==="string"&&apiKey.trim()?apiKey.trim():null;
     this.endpoint=endpoint;this.fetchImpl=fetchImpl;this.rateLimiter=rateLimiter;this.clock=clock;this.timeoutMs=timeoutMs;
-    this.requestsPerMinute=requestsPerMinute;this.maxHolderPages=maxHolderPages;this.pageSize=pageSize;this.healthCacheMs=healthCacheMs;
-    this.healthCache=null;this.supplyCache=new Map();this.quotaEvents=[];
+    this.requestsPerMinute=requestsPerMinute;this.tokenChecksPerHour=tokenChecksPerHour;this.maxHolderPages=maxHolderPages;this.pageSize=pageSize;this.healthCacheMs=healthCacheMs;
+    this.healthCache=null;this.supplyCache=new Map();this.quotaEvents=[];this.tokenCheckAt=new Map();this.tokenCheckBlocked=new Map();
     this.capabilities={token_info:this.apiKey?"UNAVAILABLE":"NOT_CONFIGURED",holders:this.apiKey?"UNAVAILABLE":"NOT_CONFIGURED"};
   }
   async #rpc(method,params){
@@ -39,6 +39,21 @@ export class HeliusSolanaAdapter{
     }
     if(!body||!("result" in body))throw Object.assign(new Error("HELIUS_RPC_RESULT_MISSING"),{code:"INVALID_RESPONSE"});
     return{result:body.result,received_at:response.received_at,quota:response.quota};
+  }
+  async #ensureTokenCheck(mint){
+    const now=isoMs(this.clock),last=this.tokenCheckAt.get(mint),blocked=this.tokenCheckBlocked.get(mint);
+    if(blocked!==undefined&&now-blocked<60000)throw Object.assign(new Error("HELIUS_TOKEN_CHECK_RATE_LIMITED"),{code:"RATE_LIMITED"});
+    if(last!==undefined&&now-last<60000)return;
+    try{
+      if(this.rateLimiter){
+        const quota=await this.rateLimiter.acquire("helius:token-check",this.tokenChecksPerHour,3600000);
+        this.quotaEvents.push(quota);
+      }
+      this.tokenCheckAt.set(mint,now);this.tokenCheckBlocked.delete(mint);
+    }catch(error){
+      if(error.quota)this.quotaEvents.push(error.quota);
+      this.tokenCheckBlocked.set(mint,now);throw error;
+    }
   }
   async getHealth(){
     if(!this.apiKey)return{health:"UNAVAILABLE",status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
@@ -61,7 +76,7 @@ export class HeliusSolanaAdapter{
   }
   async getTokenInfo(mint){
     if(!this.apiKey)return{status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
-    const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
+    await this.#ensureTokenCheck(mint);\n    const supplyResponse=await this.#rpc("getTokenSupply",[mint,{commitment:"confirmed"}]);
     const supply=supplyResponse.result?.value;
     if(!supply||typeof supply.amount!=="string"||!Number.isInteger(supply.decimals))
       throw Object.assign(new Error("HELIUS_TOKEN_SUPPLY_INVALID"),{code:"INVALID_RESPONSE"});
@@ -123,8 +138,8 @@ export class HeliusSolanaAdapter{
         token_account_count:tokenAccountCount,unique_owner_count:owners.size,pages_read:pagesRead,
         max_pages:this.maxHolderPages,coverage_complete:complete,coverage_status:complete?"COMPLETE":"PAGE_LIMIT_REACHED",
         missing_owner_count:missingOwnerCount,missing_amount_count:missingAmountCount,
-        ...(topHolderPct!==null?{top_holder_concentration_pct:topHolderPct}:{}),
-        ...(top10Pct!==null?{top_10_holder_concentration_pct:top10Pct}:{}),
+        ...(topHolderPct!==null?{max_owner_share_observed_pct:topHolderPct}:{}),
+        ...(top10Pct!==null?{top_10_owner_share_observed_pct:top10Pct}:{}),
         concentration_basis:"AGGREGATED_OWNERS_IN_RETURNED_TOKEN_ACCOUNTS",
         data_fields:{unique_owner_count:complete&&missingOwnerCount===0?"SUPPORTED":"PARTIAL",
           concentration:topHolderPct!==null&&missingAmountCount===0?"SUPPORTED":"DATENFELD_FEHLT"}

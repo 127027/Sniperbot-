@@ -18,7 +18,7 @@ providerRegistry.register(new DexScreenerProvider({rateLimiter}));
 providerRegistry.register(new GeckoTerminalProvider({rateLimiter}));
 const chainRegistry=new ChainRegistry();
 chainRegistry.register(new HeliusSolanaAdapter({apiKey:process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,
- requestsPerMinute:config.helius?.requests_per_minute??60,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
+ requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
 const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport(),dataDir,config});
 const interval=(config.runtime?.collector_interval_seconds??60)*1000;
 let stop=false;process.once("SIGINT",()=>{stop=true;});process.once("SIGTERM",()=>{stop=true;});

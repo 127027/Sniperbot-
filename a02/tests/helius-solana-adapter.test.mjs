@@ -33,7 +33,7 @@ test("Helius verifies RPC, token supply/metadata and distinct holder owners with
   const health=await h.getHealth();assert.equal(health.health,"AVAILABLE");assert.equal(health.slot,475);
   const info=await h.getTokenInfo("MintA");assert.equal(info.status,"SUPPORTED");assert.equal(info.supply_raw,"1000000");assert.equal(info.symbol,"TST");
   const holders=await h.getHolders("MintA");assert.equal(holders.status,"SUPPORTED");assert.equal(holders.unique_owner_count,2);
-  assert.equal(holders.top_holder_concentration_pct,60);assert.equal(holders.top_10_holder_concentration_pct,100);
+  assert.equal(holders.max_owner_share_observed_pct,60);assert.equal(holders.top_10_owner_share_observed_pct,100);
   assert.deepEqual(await h.getCapabilities(),{token_info:"SUPPORTED",holders:"SUPPORTED"});
   assert.deepEqual(methods,["getSlot","getTokenSupply","getAsset","getTokenAccounts"]);
 });
@@ -58,4 +58,27 @@ test("Helius marks capped holder pagination as PARTIAL, never as complete",async
 test("Helius classifies HTTP rate limiting without exposing the API key",async()=>{
   const h=new HeliusSolanaAdapter({apiKey:"sensitive-test-key",fetchImpl:async()=>response({},429)});
   await assert.rejects(()=>h.getTokenInfo("MintA"),e=>e.code==="RATE_LIMITED"&&!e.message.includes("sensitive-test-key"));
+});
+
+test("Helius applies a shared 12-per-hour token-analysis budget once per mint check",async()=>{
+  const counts=new Map();
+  const limiter={async acquire(sourceId,limit,windowMs){
+    const used=counts.get(sourceId)??0;counts.set(sourceId,used+1);
+    if(sourceId==="helius:token-check"&&used>=limit){const e=new Error("budget");e.code="RATE_LIMITED";e.quota={source_id:sourceId,limit,used,remaining:0,window_ms:windowMs};throw e;}
+    return{source_id:sourceId,limit,used:used+1,remaining:limit-used-1,window_ms:windowMs};
+  }};
+  const h=new HeliusSolanaAdapter({apiKey:"test-key",rateLimiter:limiter,tokenChecksPerHour:1,
+    fetchImpl:async(url,options)=>{
+      const method=JSON.parse(options.body).method;
+      if(method==="getTokenSupply")return response({result:{value:{amount:"1000",decimals:0}}});
+      if(method==="getAsset")return response({result:{content:{metadata:{name:"T",symbol:"T"}}}});
+      if(method==="getTokenAccounts")return response({result:{token_accounts:[{owner:"OwnerA",amount:"1000"}]}});
+      throw Error("unexpected method");
+    }});
+  assert.equal((await h.getTokenInfo("MintA")).status,"SUPPORTED");
+  assert.equal((await h.getHolders("MintA")).status,"SUPPORTED");
+  assert.equal(counts.get("helius:token-check"),1);
+  await assert.rejects(()=>h.getTokenInfo("MintB"),e=>e.code==="RATE_LIMITED");
+  assert.equal((await h.getHolders("MintB")).status,"RATE_LIMITED");
+  assert.equal(counts.get("helius:token-check"),2);
 });

@@ -20,7 +20,7 @@ for(const provider of providers){
  }catch(error){output.providers.push({provider_id:provider.providerId,status:error.code??"FAILED",reason:error.code??"PROVIDER_PROBE_FAILED"});}
 }
 const helius=new HeliusSolanaAdapter({rateLimiter,apiKey:process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"],
- requestsPerMinute:config.helius?.requests_per_minute??60,maxHolderPages:config.helius?.max_holder_pages??3,
+ requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,
  pageSize:config.helius?.holder_page_size??1000});
 const heliusHealth=await helius.getHealth();
 const heliusResult={provider_id:"helius-solana",health:heliusHealth,capabilities:await helius.getCapabilities()};
