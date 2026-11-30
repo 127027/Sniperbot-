@@ -7,7 +7,7 @@ const COMMON=new Set(["schema_version","run_id","cycle_id","dot_id","run_status"
 export function validateDotFeed(feed){
   const errors=[];
   if(!feed||typeof feed!=="object"||Array.isArray(feed))return {valid:false,errors:["FEED_NOT_OBJECT"],unknown_fields:[]};
-  for(const f of COMMON)if(!(f in feed))errors.push("MISSING:"+f);
+  for(const f of COMMON)if(!(f in feed)||feed[f]===undefined||feed[f]===null)errors.push("MISSING:"+f);
   if(feed.schema_version!=="1.0.0")errors.push("SCHEMA_VERSION_UNSUPPORTED");
   if(typeof feed.run_id!=="string"||feed.run_id.length<8)errors.push("RUN_ID_INVALID");
   if(!DOTS.has(feed.dot_id))errors.push("DOT_ID_INVALID");
