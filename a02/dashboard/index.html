@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sniperbot A02 – Local Dashboard</title>
+<style>
+:root{color-scheme:dark;font-family:Segoe UI,Arial,sans-serif;background:#10151d;color:#e8edf5}
+*{box-sizing:border-box}body{margin:0;padding:24px;max-width:1500px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 14px;color:#cbd6e5}
+small,.muted{color:#94a3b8}.pill{border:1px solid #334155;border-radius:99px;padding:5px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px}
+.card{background:#18212d;border:1px solid #2b394b;border-radius:12px;padding:16px;min-width:0}
+.value{font-size:20px;font-weight:650;margin-top:8px;overflow-wrap:anywhere}.sub{font-size:12px;color:#94a3b8;margin-top:6px}
+section{margin-top:14px}.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #2b394b;vertical-align:top}
+th{color:#9fb0c4;font-weight:600;white-space:nowrap}td{overflow-wrap:anywhere}
+.status{display:inline-block;border-radius:99px;padding:3px 8px;font-size:11px;background:#334155;color:#e2e8f0}
+.status.PASS,.status.SUCCESS,.status.FRESH,.status.RUNNING,.status.VERIFIED{background:#123c2b;color:#9be7bd}
+.status.STALE,.status.PARTIAL,.status.NOT_CONFIGURED,.status.HOLDINGS_INPUT_MISMATCH{background:#493719;color:#f5d58b}
+.status.ERROR,.status.FAILED,.status.INVALID,.status.BLOCKED{background:#4a2028;color:#ffb4bd}
+.empty{color:#94a3b8;padding:14px 0}.toolbar{display:flex;align-items:center;gap:12px}
+button{background:#263548;border:1px solid #42556e;color:#e8edf5;border-radius:8px;padding:8px 12px;cursor:pointer}
+footer{color:#718096;font-size:12px;margin-top:20px}
+@media(max-width:600px){body{padding:14px}.value{font-size:18px}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>Sniperbot A02</h1><small>Lokales Kontroll-Dashboard · PAPER_ONLY</small></div>
+ <div class="toolbar"><span id="updated" class="muted">Noch nicht geladen</span><button id="refresh">Aktualisieren</button></div>
+</header>
+<div class="grid">
+ <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div></div>
+ <div class="card"><div class="muted">Paper Engine</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div></div>
+ <div class="card"><div class="muted">Kandidaten</div><div id="candidateCount" class="value">–</div><div id="catalogStatus" class="sub">Katalog: –</div></div>
+ <div class="card"><div class="muted">Datenbranch</div><div id="branchHead" class="value">–</div><div id="codeVersion" class="sub">Codeversion: –</div></div>
+</div>
+<section class="card"><h2>Portfolio – PAPER_ONLY</h2><div id="portfolioMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Menge</th><th>Einstieg USD</th><th>Status</th></tr></thead><tbody id="portfolioRows"></tbody></table></div></section>
+<section class="card"><h2>Kandidaten</h2><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Preis USD</th><th>Liquidität USD</th><th>Messpunkte</th><th>Identität</th><th>Chain</th></tr></thead><tbody id="candidateRows"></tbody></table></div></section>
+<section class="card"><h2>Dot-Feeds und Scorecard</h2><div class="table-wrap"><table><thead><tr><th>Dot</th><th>Status</th><th>Run-ID</th><th>Cycle-ID</th><th>Erstellt</th><th>Gültig bis</th></tr></thead><tbody id="feedRows"></tbody></table></div><div id="scorecard" class="sub">Scorecard: –</div></section>
+<section class="card"><h2>Abgelehnte Signale / Probleme</h2><div id="rejections" class="empty">Keine Daten vorhanden.</div></section>
+<section class="card"><h2>Journal</h2><div id="journal" class="sub">–</div></section>
+<footer>Nur localhost · Keine Telemetrie · Keine Wallets · Keine Echtgeldtransaktionen · Aktualisierung alle 15 Sekunden</footer>
+<script>
+const $=id=>document.getElementById(id);
+function text(id,value){$(id).textContent=value??"–";}
+function statusTag(value){const s=document.createElement("span");s.className="status "+String(value??"UNKNOWN").replace(/[^A-Z_]/g,"");s.textContent=value??"UNKNOWN";return s;}
+function cell(row,value){const td=document.createElement("td");td.textContent=value===null||value===undefined?"–":String(value);row.append(td);}
+function renderRows(id,items,columns){
+ const body=$(id);body.replaceChildren();
+ if(!items?.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=columns.length;td.className="empty";td.textContent="Keine Daten vorhanden.";tr.append(td);body.append(tr);return;}
+ for(const item of items){const tr=document.createElement("tr");for(const key of columns)cell(tr,item[key]);body.append(tr);}
+}
+function renderFeeds(items){
+ const body=$("feedRows");body.replaceChildren();
+ const all=[...(items??[]),{dot_id:"dot-5",status:$("scorecard").dataset.status??"MISSING",run_id:"–",cycle_id:"–",generated_at:"–",expires_at:"–"}];
+ for(const item of all){const tr=document.createElement("tr");cell(tr,item.dot_id);const td=document.createElement("td");td.append(statusTag(item.status));tr.append(td);for(const key of ["run_id","cycle_id","generated_at","expires_at"])cell(tr,item[key]);body.append(tr);}
+}
+async function refresh(){
+ try{
+  const response=await fetch("/api/state",{cache:"no-store"});if(!response.ok)throw new Error("HTTP "+response.status);
+  const s=await response.json();
+  text("updated","Aktualisiert: "+s.generated_at);
+  text("collector",s.system.collector_status);text("lastScan","Letzter Scan: "+(s.system.last_scan??"–"));
+  text("engine",s.system.engine_status);text("positions","Offene Positionen: "+s.portfolio.open_positions);
+  text("candidateCount",s.candidates.count);text("catalogStatus","Katalog: "+s.candidates.status);
+  text("branchHead",s.system.data_branch_head);text("codeVersion","Codeversion: "+s.system.code_version);
+  text("portfolioMeta","Snapshot: "+(s.portfolio.generated_at??"–")+" · Alter: "+(s.portfolio.age_seconds??"–")+" s · Frisch: "+s.portfolio.fresh);
+  renderRows("portfolioRows",s.portfolio.positions,["chain_id","contract_address","quantity","entry_price_usd","status"]);
+  const candidates=(s.candidates.items??[]).slice(0,200).map(c=>({chain_id:c.chain_id,contract_address:c.contract_address,price_usd:c.current_market?.price_usd,liquidity_usd:c.current_market?.liquidity_usd,history_count:c.market_history?.length,identity_status:c.identity_status,chain_health:c.chain_health}));
+  renderRows("candidateRows",candidates,["chain_id","contract_address","price_usd","liquidity_usd","history_count","identity_status","chain_health"]);
+  $("scorecard").dataset.status=s.scorecard.status;text("scorecard","Scorecard: "+s.scorecard.status+" · "+(s.scorecard.run_status??"–")+" · "+(s.scorecard.generated_at??"–"));
+  renderFeeds(s.feeds);
+  const rej=$("rejections");rej.replaceChildren();
+  if(!s.rejected_signals.length){rej.textContent="Keine Ablehnungen/Probleme aus einer Scorecard gemeldet.";}
+  else for(const item of s.rejected_signals){const p=document.createElement("p");p.textContent=item.dot_id+": "+item.issue;rej.append(p);}
+  text("journal","Ereignisse: "+s.journal.event_count+" · Eindeutige Coins: "+s.journal.unique_assets+" · Letztes Ereignis: "+(s.journal.last_event_at??"–"));
+ }catch(error){text("updated","Dashboard-Fehler: "+error.message);}
+}
+$("refresh").addEventListener("click",refresh);refresh();setInterval(refresh,15000);
+</script>
+</body>
+</html>

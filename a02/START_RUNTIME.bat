@@ -32,4 +32,5 @@ if not defined A02_GITHUB_TOKEN (
 echo Starting separate A02 PAPER_ONLY processes...
 start "A02 Collector" /D "%~dp0" cmd /k "node src/runtime/collector-process.mjs"
 start "A02 Paper Engine" /D "%~dp0" cmd /k "node src/runtime/engine-process.mjs"
-echo Started. Collector and Paper Engine run in separate windows.
+start "A02 Dashboard" /D "%~dp0" cmd /k "node src/runtime/dashboard-server.mjs"
+echo Started. Collector, Paper Engine and Dashboard run in separate windows.

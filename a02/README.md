@@ -34,11 +34,11 @@ This release includes the A02 core, GitHub data-branch transport, separate colle
 
 1. Ensure GitHub CLI is authenticated to repository `127027/Sniperbot-`.
 2. Run `START_RUNTIME.bat` from the A02 directory.
-3. Two separate console windows open: Collector and Paper Engine.
+3. Three console windows open: Collector, Paper Engine and Dashboard.
 
 The batch file obtains the GitHub token from `gh auth token` when `A02_GITHUB_TOKEN` is not already set. It never prints the token. Local runtime state is stored in `.a02-data/` and is excluded from Git.
 
-The collector currently has no production provider registered and reports `NOT_CONFIGURED`; it does not invent market data. The engine reads the seven canonical data paths, checks Dot-feed validity/freshness, verifies Dot 4's holdings input hash, and republishes `portfolio/holdings.json` every 240 seconds so its `generated_at` snapshot timestamp remains inside the 300-second freshness limit. It does not create trades until Dot-to-paper-action mapping is approved and implemented.
+The local dashboard is available at `http://127.0.0.1:3030` and binds only to loopback. It has no login, external assets or telemetry. The collector currently has no production provider registered and reports `NOT_CONFIGURED`; it does not invent market data. The engine reads the seven canonical data paths, checks Dot-feed validity/freshness, verifies Dot 4's holdings input hash, and republishes `portfolio/holdings.json` every 240 seconds so its `generated_at` snapshot timestamp remains inside the 300-second freshness limit. It does not create trades until Dot-to-paper-action mapping is approved and implemented.
 
 ## Safety
 

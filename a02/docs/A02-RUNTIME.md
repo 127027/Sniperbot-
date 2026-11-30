@@ -41,4 +41,6 @@ Local files are excluded from Git. No database, Docker, external runtime package
 
 Run \`START_RUNTIME.bat\` from the A02 directory. It obtains \`A02_GITHUB_TOKEN\` from the existing GitHub CLI session if the variable is not already set, then opens two separate console processes.
 
-This starts runtime shells, not a production market-data/trading system. Production providers, signal mapping and dashboard remain later acceptance gates.
+The dashboard binds only to `127.0.0.1:3030`, serves a local HTML page and read-only JSON endpoints, and reads the canonical GitHub data paths plus local runtime status. It has no login, external assets, CORS allowance or telemetry.
+
+This starts runtime shells, not a production market-data/trading system. Production providers and signal mapping remain later acceptance gates.

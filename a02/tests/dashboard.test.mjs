@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {DashboardService} from "../src/runtime/dashboard.mjs";
+
+async function temp(){return mkdtemp(path.join(os.tmpdir(),"a02-dashboard-"));}
+const holdings={schema_version:"1.0.0",generated_at:"2026-11-30T10:00:00.000Z",mode:"PAPER_ONLY",positions:[]};
+const catalog={schema_version:"1.0.0",generated_at:"2026-11-30T10:00:00.000Z",mode:"PAPER_ONLY",candidates:[]};
+test("dashboard reports missing Dot feeds explicitly and never treats them as success",async()=>{
+ const dir=await temp();try{
+  const files={"catalog/candidates.json":catalog,"portfolio/holdings.json":holdings};
+  const transport={
+   async readFile(p){return files[p]?{path:p,content:JSON.stringify(files[p]),blobSha:"blob"}:null;},
+   async getBranchHead(){return"branch-head-test";}
+  };
+  const service=new DashboardService({transport,dataDir:dir,codeRoot:process.cwd(),config:{runtime:{holdings_max_age_seconds:300,dashboard_port:3030}},clock:()=>new Date("2026-11-30T10:00:30.000Z"),cacheMs:0});
+  const state=await service.getState();
+  assert.equal(state.mode,"PAPER_ONLY");
+  assert.equal(state.candidates.status,"PRESENT");
+  assert.equal(state.portfolio.status,"FRESH");
+  assert.equal(state.portfolio.open_positions,0);
+  assert.equal(state.feeds.length,4);
+  assert.ok(state.feeds.every(f=>f.status==="MISSING"));
+  assert.equal(state.scorecard.status,"MISSING");
+  assert.equal(state.system.data_branch_head,"branch-head-test");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test("dashboard marks stale holdings and verifies Dot 4 holdings input hash",async()=>{
+ const dir=await temp();try{
+  const stale={...holdings,generated_at:"2026-11-30T09:50:00.000Z"};
+  const dot4={schema_version:"1.0.0",run_id:"dot-4-12345678",cycle_id:"2026-11-30T09:50:00.000Z",dot_id:"dot-4",run_status:"SUCCESS",feed_content_status:"EMPTY",generated_at:"2026-11-30T09:59:00.000Z",observed_at:"2026-11-30T09:59:00.000Z",expires_at:"2026-11-30T11:29:00.000Z",input_hashes:[{path:"portfolio/holdings.json",sha256:"f".repeat(64)}],sources:[],risks:[],results:{empty:true},self_report:{}};
+  const files={"catalog/candidates.json":catalog,"portfolio/holdings.json":stale,"signals/dot-4.json":dot4};
+  const transport={async readFile(p){return files[p]?{path:p,content:JSON.stringify(files[p]),blobSha:"blob"}:null;},async getBranchHead(){return"head";}};
+  const service=new DashboardService({transport,dataDir:dir,codeRoot:process.cwd(),config:{runtime:{holdings_max_age_seconds:300}},clock:()=>new Date("2026-11-30T10:00:00.000Z"),cacheMs:0});
+  const state=await service.getState();
+  assert.equal(state.portfolio.status,"STALE");
+  assert.equal(state.feeds.find(f=>f.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
