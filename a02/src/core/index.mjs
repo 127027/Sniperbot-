@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-const UTC_RE = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$/;
+const UTC_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$/;
 const CHAIN_ID_RE = /^[a-z0-9][a-z0-9:_-]{1,95}$/i;
 export const CAPABILITY_STATES = Object.freeze(["SUPPORTED","UNSUPPORTED","UNAVAILABLE","STALE","NOT_CONFIGURED"]);
 export const CHAIN_HEALTH_STATES = Object.freeze(["AVAILABLE","DEGRADED","UNAVAILABLE"]);
