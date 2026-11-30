@@ -20,11 +20,11 @@ test("provider registry rejects incomplete and duplicate providers",()=>{
  const r=new MarketProviderRegistry(),p={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[];}};
  assert.equal(r.register(p),"fixture");assert.deepEqual(r.ids(),["fixture"]);assert.throws(()=>r.register(p),/already registered/i);assert.throws(()=>r.register({providerId:"broken"}),/missing/i);
 });
-test("collector with no providers reports NOT_CONFIGURED and never writes fabricated data",async()=>{
+test("collector with no providers reports UNAVAILABLE and never writes fabricated data",async()=>{
  const dir=await temp();try{
   const transport={async readFile(){throw Error("unexpected read");},async writeLocalFile(){throw Error("unexpected write");}};
   const c=new MarketCollector({providerRegistry:new MarketProviderRegistry(),transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z")});
-  const r=await c.runOnce();assert.equal(r.status,"NOT_CONFIGURED");assert.equal(r.snapshots_accepted,0);assert.equal(r.publication_status,"NOT_ATTEMPTED");
+  const r=await c.runOnce();assert.equal(r.status,"UNAVAILABLE");assert.equal(r.reason,"NO_MARKET_DATA_PROVIDERS_REGISTERED");assert.equal(r.snapshots_accepted,0);assert.equal(r.publication_status,"NOT_ATTEMPTED");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 test("collector records history and restores first discovery after local journal loss",async()=>{
@@ -72,5 +72,29 @@ test("engine rechecks Dot 4 after a holdings heartbeat changes the snapshot hash
   const result=await e.runOnce();
   assert.equal(result.holdings.publication_status,"VERIFIED");
   assert.equal(result.dot_feeds.find(x=>x.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("collector preserves provider field coverage and bounded chain evidence without a false NOT_CONFIGURED run status",async()=>{
+ const dir=await temp();try{
+  let remote=catalog();
+  const transport={async readFile(p){return p==="catalog/candidates.json"?{path:p,content:JSON.stringify(remote,null,2)+String.fromCharCode(10),blobSha:"catalog-0"}:null;},
+   async writeLocalFile(p,content){remote=JSON.parse(content);return{path:p,commitSha:"commit",blobSha:"blob",contentSha256:"hash",readbackVerified:true};}};
+  const provider={providerId:"fixture-provider",async getHealth(){return{status:"AVAILABLE"};},
+   async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintCoverage",observed_at:"2026-11-30T10:00:00.000Z",received_at:"2026-11-30T10:00:03.000Z",price_usd:1,buys_5m:8,sells_5m:3,unique_buyers_5m:6,unique_sellers_5m:2,data_quality:{observation_time_basis:"REQUEST_STARTED_AT",unique_addresses_5m:"DATENFELD_FEHLT"}}];},
+   getLastReport(){return{status:"PARTIAL",data_fields:{unique_addresses_5m:"DATENFELD_FEHLT"},issues:[],quota:[{source_id:"fixture",remaining:9}]};}};
+  const chain={chainId:"solana:mainnet-beta",providerId:"fixture-chain",async getHealth(){return{health:"AVAILABLE",status:"AVAILABLE",slot:42};},
+   async getCapabilities(){return{token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};},async getTokenInfo(){return{status:"SUPPORTED",supply_raw:"1000",decimals:0};},
+   async getHolders(){return{status:"PARTIAL",unique_owner_count:3,coverage_complete:false};},getQuotaReport(){return[{source_id:"fixture-chain",remaining:8}];}};
+  const collector=new MarketCollector({providerRegistry:{list:()=>[provider]},chainRegistry:{get:id=>id===chain.chainId?chain:null},
+   transport,dataDir:dir,config:{runtime:{chain_checks_per_run:1,chain_evidence_refresh_seconds:900}},clock:()=>new Date("2026-11-30T10:00:05.000Z")});
+  const result=await collector.runOnce();
+  assert.equal(result.status,"PARTIAL");assert.notEqual(result.status,"NOT_CONFIGURED");
+  assert.equal(result.data_field_gaps[0].status,"DATENFELD_FEHLT");
+  assert.equal(remote.candidates[0].market_history[0].received_at,"2026-11-30T10:00:03.000Z");
+  assert.equal(remote.candidates[0].market_history[0].unique_buyers_5m,6);
+  assert.equal(remote.candidates[0].chain_evidence.status,"PARTIAL");
+  assert.equal(remote.candidates[0].capabilities.holders,"STALE");
+  assert.equal(remote.candidates[0].chain_evidence.holders.coverage_complete,false);
  }finally{await rm(dir,{recursive:true,force:true});}
 });

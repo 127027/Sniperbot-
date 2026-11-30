@@ -20,7 +20,7 @@ export class HeliusSolanaAdapter{
     this.apiKey=typeof apiKey==="string"&&apiKey.trim()?apiKey.trim():null;
     this.endpoint=endpoint;this.fetchImpl=fetchImpl;this.rateLimiter=rateLimiter;this.clock=clock;this.timeoutMs=timeoutMs;
     this.requestsPerMinute=requestsPerMinute;this.maxHolderPages=maxHolderPages;this.pageSize=pageSize;this.healthCacheMs=healthCacheMs;
-    this.healthCache=null;this.supplyCache=new Map();
+    this.healthCache=null;this.supplyCache=new Map();this.quotaEvents=[];
     this.capabilities={token_info:this.apiKey?"UNAVAILABLE":"NOT_CONFIGURED",holders:this.apiKey?"UNAVAILABLE":"NOT_CONFIGURED"};
   }
   async #rpc(method,params){
@@ -29,7 +29,7 @@ export class HeliusSolanaAdapter{
     const response=await requestJson({url,fetchImpl:this.fetchImpl,method:"POST",
       headers:{"content-type":"application/json"},body:{jsonrpc:"2.0",id:"a02-"+method,method,params},
       timeoutMs:this.timeoutMs,rateLimiter:this.rateLimiter,sourceId:"helius:rpc",limitPerMinute:this.requestsPerMinute,clock:this.clock});
-    const body=response.data;
+    if(response.quota)this.quotaEvents.push(response.quota);\n    const body=response.data;
     if(body?.error){
       const message=String(body.error.message??"");
       const code=/rate|limit|429|too many/i.test(message)?"RATE_LIMITED":Number(body.error.code)===-32601?"UNAVAILABLE":"INVALID_RESPONSE";
@@ -53,7 +53,7 @@ export class HeliusSolanaAdapter{
       this.healthCache={at_ms:now,value};return value;
     }
   }
-  async getCapabilities(){
+  getQuotaReport(){const out=this.quotaEvents.splice(0);return out;}\n  async getCapabilities(){
     if(!this.apiKey)return{token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
     return{...this.capabilities};
   }
@@ -117,7 +117,7 @@ export class HeliusSolanaAdapter{
       const status=complete&&missingOwnerCount===0?"SUPPORTED":"PARTIAL";
       this.capabilities.holders=status==="SUPPORTED"?"SUPPORTED":"STALE";
       return{
-        status,checked_at:isoMs(this.clock)?new Date(isoMs(this.clock)).toISOString():null,
+        status,checked_at:new Date(isoMs(this.clock)).toISOString(),
         token_account_count:tokenAccountCount,unique_owner_count:owners.size,pages_read:pagesRead,
         max_pages:this.maxHolderPages,coverage_complete:complete,coverage_status:complete?"COMPLETE":"PAGE_LIMIT_REACHED",
         missing_owner_count:missingOwnerCount,missing_amount_count:missingAmountCount,

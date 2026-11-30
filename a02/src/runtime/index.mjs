@@ -40,33 +40,70 @@ export class MarketCollector{
   if(!transport||typeof transport.readFile!=="function"||typeof transport.writeLocalFile!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
   if(typeof dataDir!=="string"||!dataDir.trim())throw new TypeError("DATA_DIRECTORY_REQUIRED");
   this.providerRegistry=providerRegistry;this.chainRegistry=chainRegistry??{get:()=>null};this.transport=transport;
-  this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;
+  this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;this.chainChecksThisRun=0;
   this.index=new ShardedIndex(path.join(this.dataDir,"index"));
   this.journal=new DiscoveryJournal(path.join(this.dataDir,"journal","discovery.jsonl"));
   this.history=new MarketHistoryStore(path.join(this.dataDir,"history"));
  }
  async #status(value){await writeJsonAtomic(path.join(this.dataDir,"status","collector.json"),value);return value;}
  async initialize(){await mkdir(this.dataDir,{recursive:true});await this.index.initialize();await this.journal.load();}
+ async #checkChainAdapter(chainId,address,existing,receivedAt){
+  const fallback={market_data:"SUPPORTED",token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
+  const adapter=this.chainRegistry.get(chainId);
+  if(!adapter)return{chainHealth:"UNAVAILABLE",capabilities:fallback,evidence:{status:"NOT_CONFIGURED",reason:"NO_CHAIN_ADAPTER_REGISTERED"}};
+  const prior=existing?.chain_evidence,refresh=this.config.runtime?.chain_evidence_refresh_seconds??900;
+  const age=prior?.checked_at?Date.parse(receivedAt)-Date.parse(prior.checked_at):Infinity;
+  if(prior?.checked_at&&prior.status!=="NOT_CONFIGURED"&&age>=0&&age<refresh*1000)
+   return{chainHealth:existing?.chain_health??"DEGRADED",capabilities:{...fallback,...(existing?.capabilities??{}),market_data:"SUPPORTED"},evidence:prior};
+  const max=this.config.runtime?.chain_checks_per_run??1;
+  if(this.chainChecksThisRun>=max){
+   if(prior?.status==="NOT_CONFIGURED")return{chainHealth:existing?.chain_health??"UNAVAILABLE",capabilities:{...fallback,...(existing?.capabilities??{})},evidence:prior};
+   return{chainHealth:existing?.chain_health??"DEGRADED",capabilities:{...fallback,token_info:prior?"STALE":"UNAVAILABLE",holders:prior?"STALE":"UNAVAILABLE"},
+    evidence:prior?{...prior,status:"STALE",refresh_deferred:true}:{status:"NOT_TESTED",reason:"CHAIN_CHECK_BUDGET_EXHAUSTED"}};
+  }
+  this.chainChecksThisRun++;
+  let health;try{health=await adapter.getHealth();}catch(e){health={health:"UNAVAILABLE",status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_HEALTH_CHECK_FAILED"};}
+  let declared={};try{declared=await adapter.getCapabilities();}catch{declared={token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};}
+  const providerId=adapter.providerId??adapter.chainId??"unknown-chain-adapter";
+  if(health?.health!=="AVAILABLE")return{chainHealth:health?.health??"UNAVAILABLE",capabilities:{...fallback,...declared,market_data:"SUPPORTED"},
+   evidence:{provider_id:providerId,status:health?.status??"UNAVAILABLE",reason:health?.reason??"CHAIN_UNAVAILABLE",checked_at:nowIso(this.clock),
+    ...(adapter.getQuotaReport?{quota:adapter.getQuotaReport()}: {})}};
+  let tokenInfo,holders;
+  try{tokenInfo=await adapter.getTokenInfo(address);}catch(e){tokenInfo={status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_TOKEN_INFO_FAILED"};}
+  try{holders=await adapter.getHolders(address);}catch(e){holders={status:e.code??"UNAVAILABLE",reason:e.code??"CHAIN_HOLDER_QUERY_FAILED"};}
+  const cap=v=>v?.status==="SUPPORTED"?"SUPPORTED":v?.status==="PARTIAL"?"STALE":v?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"UNAVAILABLE";
+  const evidenceStatus=tokenInfo?.status==="SUPPORTED"&&holders?.status==="SUPPORTED"?"SUPPORTED":
+   (tokenInfo?.status==="NOT_CONFIGURED"||holders?.status==="NOT_CONFIGURED"?"NOT_CONFIGURED":"PARTIAL");
+  return{chainHealth:"AVAILABLE",capabilities:{market_data:"SUPPORTED",token_info:cap(tokenInfo),holders:cap(holders)},
+   evidence:{provider_id:providerId,status:evidenceStatus,checked_at:nowIso(this.clock),health:{status:"AVAILABLE",slot:health.slot??null},
+    token_info:tokenInfo??{status:"UNAVAILABLE"},holders:holders??{status:"UNAVAILABLE"},...(adapter.getQuotaReport?{quota:adapter.getQuotaReport()}: {})}};
+ }
  async runOnce(){
-  await this.initialize();const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();
-  if(!providers.length)return this.#status({process:"collector",status:"NOT_CONFIGURED",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
+  await this.initialize();this.chainChecksThisRun=0;
+  const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();
+  if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
   const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
   let accepted=0,rejected=0,received=0;
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[]};
+   let report={};
    try{
     const health=await provider.getHealth();
     if(health?.status!=="AVAILABLE"){result.status=health?.status??"UNAVAILABLE";result.issues.push("PROVIDER_NOT_AVAILABLE");providerResults.push(result);continue;}
     const snapshots=await provider.getMarketSnapshots({requested_at:startedAt});
-    if(!Array.isArray(snapshots))throw new Error("PROVIDER_SNAPSHOTS_NOT_ARRAY");
+    if(!Array.isArray(snapshots))throw Object.assign(new Error("PROVIDER_SNAPSHOTS_NOT_ARRAY"),{code:"INVALID_RESPONSE"});
+    report=provider.getLastReport?.()??{};
+    result.provider_report=report;result.data_fields=report.data_fields??{};result.quota=report.quota??[];result.discovery_scope=report.discovery_scope??"NOT_REPORTED";
+    if(Array.isArray(report.issues))result.issues.push(...report.issues);
+    for(const [field,state] of Object.entries(result.data_fields))if(state==="DATENFELD_FEHLT")result.issues.push("DATENFELD_FEHLT:"+field);
     result.snapshots_received=snapshots.length;received+=snapshots.length;
     for(const s of snapshots){
      try{
       const chainId=normalizeChainId(s.chain_id),address=normalizeContractAddress(chainId,s.contract_address);
       parseUtc(s.observed_at,"observed_at");
-      const receivedAt=nowIso(this.clock);
+      const receivedAt=s.received_at??nowIso(this.clock);parseUtc(receivedAt,"received_at");
       if(inspectClock(s.observed_at,Date.parse(receivedAt),(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")throw new Error("OBSERVATION_TIMESTAMP_IN_FUTURE");
       if(!Number.isFinite(s.price_usd)||s.price_usd<=0)throw new Error("PRICE_USD_INVALID");
       const point={chain_id:chainId,contract_address:address,observed_at:s.observed_at,received_at:receivedAt,
@@ -77,40 +114,50 @@ export class MarketCollector{
        ...(s.volume_1h_usd===undefined?{}:{volume_1h_usd:s.volume_1h_usd}),
        ...(s.buys_5m===undefined?{}:{buys_5m:s.buys_5m}),
        ...(s.sells_5m===undefined?{}:{sells_5m:s.sells_5m}),
-       ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd})};
+       ...(s.unique_buyers_5m===undefined?{}:{unique_buyers_5m:s.unique_buyers_5m}),
+       ...(s.unique_sellers_5m===undefined?{}:{unique_sellers_5m:s.unique_sellers_5m}),
+       ...(s.market_cap_usd===undefined?{}:{market_cap_usd:s.market_cap_usd}),
+       ...(s.data_quality?{data_quality:s.data_quality}:{})};
       const assetId=chainId+":"+address,existing=candidates.get(assetId)??null;
       if(existing)await this.journal.seedFirstDiscoveredAt(chainId,address,existing.first_discovered_at);
       const event=await this.journal.record({chain_id:chainId,contract_address:address,observed_at:s.observed_at,source_id:point.source_id,source_url:point.source_url??null,event_type:"OBSERVED",details:{provider_id:provider.providerId}});
       await this.history.append(point);
       const history=mergeHistory(existing?.market_history,await this.history.readLast(chainId,address,100));
-      let chainHealth="UNAVAILABLE",capabilities={market_data:"SUPPORTED",token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
-      const chainAdapter=this.chainRegistry.get(chainId);
-      if(chainAdapter){try{const h=await chainAdapter.getHealth();chainHealth=h?.health??"UNAVAILABLE";capabilities={...capabilities,...(await chainAdapter.getCapabilities()),market_data:"SUPPORTED"};}
-       catch{chainHealth="UNAVAILABLE";capabilities={...capabilities,token_info:"UNAVAILABLE",holders:"UNAVAILABLE"};}}
+      const chain=await this.#checkChainAdapter(chainId,address,existing,receivedAt);
       const incoming=createCandidate({chain_id:chainId,contract_address:address,first_discovered_at:existing?.first_discovered_at??event.first_discovered_at,
-       last_seen_at:s.observed_at,identity_status:existing?.identity_status??"UNCONFIRMED",chain_health:chainHealth,capabilities,
+       last_seen_at:s.observed_at,identity_status:existing?.identity_status??"UNCONFIRMED",chain_health:chain.chainHealth,capabilities:chain.capabilities,
        lifecycle_status:existing?.lifecycle_status??"DISCOVERED",current_market:point,market_history:history,
        sources:[{source_id:point.source_id,source_url:point.source_url??null,observed_at:s.observed_at,retrieved_at:receivedAt,independence_group:provider.providerId}]});
+      incoming.chain_evidence=chain.evidence;
       const merged=existing?mergeCandidate(existing,incoming):incoming;
       merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);
       const errors=validateCandidate(merged);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));
       candidates.set(merged.asset_id,merged);await this.index.upsert(merged);accepted++;result.snapshots_accepted++;
-     }catch(error){rejected++;result.issues.push(error.message??"SNAPSHOT_REJECTED");}
+     }catch(error){rejected++;result.issues.push(error.code?error.code+":"+error.message:(error.message??"SNAPSHOT_REJECTED"));}
     }
-    result.status=result.issues.length?"PARTIAL":"AVAILABLE";
-   }catch(error){result.status="FAILED";result.issues.push(error.message??"PROVIDER_FAILED");}
+    const missing=Object.values(result.data_fields).includes("DATENFELD_FEHLT");
+    result.status=report.status==="PARTIAL"||result.issues.length||missing?"PARTIAL":"AVAILABLE";
+   }catch(error){result.status=["RATE_LIMITED","TIMEOUT","UNAVAILABLE","INVALID_RESPONSE","NOT_CONFIGURED"].includes(error.code)?error.code:"FAILED";
+    result.issues.push(error.code?error.code+":"+error.message:(error.message??"PROVIDER_FAILED"));}
    providerResults.push(result);
   }
   let publication=null;
   if(accepted){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
-   const content=JSON.stringify(output,null,2)+"\n";
+   const content=JSON.stringify(output,null,2)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
   }
-  const failed=providerResults.some(p=>p.status==="FAILED"||p.status==="UNAVAILABLE");
-  const status=accepted===0?(failed?"UNAVAILABLE":"NO_NEW_MARKET_DATA"):(failed||rejected?"PARTIAL":"SUCCESS");
-  return this.#status({process:"collector",status,generated_at:nowIso(this.clock),providers:providerResults,snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
+  const errorStates=new Set(["FAILED","UNAVAILABLE","TIMEOUT","RATE_LIMITED","INVALID_RESPONSE","NOT_CONFIGURED"]);
+  const failed=providerResults.some(p=>errorStates.has(p.status)),partial=providerResults.some(p=>p.status==="PARTIAL");
+  let status;
+  if(accepted===0&&failed){const states=providerResults.filter(p=>errorStates.has(p.status)).map(p=>p.status);status=states.length&&states.every(x=>x===states[0])?states[0]:"UNAVAILABLE";}
+  else if(accepted===0)status="NO_NEW_MARKET_DATA";
+  else status=failed||partial||rejected?"PARTIAL":"SUCCESS";
+  const dataFieldGaps=providerResults.flatMap(p=>Object.entries(p.data_fields??{}).filter(([,v])=>v==="DATENFELD_FEHLT").map(([field])=>({provider_id:p.provider_id,field,status:"DATENFELD_FEHLT"})));
+  return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
+   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,data_field_gaps,
+   publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",...(publication?{publication}:{})});
  }
 }
 
