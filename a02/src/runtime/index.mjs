@@ -3,7 +3,8 @@ import {mkdir} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
 import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
-import {validateCandidate,validateDotFeed} from "../contracts/index.mjs";
+import {validateCandidate} from "../contracts/index.mjs";
+import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
 
 const CATALOG_PATH="catalog/candidates.json";
 const HOLDINGS_PATH="portfolio/holdings.json";
@@ -194,17 +195,9 @@ export class PaperEngine{
  }
  async #status(value){await writeJsonAtomic(path.join(this.dataDir,"status","engine.json"),value);return value;}
  async initialize(){await mkdir(this.dataDir,{recursive:true});}
- async #readFeed(dotId,pathName,nowMs,holdingsHash){
-  const file=await this.transport.readFile(pathName);if(!file)return{dot_id:dotId,path:pathName,status:"MISSING"};
-  let feed;try{feed=JSON.parse(file.content);}catch{return{dot_id:dotId,path:pathName,status:"INVALID_JSON"};}
-  const check=validateDotFeed(feed);if(!check.valid)return{dot_id:dotId,path:pathName,status:"INVALID",issues:check.errors};
-  if(inspectClock(feed.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return{dot_id:dotId,path:pathName,status:"FUTURE_TIMESTAMP"};
-  if(Date.parse(feed.expires_at)<=nowMs)return{dot_id:dotId,path:pathName,status:"STALE"};
-  if(dotId==="dot-4"){
-   const input=feed.input_hashes.find(x=>x.path===HOLDINGS_PATH);
-   if(!input||input.sha256!==holdingsHash)return{dot_id:dotId,path:pathName,status:"HOLDINGS_INPUT_MISMATCH"};
-  }
-  return{dot_id:dotId,path:pathName,status:"FRESH",run_id:feed.run_id,cycle_id:feed.cycle_id,generated_at:feed.generated_at,expires_at:feed.expires_at};
+ async #readFeed(dotId,pathName,nowMs,holdingsHash,holdingsGeneratedAt){
+  try{return inspectFeed({dotId,path:pathName,file:await this.transport.readFile(pathName),nowMs,holdingsHash,holdingsGeneratedAt,maxHoldingsAgeSeconds:this.config.runtime?.holdings_max_age_seconds??this.config.holdings_max_age_seconds??300});}
+  catch(error){return{dot_id:dotId,path:pathName,status:"ERROR",freshness_status:"UNKNOWN",publication_status:"UNKNOWN",actionable:false,issues:[error.code??"READ_FAILED"]};}
  }
  async runOnce(){
   await this.initialize();const now=nowIso(this.clock),nowMs=Date.parse(now);
@@ -215,8 +208,8 @@ export class PaperEngine{
   const holdingsAgeMs=nowMs-parseUtc(holdings.generated_at,"holdings.generated_at");
   if(inspectClock(holdings.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_TIMESTAMP_IN_FUTURE",generated_at:now,holdings_generated_at:holdings.generated_at,holdings_age_seconds:holdingsAgeMs/1000});
   const holdingsHash=sha256(holdingsFile.content);
-  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash)));
-  const interval=(this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.holdings_max_age_seconds??300;
+  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash,holdings.generated_at)));
+  const interval=(this.config.runtime?.holdings_publish_interval_seconds??this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.runtime?.holdings_max_age_seconds??this.config.holdings_max_age_seconds??300;
   let publication=null,publishedContent=null;
   if(holdingsAgeMs>=interval){
    const updated={...holdings,generated_at:now},content=JSON.stringify(updated,null,2)+"\n";
@@ -227,13 +220,14 @@ export class PaperEngine{
   // A heartbeat changes the holdings hash. Re-check Dot 4 against the newly
   // published snapshot so an old feed is not still reported as fresh.
   if(publication&&publishedContent){
-   feeds[3]=await this.#readFeed("dot-4","signals/dot-4.json",nowMs,sha256(publishedContent));
+   feeds[3]=await this.#readFeed("dot-4","signals/dot-4.json",nowMs,sha256(publishedContent),now);
   }
+  let scorecard;try{scorecard=inspectScorecard({file:await this.transport.readFile("reports/dot-5-scorecard.json"),feeds,nowMs});}catch(error){scorecard={status:"ERROR",verification_status:"NOT_VERIFIED",actionable:false,issues:[error.code??"READ_FAILED"]};}
   const effectiveAge=publication?0:holdingsAgeMs;
   return this.#status({process:"engine",status:"MONITORING_ONLY",generated_at:now,mode:"PAPER_ONLY",candidate_count:catalog.candidates.length,
    open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,
    holdings:{generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})},
-   dot_feeds:feeds,fresh_dot_feeds:feeds.filter(f=>f.status==="FRESH").length,
+   dot_feeds:feeds,scorecard,fresh_dot_feeds:feeds.filter(f=>f.freshness_status==="FRESH").length,
    decision_mapping_status:"NOT_CONFIGURED",decisions_created:0,
    note:"No BUY/SELL actions are processed until the approved Dot-to-paper-action mapping is implemented and tested."});
  }

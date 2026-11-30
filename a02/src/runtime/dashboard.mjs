@@ -3,7 +3,8 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {readJsonl} from "../storage/index.mjs";
 import {parseUtc,inspectClock} from "../core/index.mjs";
-import {validateDotFeed,validateCandidate} from "../contracts/index.mjs";
+import {validateCandidate} from "../contracts/index.mjs";
+import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
 
 const DATA_PATHS={
  candidates:"catalog/candidates.json",
@@ -77,28 +78,15 @@ export class DashboardService{
      open_positions:valid?h.positions.filter(p=>p.status==="OPEN").length:0,cash:"NOT_DEFINED",pnl:"NOT_DEFINED"};
    }catch{portfolio.status="INVALID";}
   }
-  const feeds=[];
-  for(const [dotId,pathName] of DOTS){
+  const feeds=DOTS.map(([dotId,pathName])=>{
    const item=byPath.get(pathName);
-   if(item.status!=="PRESENT"){feeds.push({dot_id:dotId,path:pathName,status:item.status});continue;}
-   const feed=item.value,validation=validateDotFeed(feed);
-   if(!validation.valid){feeds.push({dot_id:dotId,path:pathName,status:"INVALID",issues:validation.errors});continue;}
-   let status="FRESH";
-   if(inspectClock(feed.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")status="FUTURE_TIMESTAMP";
-   else if(Date.parse(feed.expires_at)<=nowMs)status="STALE";
-   else if(dotId==="dot-4"){
-    const input=feed.input_hashes.find(x=>x.path===DATA_PATHS.holdings);
-    if(!holdingsHash||!input||input.sha256!==holdingsHash)status="HOLDINGS_INPUT_MISMATCH";
-   }
-   feeds.push({dot_id:dotId,path:pathName,status,run_id:feed.run_id,cycle_id:feed.cycle_id,run_status:feed.run_status,
-    feed_content_status:feed.feed_content_status,generated_at:feed.generated_at,expires_at:feed.expires_at});
-  }
-  let scorecard={status:scoreRead.status,generated_at:null,feed_checks:[]},rejected=[];
-  if(scoreRead.status==="PRESENT"){
-   const s=scoreRead.value;
-   scorecard={status:"PRESENT",run_status:s.status??"UNKNOWN",generated_at:s.generated_at??null,feed_checks:Array.isArray(s.feed_checks)?s.feed_checks:[]};
-   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id??"UNKNOWN",issue});
-  }
+   if(item.status!=="PRESENT")return{dot_id:dotId,path:pathName,status:item.status,freshness_status:"UNKNOWN",publication_status:"UNKNOWN",actionable:false};
+   return inspectFeed({dotId,path:pathName,file:item.file,nowMs,holdingsHash,holdingsGeneratedAt:portfolio.generated_at,maxHoldingsAgeSeconds:maxHoldingsAge});
+  });
+  const scorecard=scoreRead.status==="PRESENT"?inspectScorecard({file:scoreRead.file,feeds,nowMs}):{status:scoreRead.status,verification_status:"NOT_VERIFIED",actionable:false,generated_at:null,feed_checks:[],issues:[]};
+  const rejected=[];
+  for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
+  for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
   const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),

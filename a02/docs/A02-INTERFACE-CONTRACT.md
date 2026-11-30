@@ -106,3 +106,7 @@ Capability values: SUPPORTED, UNSUPPORTED, UNAVAILABLE, STALE, NOT_CONFIGURED. C
 ## Safety
 
 PAPER_ONLY only. No wallets, private keys, signing, real orders, payment rails or blockchain transactions. No third-party runtime dependency. Node.js 22+ built-ins only.
+
+## F3 common-envelope consumption
+
+Engine and dashboard share the same read-only feed inspection. File ownership must match dot_id; time order, duplicate input paths, TTL, run status and content status are checked independently. FRESH is not a trade approval. All inspected feeds remain actionable=false until exact role-specific result mapping is agreed. Dot 4 must match the current holdings SHA-256 and use a snapshot no older than 300 seconds; the strict current-hash rule still invalidates earlier snapshots after heartbeat (unresolved compatibility gate). Dot 5 scorecard validation and current blob/hash/run/cycle comparison do not replace independent commit-history verification. CONTENT_MATCH_ONLY is not publication proof. No Dot-owned files are written.
