@@ -1,0 +1,130 @@
+{
+  "schema_version": "a02.research.result.v2",
+  "mode": "PAPER_ONLY",
+  "purpose": "RESEARCH_PILOT",
+  "no_trade": true,
+  "dot_id": "dot-2",
+  "run_id": "5729f3f1-a7d1-4f70-a39d-2784ba8c0012",
+  "cycle_id": "5729f3f1-a7d1-4f70-a39d-2784ba8c0000",
+  "input_commit": "e262c8026e11877089e305fdf6fdbb1b23180197",
+  "input_blob": "1c8ab173d9b6b772e75f2d6848a18794f0feff69",
+  "source_comment_id": 7326847346,
+  "generated_at": "2026-12-01T21:49:51.000Z",
+  "run_status": "PARTIAL",
+  "results": [
+    {
+      "asset_id": "eip155:56:0xa09049148590b3502ca93c5cd17cd9285e4a7777",
+      "assessment": "INSUFFICIENT_EVIDENCE",
+      "status": "PARTIAL",
+      "thesis": "Exakter BSC-Token-/Poolabruf nicht verfügbar; keine unabhängige Identitätsbestätigung.",
+      "missing_fields": [
+        "IDENTITY_UNCONFIRMED",
+        "SOURCE_INDEPENDENCE_UNVERIFIED",
+        "DIAGNOSTIC_REPLAY_INPUT",
+        "MARKET_REFRESH_REQUIRED",
+        "ONCHAIN_IDENTITY_UNVERIFIED",
+        "POOL_AND_LAUNCH_TIME_UNVERIFIED"
+      ],
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": null,
+          "retrieved_at": "2026-12-01T21:49:51.000Z",
+          "observed_at": null,
+          "status": "UNAVAILABLE",
+          "finding": "Exakter Token-API-Abruf gescheitert."
+        }
+      ],
+      "risk": null
+    },
+    {
+      "asset_id": "eip155:99901:0x04fe8c3187069708b98e2542f0d19cb6ebec4a90",
+      "assessment": "IDENTITY_CORROBORATED",
+      "status": "PARTIAL",
+      "thesis": "Öffentliches DexScreener-Profil ordnet exakte Elysium-Adresse Claimrail zu. Kein unabhängiger Onchain- oder Poolnachweis.",
+      "missing_fields": [
+        "IDENTITY_UNCONFIRMED",
+        "FRESH_PROVIDER_QUOTE_MISSING:geckoterminal",
+        "SECOND_LOCAL_PROVIDER_MISSING",
+        "SOURCE_INDEPENDENCE_UNVERIFIED",
+        "DIAGNOSTIC_REPLAY_INPUT",
+        "MARKET_REFRESH_REQUIRED",
+        "ONCHAIN_IDENTITY_UNVERIFIED",
+        "POOL_AND_LAUNCH_TIME_UNVERIFIED"
+      ],
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": "https://api.dexscreener.com/token-profiles/latest/v1",
+          "retrieved_at": "2026-12-01T21:49:51.000Z",
+          "observed_at": null,
+          "status": "SUPPORTED",
+          "finding": "Profil nennt Elysium, exakte Adresse und Claimrail-Website."
+        }
+      ],
+      "risk": null
+    },
+    {
+      "asset_id": "eip155:99901:0x3da6202dc05b9dff72357e23c65c4e122ce00323",
+      "assessment": "IDENTITY_CORROBORATED",
+      "status": "PARTIAL",
+      "thesis": "Öffentliches DexScreener-Profil ordnet exakte Elysium-Adresse HypeCore zu. Kein unabhängiger Onchain- oder Poolnachweis.",
+      "missing_fields": [
+        "IDENTITY_UNCONFIRMED",
+        "FRESH_PROVIDER_QUOTE_MISSING:geckoterminal",
+        "SECOND_LOCAL_PROVIDER_MISSING",
+        "SOURCE_INDEPENDENCE_UNVERIFIED",
+        "DIAGNOSTIC_REPLAY_INPUT",
+        "MARKET_REFRESH_REQUIRED",
+        "ONCHAIN_IDENTITY_UNVERIFIED",
+        "POOL_AND_LAUNCH_TIME_UNVERIFIED"
+      ],
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": "https://api.dexscreener.com/token-profiles/latest/v1",
+          "retrieved_at": "2026-12-01T21:49:51.000Z",
+          "observed_at": null,
+          "status": "SUPPORTED",
+          "finding": "Profil nennt Elysium, exakte Adresse und HypeCore-Website."
+        }
+      ],
+      "risk": null
+    }
+  ],
+  "discoveries": [
+    {
+      "asset_id": "solana:mainnet-beta:CR7qZaHhkUgNF5hi6is2mbNFRg5AiunGeF4NVcxdpump",
+      "chain_id": "solana:mainnet-beta",
+      "contract_address": "CR7qZaHhkUgNF5hi6is2mbNFRg5AiunGeF4NVcxdpump",
+      "pool_address": null,
+      "thesis": "Zusätzlicher saisonaler Meme-Lead aus der neuesten erreichbaren Profil-Liste, BROKE/Weihnachtsnarrativ. Profil ist kein Beweis für Launch-Zeit, Liquidität, Kaufbarkeit oder globale Neuheit. Nicht im übergebenen Batch.",
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": "https://api.dexscreener.com/token-profiles/latest/v1",
+          "retrieved_at": "2026-12-01T21:49:51.000Z",
+          "observed_at": null,
+          "status": "SUPPORTED",
+          "finding": "DexScreener-Liste enthält Solana und exakt diese Token-Adresse mit Weihnachts-Meme-Beschreibung."
+        }
+      ]
+    }
+  ],
+  "self_report": {
+    "input_count": 3,
+    "processed_count": 3,
+    "local_evidence_count": 3,
+    "research_attempts": 4,
+    "research_supported_assets": 2,
+    "discovery_count": 1,
+    "coverage_scope": "BATCH_ONLY",
+    "global_market_coverage": "UNKNOWN",
+    "limitations": [
+      "Normaler ChatGPT-Inline-Test, keine unabhängige Ausführung",
+      "DexScreener-Profilmetadaten sind keine Onchain- oder Launch-Verifizierung",
+      "GeckoTerminal New Pools nicht erreichbar; keine Gesamtmarktabdeckung",
+      "Neuer Lead benötigt frische Laptop-Quotes und Sicherheitsnachweis"
+    ]
+  }
+}
