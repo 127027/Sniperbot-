@@ -58,7 +58,11 @@ export class ResearchCoordinatorV2{
    let q=s.job;const tr=this.channels[q.dot_id];
    if(this.clock()<at(q.created_at))fail("LOCAL_CLOCK_BEFORE_JOB");
    if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
-   if(!tr)return this.#patch(s,{phase:"ROLE_NOT_CONNECTED",reason:"ROLE_CHANNEL_NOT_CONFIGURED"});
+   if(!tr){
+    if(!["PREPARED","ROLE_NOT_CONNECTED"].includes(s.phase))fail("V2_DISCONNECTED_ACTIVE_JOB");
+    await this.#verifyCompleted(s);
+    return this.#patch(s,{phase:"ROLE_NOT_CONNECTED",reason:"ROLE_CHANNEL_NOT_CONFIGURED"});
+   }
    if(s.phase==="ROLE_NOT_CONNECTED")s=await this.#patch(s,{phase:"PREPARED",reason:null});
    if(s.phase==="PREPARED"){
     await this.#verifyCompleted(s);await tr.assertReady();await tr.assertAncestor(q.catalog.commit);

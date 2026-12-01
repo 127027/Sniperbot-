@@ -201,3 +201,18 @@ test("risk result cannot relabel unknown data as complete or adverse as nonrejec
  f.r.results[0].risk.contract_rights="ADVERSE";assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,false);
  f.r.results[0].assessment="RISK_REJECTED";assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,true);
 });
+
+ test("three-role pilot verifies Dot3 readback and stops before Dot4 dispatch",()=>cycleFixture(async dir=>{
+ let ms=now,n=1;const channels=Object.fromEntries(ROLES.slice(0,3).map(r=>[r,fakeV2(r)]));
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels,clock:()=>ms,uuid:()=>run(++n)});
+ let s=await c.tick({initialJob:job()});
+ const states=["EARLY_MOMENTUM","DISCOVERY_LEAD","CATALYST_LEAD"];
+ for(let i=0;i<3;i++){
+  assert.equal(s.phase,"WAITING");assert.equal(s.job.dot_id,ROLES[i]);
+  const sec=i*60+20;ms=now+sec*1000;channels[ROLES[i]].finish(s,states[i],sec);s=await c.tick();
+  if(i<2){assert.equal(s.phase,"PREPARED");ms+=1000;s=await c.tick();}
+ }
+ assert.equal(s.phase,"ROLE_NOT_CONNECTED");assert.equal(s.job.dot_id,"dot-4");assert.deepEqual(s.completed.map(x=>x.result_ref.dot_id),ROLES.slice(0,3));
+ assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");assert.equal(s.request_ref,undefined);assert.equal(s.comment_id,undefined);
+ assert.equal((await c.tick()).phase,"ROLE_NOT_CONNECTED");assert.ok(Object.values(channels).every(t=>t.posts===1));
+}));

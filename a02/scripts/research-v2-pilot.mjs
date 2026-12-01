@@ -13,13 +13,14 @@ import {SourceRateLimiter} from "../src/adapters/source-rate-limiter.mjs";
 import {HeliusSolanaAdapter} from "../src/adapters/helius-solana-adapter.mjs";
 import {LocalRiskEvidenceV2} from "../src/runtime/local-risk-v2.mjs";
 const args=process.argv.slice(2);
-if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--next]\nPAPER_ONLY. Requires configured Work events for PRs 105–108; one bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
-if(!(args.length===1&&args[0]==="--run"||args.length===2&&args[0]==="--run"&&args[1]==="--next")){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
+if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3] [--next]\nPAPER_ONLY. Requires configured Work events for PRs 105–108 (105–107 with --through-dot3); one bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
+if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3"].includes(a))||new Set(args).size!==args.length){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
 if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),dataDir=path.resolve(root,".a02-data");
 const config=JSON.parse(await readFile(path.join(root,"config/research-v2-channels.json"),"utf8"));
 if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!=="REQUIRES_WORK_TASK_SETUP"||JSON.stringify(config.channels)!==JSON.stringify({"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
-const channels=Object.fromEntries(Object.entries(config.channels).map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber})]));
+const throughDot3=args.includes("--through-dot3");
+const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber})]));
 const rateLimiter=new SourceRateLimiter({dataDir});
 const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};
@@ -40,12 +41,16 @@ while(Date.now()<deadline){
   const s=await coordinator.tick({initialJob,nextCycle});nextCycle=false;
   const line=JSON.stringify({phase:s.phase,dot_id:s.job.dot_id,run_id:s.job.run_id,cycle_id:s.cycle_id,completed:s.completed.map(a=>({dot_id:a.result_ref.dot_id,run_status:a.run_status,report:a.report})),deferred_count:s.deferred_discoveries.length,enrichment:s.enrichment?{targets:s.enrichment.targets,updated:s.enrichment.updated}:null,reason:s.reason??null,errors:s.errors??null,trade_status:s.trade_status});
   if(line!==previous){console.log(line);previous=line;}
-  if(["ROLE_NOT_CONNECTED","COMPLETE","FAILED","EXPIRED","REJECTED"].includes(s.phase)){process.exitCode=["COMPLETE","ROLE_NOT_CONNECTED"].includes(s.phase)?0:1;break;}
+  if(throughDot3&&s.phase==="ROLE_NOT_CONNECTED"){
+   const pass=s.job.dot_id==="dot-4"&&s.completed.map(a=>a.result_ref.dot_id).join(",")==="dot-1,dot-2,dot-3";
+   console.log(pass?"DOT3_READBACK_PASS_DOT4_NOT_DISPATCHED":"DOT3_READBACK_NOT_VERIFIED");process.exitCode=pass?0:1;break;
+  }
+  if(["ROLE_NOT_CONNECTED","COMPLETE","FAILED","EXPIRED","REJECTED"].includes(s.phase)){process.exitCode=throughDot3?1:(["COMPLETE","ROLE_NOT_CONNECTED"].includes(s.phase)?0:1);break;}
  }catch(e){
   // If --next already persisted its new cycle before a network error, resume
   // that same cycle instead of trying to archive it again.
   if(nextCycle&&attemptedNextCycleId){const saved=await readJson(coordinator.statePath,null);if(saved?.cycle_id===attemptedNextCycleId)nextCycle=false;}
-  if(["V2_PREVIOUS_CYCLE_NOT_TERMINAL","V2_ARCHIVE_CONFLICT","V2_NEW_CYCLE_INVALID"].includes(e?.code)){console.error(e.code);process.exitCode=2;break;}const line=JSON.stringify({phase:"RETRY_CHECK",reason:e?.code??(typeof e?.message==="string"&&/^[A-Z0-9_:,]+$/.test(e.message)?e.message:"V2_PILOT_ERROR")});if(line!==previous){console.log(line);previous=line;}}
+  if(["V2_PREVIOUS_CYCLE_NOT_TERMINAL","V2_ARCHIVE_CONFLICT","V2_NEW_CYCLE_INVALID","V2_DISCONNECTED_ACTIVE_JOB"].includes(e?.code)){console.error(e.code);process.exitCode=2;break;}const line=JSON.stringify({phase:"RETRY_CHECK",reason:e?.code??(typeof e?.message==="string"&&/^[A-Z0-9_:,]+$/.test(e.message)?e.message:"V2_PILOT_ERROR")});if(line!==previous){console.log(line);previous=line;}}
  await delay(10000);
 }
 if(Date.now()>=deadline){console.log("V2_PILOT_CHECK_WINDOW_ENDED. Reopen to resume; no blind repost.");process.exitCode=1;}

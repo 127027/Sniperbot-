@@ -69,3 +69,12 @@ test("V2 CLI requires explicit run and credentials, help makes no network calls"
  assert.deepEqual(await readdir(cwd),[]);
  }finally{await rm(cwd,{recursive:true,force:true});}
 });
+
+test("Dot3 bounded CLI accepts explicit flag and rejects duplicate or unknown flags offline",{skip:historical},()=>{
+ const script=path.join(root,"scripts","research-v2-pilot.mjs"),env={...process.env,A02_GITHUB_TOKEN:"",NODE_OPTIONS:""};
+ const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+ const call=(...args)=>spawnSync(process.execPath,["--import",guard,script,...args],{env,encoding:"utf8",timeout:10000});
+ const help=call("--help");assert.match(help.stdout,/--through-dot3/);
+ for(const args of [["--run","--through-dot3"],["--run","--through-dot3","--next"]]){const r=call(...args);assert.equal(r.status,2);assert.match(r.stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);}
+ for(const args of [["--run","--through-dot3","--through-dot3"],["--run","--dot4"]]){const r=call(...args);assert.equal(r.status,2);assert.match(r.stderr,/EXPLICIT_V2_RUN_REQUIRED/);}
+});
