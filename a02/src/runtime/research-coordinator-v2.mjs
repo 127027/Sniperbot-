@@ -37,9 +37,18 @@ export class ResearchCoordinatorV2{
    if(!validateResearchResultV2(q,r,x.event_receipt,at(x.accepted_at)).valid||r.run_status==="FAILED")fail("PREDECESSOR_RESULT_INVALID");
   }
  }
- async tick({initialJob}={}){
+ async tick({initialJob,nextCycle=false}={}){
   return withFileLock(this.lockPath,async()=>{
    let s=await readJson(this.statePath,null);
+   if(s&&nextCycle){
+    this.#stateOK(s);
+    if(!terminal.has(s.phase)&&!(s.phase==="ROLE_NOT_CONNECTED"&&this.clock()>at(s.job.expires_at)))fail("V2_PREVIOUS_CYCLE_NOT_TERMINAL");
+    if(!validateResearchJobV2(initialJob).valid||initialJob.dot_id!=="dot-1"||initialJob.cycle_id===s.cycle_id||initialJob.run_id===s.job.run_id||s.completed.some(x=>x.result_ref.run_id===initialJob.run_id)||at(initialJob.created_at)>this.clock()||at(initialJob.expires_at)<=this.clock())fail("V2_NEW_CYCLE_INVALID");
+    const archive=path.join(path.dirname(this.statePath),"v2-archive",s.cycle_id+".json"),prior=await readJson(archive,null);
+    if(prior&&!same(prior,s))fail("V2_ARCHIVE_CONFLICT");
+    if(!prior)await writeJsonAtomic(archive,s);
+    s=null;
+   }
    if(!s){
     if(!validateResearchJobV2(initialJob).valid||initialJob.dot_id!=="dot-1")fail("INITIAL_V2_JOB_REQUIRED");
     s=await this.#save({schema_version:"a02.coordinator.v2",mode:"PAPER_ONLY",no_trade:true,cycle_id:initialJob.cycle_id,phase:"PREPARED",job:initialJob,completed:[],deferred_discoveries:[],trade_status:"BLOCKED_RESEARCH_PILOT"});

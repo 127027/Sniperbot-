@@ -163,3 +163,15 @@ test("enrichment prioritizes newly discovered assets, preserves identity and TTL
  assert.equal(e.job.created_at,t(73));assert.equal(e.job.expires_at,q3.expires_at);assert.equal(e.job.candidates[1].identity_status,"UNCONFIRMED");assert.equal(e.job.candidates[1].pool_address,"PoolB");assert.equal(e.job.candidates[1].source_series.length,1);assert.ok(!e.job.candidates[1].missing_fields.includes("LOCAL_MARKET_EVIDENCE_REQUIRED"));assert.ok(e.job.candidates[1].missing_fields.includes("POOL_PROVIDER_RESOLVED_NOT_ONCHAIN"));
  assert.deepEqual(e.report.updated,[d.asset_id]);
 });
+
+test("next cycle archives expired disconnected state and cannot reset an active run",()=>cycleFixture(async dir=>{
+ let ms=now;const tr=fakeV2("dot-1"),c=new ResearchCoordinatorV2({dataDir:dir,channels:{"dot-1":tr},clock:()=>ms,uuid:()=>run(2)});
+ const first=await c.tick({initialJob:job()}),secondJob={...job(),run_id:run(3),cycle_id:"33333333-3333-4333-8333-333333333333"};
+ await assert.rejects(c.tick({initialJob:secondJob,nextCycle:true}),/PREVIOUS_CYCLE_NOT_TERMINAL/);
+ ms+=20000;tr.finish(first,"EARLY_MOMENTUM",20);
+ const s=await c.tick();assert.equal(s.phase,"ROLE_NOT_CONNECTED");
+ ms=Date.parse(s.job.expires_at)+1;secondJob.created_at=new Date(ms).toISOString();secondJob.expires_at=new Date(ms+900000).toISOString();
+ tr.comment=null;tr.output=null;
+ const n=await c.tick({initialJob:secondJob,nextCycle:true});assert.equal(n.phase,"WAITING");assert.equal(n.cycle_id,secondJob.cycle_id);
+ const old=await readJson(path.join(dir,"coordination","v2-archive",cycle+".json"));assert.equal(old.cycle_id,cycle);assert.equal(old.completed.length,1);assert.equal(tr.posts,2);
+}));

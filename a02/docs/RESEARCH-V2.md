@@ -16,3 +16,6 @@ V2 role-specific production prompts (especially actual external discovery and na
 
 ## Staged transport and two-role launcher
 ResearchGitHubTransportV2 and ResearchCoordinatorV2 are implemented and offline-tested, including persisted overflow within one cycle. Dedicated event channels PR #105 (Dot1) and #106 (Dot2) are open. Role prompts are stored under prompts/dot-1-event-v2.md and prompts/dot-2-event-v2.md. New Work event tasks are not yet registered. PILOT_V2.bat is an explicit single-cycle runner; do not launch until both tasks are configured. It stops at unconnected Dot3. Discovery enrichment and continuous cycle management remain open. No automatic order or START.bat changes.
+
+## Dot3 staging and discovery enrichment
+PR107 is the dedicated Dot3 channel; its task must be configured before running the new three-role pilot. resolveAndRefresh accepts unresolved pools only in the explicit enrichment path, exact chain/base-token match, highest reported reserve, no mixing of alternate pools. Enricher prioritizes empty series, max3 targets, keeps job expiry, retains original identity and source gaps, stores provider receipt in coordinator state; not a trade quote or global catalog ingestion. --next explicitly archives terminal or expired disconnected cycles, refuses active run reset. No automated cycle loop.
