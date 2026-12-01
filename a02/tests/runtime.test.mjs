@@ -133,3 +133,15 @@ test("collector persists tracking attempts without inventing price history and p
   assert.equal(result.snapshots_accepted,0);assert.equal(result.tracking_updates,1);assert.equal(out.market_history.length,1);assert.equal(out.last_seen_at,"2026-11-30T10:00:00.000Z");assert.equal(out.tracking.fixture.last_attempt_at,now);assert.equal(out.current_market.transactions_5m,5);assert.equal(out.current_market.pool_address,"Pool");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+import {readFile as readScreenFile} from "node:fs/promises";
+test("collector writes a full local opportunity screen and never dispatches a preview",async()=>{
+ const dir=await temp();try{
+  const tr=fakeTransport(),registry=new MarketProviderRegistry();
+  registry.register({providerId:"fixture-market",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintA",source_id:"fixture-market",pool_address:"pool-a",observed_at:"2026-11-30T10:00:00.000Z",price_usd:1,liquidity_usd:1000,volume_5m_usd:50,buys_5m:4,sells_5m:1}];}});
+  const r=await new MarketCollector({providerRegistry:registry,transport:tr,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:05.000Z")}).runOnce();
+  assert.equal(r.opportunity_screen.status,"SCREENED");assert.equal(r.opportunity_screen.counts.screened,1);
+  const preview=JSON.parse(await readScreenFile(path.join(dir,"opportunities","preview.json"),"utf8"));
+  assert.equal(preview.dispatch_status,"NOT_DISPATCHED");assert.equal(preview.no_trade,true);assert.equal(preview.candidate_count,1);assert.equal(tr.writes.length,1);assert.equal(tr.writes[0].path,"catalog/candidates.json");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

@@ -42,3 +42,6 @@ The local dashboard is available at `http://127.0.0.1:3030` and binds only to lo
 `PAPER_ONLY` is the only supported mode. No wallets, private keys, signing, live orders, payments or blockchain transactions are included.
 
 See `docs/A02-INTERFACE-CONTRACT.md` and `docs/A02-ETAPPE-A-UEBERGABE.md` for the current interface and known limitations.
+
+### Local opportunity screening (PAPER_ONLY)
+Every collector pass writes `.a02-data/opportunities/screen.json` (whole available catalog) and `preview.json` (bounded source-separated evidence preview). Collector status includes `opportunity_screen` counts. A preview is NOT_DISPATCHED, not a Dot result or BUY. Missing/stale data remains in the refresh lane. Source count does not establish independent upstream sources. No extra API calls, event dispatch or trading is enabled by this step.

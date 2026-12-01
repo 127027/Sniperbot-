@@ -5,6 +5,7 @@ import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress
 import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
 import {validateCandidate,validateMarketPoint} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
+import {screenOpportunityCatalog,selectOpportunityBatch,buildMarketEvidenceBatch} from "../core/opportunity-screen.mjs";
 
 const CATALOG_PATH="catalog/candidates.json";
 const HOLDINGS_PATH="portfolio/holdings.json";
@@ -186,6 +187,22 @@ export class MarketCollector{
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
   }
+  // Full local screen each collector pass, independent from Dot execution.
+  // Preview only: no dispatch is recorded, no trading decision is made.
+  let opportunityScreen;
+  try{
+   const screenCatalog={mode:"PAPER_ONLY",candidates:[...candidates.values()]};
+   const screen=screenOpportunityCatalog(screenCatalog,{nowMs:Date.parse(nowIso(this.clock))});
+   const preview=selectOpportunityBatch(screen);
+   const evidence=buildMarketEvidenceBatch(screenCatalog,screen,preview);
+   await writeJsonAtomic(path.join(this.dataDir,"opportunities","screen.json"),screen);
+   await writeJsonAtomic(path.join(this.dataDir,"opportunities","preview.json"),{...evidence,dispatch_status:"NOT_DISPATCHED",selection:preview});
+   opportunityScreen={status:"SCREENED",generated_at:screen.generated_at,counts:screen.counts,preview_count:preview.selected.length,dispatch_status:"NOT_DISPATCHED",global_market_coverage:"UNKNOWN"};
+  }catch(error){
+   opportunityScreen={status:"ERROR",generated_at:nowIso(this.clock),reason:error?.code??error?.message??"SCREEN_FAILED",dispatch_status:"NOT_DISPATCHED"};
+   // A previous preview must never be treated as a fresh successful scan.
+   await writeJsonAtomic(path.join(this.dataDir,"opportunities","preview.json"),{mode:"PAPER_ONLY",no_trade:true,...opportunityScreen,candidates:[]}).catch(()=>{});
+  }
   const errorStates=new Set(["FAILED","UNAVAILABLE","TIMEOUT","RATE_LIMITED","INVALID_RESPONSE","NOT_CONFIGURED"]);
   const failed=providerResults.some(p=>errorStates.has(p.status)),partial=providerResults.some(p=>p.status==="PARTIAL");
   let status;
@@ -200,7 +217,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,data_field_gaps:dataFieldGaps,
-   publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   opportunity_screen:opportunityScreen,publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 
