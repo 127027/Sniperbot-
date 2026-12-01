@@ -18,7 +18,8 @@ function readPinned(f){
 function validPoint(p,c,pool,provider,now){
  return p&&validateMarketPoint(p).length===0&&p.chain_id===c.chain_id&&p.contract_address===c.contract_address&&p.pool_address===pool&&p.source_id===provider&&at(p.received_at)<=now;
 }
-export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID()}){
+export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
+ if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
  const catalog=readPinned(catalogFile),holdings=readPinned(holdingsFile);
  if(catalogFile.commit!==holdingsFile.commit||catalog.mode!=="PAPER_ONLY"||holdings.mode!=="PAPER_ONLY"||catalog.schema_version!=="1.0.0"||holdings.schema_version!=="1.0.0"||!Array.isArray(catalog.candidates)||!Array.isArray(holdings.positions))fail("CATALOG_OR_HOLDINGS_INVALID");
  if(!fresh(holdings.generated_at,nowMs,300000))fail("HOLDINGS_STALE");
@@ -54,7 +55,7 @@ export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,now
   if(!p||!["OPEN","CLOSED"].includes(p.status))fail("HOLDING_INVALID");
   if(p.status==="OPEN")open.push(makeAssetId(p.chain_id,p.contract_address));
  }
- const job={schema_version:"a02.research.job.v2",mode:"PAPER_ONLY",purpose:"RESEARCH_PILOT",no_trade:true,dot_id:"dot-1",run_id:runId,cycle_id:cycleId,created_at:iso(nowMs),expires_at:iso(nowMs+900000),catalog:{commit:catalogFile.commit,blob:catalogFile.blob,total_candidates:catalog.candidates.length},predecessors:[],candidates,open_asset_ids:[...new Set(open)]};
+ const job={schema_version:"a02.research.job.v2",mode:"PAPER_ONLY",purpose:"RESEARCH_PILOT",no_trade:true,dot_id:"dot-1",run_id:runId,cycle_id:cycleId,created_at:iso(nowMs),expires_at:iso(nowMs+(dispatchMode==="POLL"?5400000:900000)),...(dispatchMode==="POLL"?{dispatch_mode:"POLL"}:{}),catalog:{commit:catalogFile.commit,blob:catalogFile.blob,total_candidates:catalog.candidates.length},predecessors:[],candidates,open_asset_ids:[...new Set(open)]};
  const v=validateResearchJobV2(job);if(!v.valid)fail("V2_JOB_INVALID:"+v.errors.join(","));
  return {job,skipped,holdings_blob:holdingsFile.blob,local_evidence_generated_at:evidence.generated_at,trade_status:"BLOCKED_RESEARCH_PILOT"};
 }

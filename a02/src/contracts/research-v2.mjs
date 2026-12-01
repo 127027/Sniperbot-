@@ -27,14 +27,15 @@ export function jobPathV2(role,runId,kind="request"){
  if(!ROLES.includes(role)||!id(runId)||!["request","result"].includes(kind))throw Error("JOB_PATH_INVALID");
  return "coordination/v2/"+role+"/"+runId+"/"+kind+".json";
 }
-export function eventCommandV2(role,runId,commit,blob){
+export function eventCommandV2(role,runId,commit,blob,dispatchMode="WORK"){
  jobPathV2(role,runId);if(!sha(commit)||!sha(blob))throw Error("HASH_INVALID");
- return ["A02_RUN_V2",role,runId,commit,blob].join(" ");
+ if(!["WORK","POLL"].includes(dispatchMode))throw Error("DISPATCH_MODE_INVALID");
+ return [dispatchMode==="POLL"?"A02_POLL_V2":"A02_RUN_V2",role,runId,commit,blob].join(" ");
 }
 export function parseEventV2(body){
  if(typeof body!=="string")return null;
- const p=body.split(" ");if(p.length!==5||p[0]!=="A02_RUN_V2"||!ROLES.includes(p[1])||!id(p[2])||!sha(p[3])||!sha(p[4]))return null;
- return {dot_id:p[1],run_id:p[2],input_commit:p[3],input_blob:p[4]};
+ const p=body.split(" ");if(p.length!==5||!["A02_RUN_V2","A02_POLL_V2"].includes(p[0])||!ROLES.includes(p[1])||!id(p[2])||!sha(p[3])||!sha(p[4]))return null;
+ return {dot_id:p[1],run_id:p[2],input_commit:p[3],input_blob:p[4],...(p[0]==="A02_POLL_V2"?{dispatch_mode:"POLL"}:{})};
 }
 function refOK(r,kind="result"){
  if(!keys(r,["dot_id","run_id","path","commit","blob"])||!ROLES.includes(r.dot_id)||!id(r.run_id)||!sha(r.commit)||!sha(r.blob))return false;
@@ -80,10 +81,12 @@ function localRiskOK(q){
  return true;
 }
 export function validateResearchJobV2(q){
- if(!keys(q,reqKeys)&&!(keys(q,[...reqKeys,"local_risk"])&&localRiskOK(q)))return report(["REQUEST_FIELDS_INVALID"]);
+ if(!obj(q)||Object.hasOwn(q,"dispatch_mode")&&q.dispatch_mode!=="POLL")return report(["REQUEST_FIELDS_INVALID"]);
+ const allowed=q.dispatch_mode==="POLL"?[...reqKeys,"dispatch_mode"]:reqKeys;
+ if(!keys(q,allowed)&&!(keys(q,[...allowed,"local_risk"])&&localRiskOK(q)))return report(["REQUEST_FIELDS_INVALID"]);
  const e=[],ix=roleIndex(q.dot_id);
  check(e,q.schema_version==="a02.research.job.v2"&&noTrade(q)&&ix>=0&&id(q.run_id)&&id(q.cycle_id),"REQUEST_BASE_INVALID");
- check(e,time(q.created_at)&&time(q.expires_at)&&at(q.expires_at)>at(q.created_at)&&at(q.expires_at)-at(q.created_at)<=900000,"REQUEST_TIME_INVALID");
+ check(e,time(q.created_at)&&time(q.expires_at)&&at(q.expires_at)>at(q.created_at)&&at(q.expires_at)-at(q.created_at)<=(q.dispatch_mode==="POLL"?5400000:900000),"REQUEST_TIME_INVALID");
  check(e,keys(q.catalog,["commit","blob","total_candidates"])&&sha(q.catalog.commit)&&sha(q.catalog.blob)&&count(q.catalog.total_candidates),"CATALOG_INVALID");
  check(e,Array.isArray(q.open_asset_ids)&&q.open_asset_ids.length<=1000&&q.open_asset_ids.every(str)&&new Set(q.open_asset_ids).size===q.open_asset_ids.length,"HOLDINGS_INVALID");
  if(!Array.isArray(q.predecessors)||q.predecessors.length!==ix||q.predecessors.some((r,i)=>!refOK(r)||r.dot_id!==ROLES[i]||r.run_id===q.run_id)||new Set(q.predecessors.map(r=>r?.run_id)).size!==q.predecessors.length)e.push("PREDECESSOR_CHAIN_INVALID");
@@ -106,7 +109,7 @@ const ROLE_STATES={
  "dot-5":["AUDIT_MATCH","AUDIT_MISMATCH","INSUFFICIENT_EVIDENCE"]
 };
 function checkEvidence(z,q,r){
- return keys(z,["source_kind","url","retrieved_at","observed_at","status","finding"])&&z.source_kind==="WORK_RESEARCH"&&[ "SUPPORTED","UNAVAILABLE","CONFLICT"].includes(z.status)&&str(z.finding)&&time(z.retrieved_at)&&at(z.retrieved_at)>=at(q.created_at)&&at(z.retrieved_at)<=at(r.generated_at)&&(z.observed_at===null||time(z.observed_at)&&at(z.observed_at)<=at(z.retrieved_at))&&(z.url===null||validUrl(z.url))&&(z.status!=="SUPPORTED"||validUrl(z.url));
+ return keys(z,["source_kind","url","retrieved_at","observed_at","status","finding"])&&z.source_kind===(q.dispatch_mode==="POLL"?"CHATGPT_RESEARCH":"WORK_RESEARCH")&&[ "SUPPORTED","UNAVAILABLE","CONFLICT"].includes(z.status)&&str(z.finding)&&time(z.retrieved_at)&&at(z.retrieved_at)>=at(q.created_at)&&at(z.retrieved_at)<=at(r.generated_at)&&(z.observed_at===null||time(z.observed_at)&&at(z.observed_at)<=at(z.retrieved_at))&&(z.url===null||validUrl(z.url))&&(z.status!=="SUPPORTED"||validUrl(z.url));
 }
 function riskOK(r){
  // No positive risk verdict yet. Real chain/pool-bound safety evidence is

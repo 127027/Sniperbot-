@@ -14,15 +14,16 @@ const body=q=>JSON.stringify(q,null,2)+"\n";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function fileOK(f,q,kind){return f&&sha(f.commit)&&sha(f.blob)&&f.path===jobPathV2(q.dot_id,q.run_id,kind)&&typeof f.content==="string"&&blobShaV2(f.content)===f.blob;}
 export class ResearchCoordinatorV2{
- constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null,riskCollector=null}={}){
+ constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null,riskCollector=null,dispatchMode="WORK"}={}){
   if(typeof dataDir!=="string"||!dataDir||!channels?.["dot-1"]||Object.keys(channels).some(r=>!ROLES.includes(r)))fail("V2_CONFIG_INVALID");
-  this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;this.riskCollector=riskCollector;
-  this.statePath=path.resolve(dataDir,"coordination","research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
+  if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
+  this.dispatchMode=dispatchMode;this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;this.riskCollector=riskCollector;
+  this.statePath=path.resolve(dataDir,"coordination",dispatchMode==="POLL"?"research-poll-v2-state.json":"research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
  }
  async #save(s){const out={...s,updated_at:iso(this.clock())};await writeJsonAtomic(this.statePath,out);return out;}
  async #patch(s,patch){return this.#save({...s,...patch});}
  #stateOK(s){
-  if(!s||s.schema_version!=="a02.coordinator.v2"||s.mode!=="PAPER_ONLY"||s.no_trade!==true||!phases.has(s.phase)||!validateResearchJobV2(s.job).valid||!Array.isArray(s.completed)||s.completed.length!==s.job.predecessors.length||!Array.isArray(s.deferred_discoveries)||s.cycle_id!==s.job.cycle_id)fail("V2_STATE_INVALID");
+  if(!s||s.schema_version!=="a02.coordinator.v2"||s.mode!=="PAPER_ONLY"||s.no_trade!==true||!phases.has(s.phase)||!validateResearchJobV2(s.job).valid||(s.job.dispatch_mode??"WORK")!==this.dispatchMode||!Array.isArray(s.completed)||s.completed.length!==s.job.predecessors.length||!Array.isArray(s.deferred_discoveries)||s.cycle_id!==s.job.cycle_id)fail("V2_STATE_INVALID");
   if(!s.completed.every((x,i)=>x&&same(x.result_ref,s.job.predecessors[i])))fail("V2_STATE_PREDECESSOR_MISMATCH");
  }
  async #verifyCompleted(s){
@@ -31,9 +32,9 @@ export class ResearchCoordinatorV2{
    const x=s.completed[i],tr=this.channels[x.result_ref.dot_id];if(!tr)fail("PREDECESSOR_CHANNEL_MISSING");
    const qf=await tr.readReference(x.request_ref,"request"),rf=await tr.readReference(x.result_ref,"result");
    let q,r;try{q=JSON.parse(qf.content);r=JSON.parse(rf.content);}catch{fail("PREDECESSOR_JSON_INVALID");}
-   if(!fileOK(qf,q,"request")||!fileOK(rf,q,"result")||!validateResearchJobV2(q).valid||q.cycle_id!==s.cycle_id||q.dot_id!==ROLES[i]||!same(q.predecessors,s.job.predecessors.slice(0,i)))fail("PREDECESSOR_BINDING_INVALID");
+   if(!fileOK(qf,q,"request")||!fileOK(rf,q,"result")||!validateResearchJobV2(q).valid||q.cycle_id!==s.cycle_id||(q.dispatch_mode??"WORK")!==this.dispatchMode||q.dot_id!==ROLES[i]||!same(q.predecessors,s.job.predecessors.slice(0,i)))fail("PREDECESSOR_BINDING_INVALID");
    if(x.event_receipt.input_commit!==qf.commit||x.event_receipt.input_blob!==qf.blob)fail("PREDECESSOR_RECEIPT_INVALID");
-   await tr.verifyComment(x.event_receipt.source_comment_id,eventCommandV2(q.dot_id,q.run_id,qf.commit,qf.blob));
+   await tr.verifyComment(x.event_receipt.source_comment_id,eventCommandV2(q.dot_id,q.run_id,qf.commit,qf.blob,this.dispatchMode));
    if(!validateResearchResultV2(q,r,x.event_receipt,at(x.accepted_at)).valid||r.run_status==="FAILED")fail("PREDECESSOR_RESULT_INVALID");
   }
  }
@@ -43,14 +44,14 @@ export class ResearchCoordinatorV2{
    if(s&&nextCycle){
     this.#stateOK(s);
     if(!terminal.has(s.phase)&&!(s.phase==="ROLE_NOT_CONNECTED"&&this.clock()>at(s.job.expires_at)))fail("V2_PREVIOUS_CYCLE_NOT_TERMINAL");
-    if(!validateResearchJobV2(initialJob).valid||initialJob.dot_id!=="dot-1"||initialJob.cycle_id===s.cycle_id||initialJob.run_id===s.job.run_id||s.completed.some(x=>x.result_ref.run_id===initialJob.run_id)||at(initialJob.created_at)>this.clock()||at(initialJob.expires_at)<=this.clock())fail("V2_NEW_CYCLE_INVALID");
-    const archive=path.join(path.dirname(this.statePath),"v2-archive",s.cycle_id+".json"),prior=await readJson(archive,null);
+    if(!validateResearchJobV2(initialJob).valid||(initialJob.dispatch_mode??"WORK")!==this.dispatchMode||initialJob.dot_id!=="dot-1"||initialJob.cycle_id===s.cycle_id||initialJob.run_id===s.job.run_id||s.completed.some(x=>x.result_ref.run_id===initialJob.run_id)||at(initialJob.created_at)>this.clock()||at(initialJob.expires_at)<=this.clock())fail("V2_NEW_CYCLE_INVALID");
+    const archive=path.join(path.dirname(this.statePath),this.dispatchMode==="POLL"?"poll-v2-archive":"v2-archive",s.cycle_id+".json"),prior=await readJson(archive,null);
     if(prior&&!same(prior,s))fail("V2_ARCHIVE_CONFLICT");
     if(!prior)await writeJsonAtomic(archive,s);
     s=null;
    }
    if(!s){
-    if(!validateResearchJobV2(initialJob).valid||initialJob.dot_id!=="dot-1")fail("INITIAL_V2_JOB_REQUIRED");
+    if(!validateResearchJobV2(initialJob).valid||(initialJob.dispatch_mode??"WORK")!==this.dispatchMode||initialJob.dot_id!=="dot-1")fail("INITIAL_V2_JOB_REQUIRED");
     s=await this.#save({schema_version:"a02.coordinator.v2",mode:"PAPER_ONLY",no_trade:true,cycle_id:initialJob.cycle_id,phase:"PREPARED",job:initialJob,completed:[],deferred_discoveries:[],trade_status:"BLOCKED_RESEARCH_PILOT"});
    }
    this.#stateOK(s);
@@ -83,7 +84,7 @@ export class ResearchCoordinatorV2{
    }
    const content=body(q),rr=s.request_ref;
    if(!rr||rr.path!==jobPathV2(q.dot_id,q.run_id)||rr.blob!==blobShaV2(content)||!sha(rr.commit))fail("REQUEST_STATE_INVALID");
-   const command=eventCommandV2(q.dot_id,q.run_id,rr.commit,rr.blob);
+   const command=eventCommandV2(q.dot_id,q.run_id,rr.commit,rr.blob,this.dispatchMode);
    if(s.phase==="REQUEST_READY"){
     await this.#verifyCompleted(s);await tr.assertReady();await tr.verifyRequest(q.run_id,rr.commit,rr.blob,content);
     if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
@@ -123,7 +124,7 @@ export class ResearchCoordinatorV2{
     if(!validateResearchResultV2(q,r,a.event_receipt,at(a.accepted_at)).valid||a.run_status!==r.run_status)fail("ACCEPTED_RESULT_INVALID");
     if(r.run_status==="FAILED")return this.#patch(s,{phase:"FAILED",reason:"ROLE_REPORTED_FAILED"});
     if(q.dot_id==="dot-5")return this.#patch(s,{phase:"COMPLETE",final_receipt:a});
-    const createdAt=iso(this.clock()),next=buildNextResearchJobV2({requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,nextRunId:this.uuid(),createdAt,expiresAt:iso(at(createdAt)+900000)});
+    const createdAt=iso(this.clock()),next=buildNextResearchJobV2({requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,nextRunId:this.uuid(),createdAt,expiresAt:iso(at(createdAt)+(this.dispatchMode==="POLL"?5400000:900000))});
     // Persist deferred discoveries in the same atomic state update. No asset
     // enrichment yet; input stays explicit about missing local evidence.
     const queued=[...s.deferred_discoveries,...next.deferred_discoveries.map(c=>({candidate:c,discovered_by:q.dot_id,result_ref:a.result_ref}))];

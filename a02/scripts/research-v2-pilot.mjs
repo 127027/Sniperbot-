@@ -13,21 +13,22 @@ import {SourceRateLimiter} from "../src/adapters/source-rate-limiter.mjs";
 import {HeliusSolanaAdapter} from "../src/adapters/helius-solana-adapter.mjs";
 import {LocalRiskEvidenceV2} from "../src/runtime/local-risk-v2.mjs";
 const args=process.argv.slice(2);
-if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3] [--next]\nPAPER_ONLY. Requires configured Work events for PRs 105–108 (105–107 with --through-dot3); one bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
-if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3"].includes(a))||new Set(args).size!==args.length){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
+if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3 | --poll] [--next]\nPAPER_ONLY. Default legacy Work mode; --poll uses ordinary scheduled ChatGPT mailbox tasks on PRs 105–109, no Work webhook. One bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
+if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3","--poll"].includes(a))||new Set(args).size!==args.length||args.includes("--poll")&&args.includes("--through-dot3")){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
 if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),dataDir=path.resolve(root,".a02-data");
-const config=JSON.parse(await readFile(path.join(root,"config/research-v2-channels.json"),"utf8"));
-if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!=="REQUIRES_WORK_TASK_SETUP"||JSON.stringify(config.channels)!==JSON.stringify({"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
+const poll=args.includes("--poll"),dispatchMode=poll?"POLL":"WORK";
+const config=JSON.parse(await readFile(path.join(root,poll?"config/research-poll-channels.json":"config/research-v2-channels.json"),"utf8"));
+if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!==(poll?"REQUIRES_NORMAL_CHAT_TASK_SETUP":"REQUIRES_WORK_TASK_SETUP")||JSON.stringify(config.channels)!==JSON.stringify(poll?{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108,"dot-5":109}:{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
 const throughDot3=args.includes("--through-dot3");
-const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber})]));
+const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber,dispatchMode})]));
 const rateLimiter=new SourceRateLimiter({dataDir});
 const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000}),maxChecks:1});
-const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})}),riskCollector});
+const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})}),riskCollector,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
-const deadline=Date.now()+65*60000;let previous="";
+const deadline=Date.now()+(poll?460:65)*60000;let previous="";
 while(Date.now()<deadline){
  try{
   let initialJob;
@@ -35,11 +36,11 @@ while(Date.now()<deadline){
    for(const tr of Object.values(channels))await tr.assertReady();
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
    const evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
-   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence}).job;
+   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,dispatchMode}).job;
   }
   if(nextCycle)attemptedNextCycleId=initialJob?.cycle_id??null;
   const s=await coordinator.tick({initialJob,nextCycle});nextCycle=false;
-  const line=JSON.stringify({phase:s.phase,dot_id:s.job.dot_id,run_id:s.job.run_id,cycle_id:s.cycle_id,completed:s.completed.map(a=>({dot_id:a.result_ref.dot_id,run_status:a.run_status,report:a.report})),deferred_count:s.deferred_discoveries.length,enrichment:s.enrichment?{targets:s.enrichment.targets,updated:s.enrichment.updated}:null,reason:s.reason??null,errors:s.errors??null,trade_status:s.trade_status});
+  const line=JSON.stringify({phase:s.phase,dispatch_mode:dispatchMode,dot_id:s.job.dot_id,run_id:s.job.run_id,cycle_id:s.cycle_id,completed:s.completed.map(a=>({dot_id:a.result_ref.dot_id,run_status:a.run_status,report:a.report})),deferred_count:s.deferred_discoveries.length,enrichment:s.enrichment?{targets:s.enrichment.targets,updated:s.enrichment.updated}:null,reason:s.reason??null,errors:s.errors??null,trade_status:s.trade_status,final_receipt:s.final_receipt??null});
   if(line!==previous){console.log(line);previous=line;}
   if(throughDot3&&s.phase==="ROLE_NOT_CONNECTED"){
    const pass=s.job.dot_id==="dot-4"&&s.completed.map(a=>a.result_ref.dot_id).join(",")==="dot-1,dot-2,dot-3";

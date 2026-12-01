@@ -9,7 +9,7 @@ const file=(q,kind)=>{const content=JSON.stringify(q)+"\n";return {path:jobPathV
 const evidence=(status="UNAVAILABLE",s=20)=>({source_kind:"WORK_RESEARCH",url:status==="SUPPORTED"?"https://example.test/evidence":null,retrieved_at:t(s),observed_at:null,status,finding:"fixture source"});
 function result(q,{assessment="EARLY_MOMENTUM",discoveries=[],s=30}={}){
  const requestFile=file(q,"request"),eventReceipt={input_commit:requestFile.commit,input_blob:requestFile.blob,source_comment_id:123};
- const r={schema_version:"a02.research.result.v2",mode:q.mode,purpose:q.purpose,no_trade:true,dot_id:q.dot_id,run_id:q.run_id,cycle_id:q.cycle_id,...eventReceipt,generated_at:t(s),run_status:"PARTIAL",results:q.candidates.map(c=>({asset_id:c.asset_id,assessment,status:"PARTIAL",thesis:"synthetic market evidence",missing_fields:["EXTERNAL_SOURCE_MISSING"],research:[evidence("UNAVAILABLE",s-1)],risk:q.dot_id==="dot-4"?{holder_coverage:"UNKNOWN",sellability:"UNKNOWN",contract_rights:"UNKNOWN",executable_quote:"UNKNOWN"}:null})),discoveries,self_report:{input_count:q.candidates.length,processed_count:q.candidates.length,local_evidence_count:q.candidates.filter(c=>c.source_series.length).length,research_attempts:q.candidates.length+discoveries.reduce((n,d)=>n+d.research.length,0),research_supported_assets:0,discovery_count:discoveries.length,coverage_scope:"BATCH_ONLY",global_market_coverage:"UNKNOWN",limitations:["offline fixture"]}};
+ const r={schema_version:"a02.research.result.v2",mode:q.mode,purpose:q.purpose,no_trade:true,dot_id:q.dot_id,run_id:q.run_id,cycle_id:q.cycle_id,...eventReceipt,generated_at:t(s),run_status:"PARTIAL",results:q.candidates.map(c=>({asset_id:c.asset_id,assessment,status:"PARTIAL",thesis:"synthetic market evidence",missing_fields:["EXTERNAL_SOURCE_MISSING"],research:[{...evidence("UNAVAILABLE",s-1),source_kind:q.dispatch_mode==="POLL"?"CHATGPT_RESEARCH":"WORK_RESEARCH"}],risk:q.dot_id==="dot-4"?{holder_coverage:"UNKNOWN",sellability:"UNKNOWN",contract_rights:"UNKNOWN",executable_quote:"UNKNOWN"}:null})),discoveries,self_report:{input_count:q.candidates.length,processed_count:q.candidates.length,local_evidence_count:q.candidates.filter(c=>c.source_series.length).length,research_attempts:q.candidates.length+discoveries.reduce((n,d)=>n+d.research.length,0),research_supported_assets:0,discovery_count:discoveries.length,coverage_scope:"BATCH_ONLY",global_market_coverage:"UNKNOWN",limitations:["offline fixture"]}};
  return {q,r,requestFile,resultFile:file(r,"result"),eventReceipt};
 }
 const next=(f,n,s)=>buildNextResearchJobV2({...f,nextRunId:run(n),createdAt:t(s),expiresAt:t(s+900)});
@@ -216,3 +216,30 @@ test("risk result cannot relabel unknown data as complete or adverse as nonrejec
  assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");assert.equal(s.request_ref,undefined);assert.equal(s.comment_id,undefined);
  assert.equal((await c.tick()).phase,"ROLE_NOT_CONNECTED");assert.ok(Object.values(channels).every(t=>t.posts===1));
 }));
+
+test("poll mode isolates its commands, evidence tags, TTL and persisted state",()=>cycleFixture(async dir=>{
+ let ms=now,n=1;const channels=Object.fromEntries(ROLES.map(r=>[r,fakeV2(r)]));
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels,clock:()=>ms,uuid:()=>run(++n),dispatchMode:"POLL"});
+ const legacy=new ResearchCoordinatorV2({dataDir:dir,channels});assert.notEqual(c.statePath,legacy.statePath);
+ const q=buildInitialResearchJobV2({...initialFixture(),dispatchMode:"POLL"}).job;
+ assert.equal(q.dispatch_mode,"POLL");assert.equal(Date.parse(q.expires_at)-Date.parse(q.created_at),5400000);
+ const old={...q};delete old.dispatch_mode;assert.equal(validateResearchJobV2(old).valid,false);
+ const sample=result(q);assert.equal(validateResearchResultV2(q,sample.r,sample.eventReceipt,now+40000).valid,true);
+ sample.r.results[0].research[0].source_kind="WORK_RESEARCH";assert.equal(validateResearchResultV2(q,sample.r,sample.eventReceipt,now+40000).valid,false);
+ let s=await c.tick({initialJob:q});
+ const states=["EARLY_MOMENTUM","DISCOVERY_LEAD","CATALYST_LEAD","EVIDENCE_INCOMPLETE","AUDIT_MATCH"];
+ for(let i=0;i<5;i++){
+  const tr=channels[ROLES[i]];assert.equal(s.phase,"WAITING");assert.equal(parseEventV2(tr.comment.body).dispatch_mode,"POLL");assert.equal(s.job.dot_id,ROLES[i]);
+  const sec=i*60+20;ms=now+sec*1000;tr.finish(s,states[i],sec);s=await c.tick();
+  if(i<4){assert.equal(s.phase,"PREPARED");assert.equal(s.job.dispatch_mode,"POLL");assert.equal(Date.parse(s.job.expires_at)-Date.parse(s.job.created_at),5400000);ms+=1000;s=await c.tick();}
+ }
+ assert.equal(s.phase,"COMPLETE");assert.equal(s.completed.length,4);assert.equal(s.final_receipt.result_ref.dot_id,"dot-5");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
+ assert.ok(Object.values(channels).every(t=>t.posts===1));assert.equal(await readJson(legacy.statePath,null),null);
+}));
+test("poll transport cannot post a legacy Work command and vice versa",async()=>{
+ const fetchImpl=async()=>{throw Error("network must not be used");};
+ const p=new ResearchGitHubTransportV2({role:"dot-1",prNumber:105,token:"fixture",dispatchMode:"POLL",fetchImpl});
+ const w=new ResearchGitHubTransportV2({role:"dot-1",prNumber:105,token:"fixture",fetchImpl});
+ await assert.rejects(p.postComment(eventCommandV2("dot-1",run(1),hash,hash)),/EVENT_COMMAND_INVALID/);
+ await assert.rejects(w.postComment(eventCommandV2("dot-1",run(1),hash,hash,"POLL")),/EVENT_COMMAND_INVALID/);
+});

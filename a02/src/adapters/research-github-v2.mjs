@@ -24,11 +24,12 @@ function decode(data,expected){
  return text;
 }
 export class ResearchGitHubTransportV2{
- constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber}={}){
+ constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber,dispatchMode="WORK"}={}){
   if(typeof token!=="string"||!token.trim())throw error("A02_GITHUB_TOKEN_NOT_CONFIGURED");
   if(typeof fetchImpl!=="function")throw error("FETCH_NOT_AVAILABLE");
   if(!ROLES.includes(role)||!Number.isSafeInteger(prNumber)||prNumber<1)throw error("V2_CHANNEL_REQUIRED");
-  this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;
+  if(!["WORK","POLL"].includes(dispatchMode))throw error("DISPATCH_MODE_INVALID");
+  this.dispatchMode=dispatchMode;this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;
  }
  async #api(url,{method="GET",body}={}){
   let r;
@@ -70,7 +71,7 @@ export class ResearchGitHubTransportV2{
  async publishRequest(runId,content){
   const path=jobPathV2(this.role,runId),blob=gitBlobSha(content);
   let q;try{q=JSON.parse(content);}catch{throw error("REQUEST_JSON_INVALID");}
-  if(!validateResearchJobV2(q).valid||q.dot_id!==this.role||q.run_id!==runId)throw error("V2_REQUEST_INVALID");
+  if(!validateResearchJobV2(q).valid||q.dot_id!==this.role||q.run_id!==runId||(q.dispatch_mode??"WORK")!==this.dispatchMode)throw error("V2_REQUEST_INVALID");
   let head=await this.head(),existing=await this.#read(path,head);
   if(existing){if(existing.blob!==blob||existing.content!==content)throw error("REQUEST_CONFLICT");return existing;}
   // Creation only, never send a replacement SHA. Recover ambiguous writes
@@ -110,11 +111,12 @@ export class ResearchGitHubTransportV2{
   if(!current||current.blob!==blob||current.content!==content)throw error("REQUEST_BRANCH_MISMATCH");
   return f;
  }
+ #commandOK(body){const p=parseEventV2(body);return p?.dot_id===this.role&&(p.dispatch_mode??"WORK")===this.dispatchMode;}
  #validComment(c,body){
   return Number.isSafeInteger(c?.id)&&c.id>0&&c.body===body&&c.user?.login===owner&&c.user?.type==="User"&&c.issue_url===ROOT+"/issues/"+this.prNumber&&typeof c.created_at==="string"&&c.created_at===c.updated_at;
  }
  async findComment(body){
-  if(parseEventV2(body)?.dot_id!==this.role)throw error("EVENT_COMMAND_INVALID");
+  if(!this.#commandOK(body))throw error("EVENT_COMMAND_INVALID");
   const found=[];
   // Bounded scan. If the PR outgrows this limit, fail closed, not repost.
   for(let page=1;page<=10;page++){
@@ -129,13 +131,13 @@ export class ResearchGitHubTransportV2{
   throw error("COMMENT_SCAN_LIMIT");
  }
  async verifyComment(id,body){
-  if(!Number.isSafeInteger(id)||id<1||parseEventV2(body)?.dot_id!==this.role)throw error("EVENT_RECEIPT_INVALID");
+  if(!Number.isSafeInteger(id)||id<1||!this.#commandOK(body))throw error("EVENT_RECEIPT_INVALID");
   const c=await this.#api(ROOT+"/issues/comments/"+id);
   if(c?.id!==id||!this.#validComment(c,body))throw error("EVENT_RECEIPT_INVALID");
   return c;
  }
  async postComment(body){
-  if(parseEventV2(body)?.dot_id!==this.role)throw error("EVENT_COMMAND_INVALID");
+  if(!this.#commandOK(body))throw error("EVENT_COMMAND_INVALID");
   const c=await this.#api(ROOT+"/issues/"+this.prNumber+"/comments",{method:"POST",body:{body}});
   if(!this.#validComment(c,body))throw error("EVENT_RECEIPT_INVALID");
   return this.verifyComment(c.id,body);
