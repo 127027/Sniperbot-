@@ -1,6 +1,7 @@
 import path from "node:path";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
+import {writeJsonAtomic} from "../storage/index.mjs";
 import {GitHubDataTransport} from "../adapters/github-data-transport.mjs";
 import {ChainRegistry} from "../adapters/chain-registry.mjs";
 import {MarketProviderRegistry} from "../adapters/provider-registry.mjs";
@@ -9,9 +10,11 @@ import {DexScreenerProvider} from "../adapters/dexscreener-provider.mjs";
 import {GeckoTerminalProvider} from "../adapters/geckoterminal-provider.mjs";
 import {HeliusSolanaAdapter} from "../adapters/helius-solana-adapter.mjs";
 import {MarketCollector} from "./index.mjs";
+
 const here=path.dirname(fileURLToPath(import.meta.url));
 const config=JSON.parse(await readFile(path.resolve(here,"../../config/defaults.json"),"utf8"));
 const dataDir=path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data");
+const statusPath=path.join(dataDir,"status","collector.json");
 const rateLimiter=new SourceRateLimiter({dataDir});
 const providerRegistry=new MarketProviderRegistry();
 providerRegistry.register(new DexScreenerProvider({rateLimiter,maxTracked:config.runtime?.dexscreener_tracked_per_run??60}));
@@ -21,8 +24,34 @@ chainRegistry.register(new HeliusSolanaAdapter({apiKey:process.env[config.helius
  requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
 const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport(),dataDir,config});
 const interval=(config.runtime?.collector_interval_seconds??60)*1000;
-let stop=false;process.once("SIGINT",()=>{stop=true;});process.once("SIGTERM",()=>{stop=true;});
+const timestamp=()=>new Date().toISOString();
+let stop=false;
+process.once("SIGINT",()=>{stop=true;});
+process.once("SIGTERM",()=>{stop=true;});
+
+async function persistFailure(error){
+ const code=error?.code??"COLLECTOR_ERROR";
+ const message=typeof error?.message==="string"?error.message:"COLLECTOR_FAILED";
+ const state={process:"collector",status:"ERROR",mode:"PAPER_ONLY",generated_at:timestamp(),
+  last_error:{code,message},retry_in_seconds:Math.round(interval/1000)};
+ await writeJsonAtomic(statusPath,state);
+ return state;
+}
+
+await writeJsonAtomic(statusPath,{process:"collector",status:"STARTING",mode:"PAPER_ONLY",generated_at:timestamp(),
+ provider_ids:providerRegistry.ids(),chain_ids:chainRegistry.list()});
 console.log(JSON.stringify({process:"collector",status:"STARTING",mode:"PAPER_ONLY",provider_ids:providerRegistry.ids(),chain_ids:chainRegistry.list(),
  helius_key_configured:Boolean(process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"])}));
-while(!stop){try{console.log(JSON.stringify(await collector.runOnce()));}catch(e){console.error(JSON.stringify({process:"collector",status:"ERROR",code:e.code??"COLLECTOR_ERROR",message:e.message}));}if(!stop)await new Promise(r=>setTimeout(r,interval));}
+
+while(!stop){
+ try{
+  const result=await collector.runOnce();
+  console.log(JSON.stringify(result));
+ }catch(error){
+  try{console.error(JSON.stringify(await persistFailure(error)));}
+  catch(statusError){console.error(JSON.stringify({process:"collector",status:"ERROR",code:"STATUS_PERSIST_FAILED",message:statusError.message??"STATUS_PERSIST_FAILED"}));}
+ }
+ if(!stop)await new Promise(resolve=>setTimeout(resolve,interval));
+}
+await writeJsonAtomic(statusPath,{process:"collector",status:"STOPPED",mode:"PAPER_ONLY",generated_at:timestamp()});
 console.log(JSON.stringify({process:"collector",status:"STOPPED"}));
