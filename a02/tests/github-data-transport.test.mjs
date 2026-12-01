@@ -114,3 +114,34 @@ test("transport retries GitHub primary rate-limit GET responses",async()=>{
  assert.equal(calls,2);
  assert.equal(delays,1);
 });
+
+
+test("readFile falls back to the immutable Git blob API for Contents API large-file responses",async()=>{
+ const content=JSON.stringify({mode:"PAPER_ONLY",payload:"x".repeat(1024*1024+64)})+"\\n";
+ const blobSha="large-blob-sha";
+ const calls=[];
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async(url)=>{
+  calls.push(url);
+  if(url.includes("/contents/catalog/candidates.json")){
+   return response(200,{type:"file",encoding:"none",content:"",sha:blobSha,size:content.length});
+  }
+  if(url.endsWith("/git/blobs/"+blobSha)){
+   return response(200,{sha:blobSha,encoding:"base64",content:Buffer.from(content,"utf8").toString("base64"),size:Buffer.byteLength(content)});
+  }
+  throw new Error("unexpected URL");
+ }});
+ const result=await client.readFile("catalog/candidates.json");
+ assert.equal(result.content,content);
+ assert.equal(result.blobSha,blobSha);
+ assert.equal(result.contentSha256,sha(content));
+ assert.equal(calls.length,2);
+ assert.ok(calls[1].endsWith("/git/blobs/"+blobSha));
+});
+
+test("readFile rejects an invalid large-file blob response instead of accepting empty data",async()=>{
+ const client=new GitHubDataTransport({token:"test-token",fetchImpl:async(url)=>{
+  if(url.includes("/contents/catalog/candidates.json"))return response(200,{type:"file",encoding:"none",content:"",sha:"large-blob-sha"});
+  return response(200,{sha:"wrong-blob-sha",encoding:"base64",content:"e30="});
+ }});
+ await assert.rejects(client.readFile("catalog/candidates.json"),{code:"GITHUB_BLOB_RESPONSE_INVALID"});
+});
