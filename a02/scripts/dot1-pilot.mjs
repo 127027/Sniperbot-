@@ -3,7 +3,12 @@ import {setTimeout as delay} from "node:timers/promises";
 import {Dot1GitHubTransport} from "../src/adapters/dot1-github-transport.mjs";
 import {Dot1PilotCoordinator,isPilotTerminal} from "../src/runtime/dot1-pilot.mjs";
 const args=process.argv.slice(2);
-if(args.some(x=>x!=="--next"))throw Error("Only --next is supported");
+if(args.length===1&&args[0]==="--help"){
+ console.log("Usage: node scripts/dot1-pilot.mjs [--next]\nOne PAPER_ONLY job, no orders, no Dot 2 dispatch. Reopen to resume. --next starts a new job after a terminal state.");
+ process.exit(0);
+}
+if(args.some(x=>x!=="--next")||args.length>1){console.error("PILOT_ARGUMENT_INVALID");process.exit(2);}
+if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const dataDir=path.resolve(process.cwd(),".a02-data");
 const c=new Dot1PilotCoordinator({transport:new Dot1GitHubTransport(),dataDir});
 const deadline=Date.now()+18*60000;let next=args.includes("--next"),previous="";
@@ -20,8 +25,9 @@ while(Date.now()<deadline){
   // can be resumed from its durable state, never automatically start another.
   const line=JSON.stringify({phase:"RETRY_CHECK",reason:e?.code??"PILOT_ERROR",no_trade:true});
   if(line!==previous){console.log(line);previous=line;}
-  // --next is consumed only by the first attempt, even if it failed.
-  next=false;
+  // Retry --next only if input preparation failed before persisting a new
+  // job. On any ambiguous I/O failure consume it and resume durable state.
+  next=next&&["FRESH_LOCAL_EVIDENCE_REQUIRED","NO_FRESH_MATCHED_CANDIDATES","HOLDINGS_STALE"].includes(e?.code);
  }
  await delay(10000);
 }
