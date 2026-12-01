@@ -124,10 +124,34 @@ export class GitHubDataTransport{
       if(error.status===404)return null;
       throw error;
     }
-    if(data?.type!=="file"||data.encoding!=="base64"||typeof data.content!=="string"||typeof data.sha!=="string"){
-      throw new Error("GITHUB_CONTENT_RESPONSE_INVALID");
+    if(data?.type!=="file"||typeof data.sha!=="string"){
+      const error=new Error("GITHUB_CONTENT_RESPONSE_INVALID");
+      error.code="GITHUB_CONTENT_RESPONSE_INVALID";
+      throw error;
     }
-    const content=Buffer.from(data.content.replace(/\s/g,""),"base64").toString("utf8");
+
+    // GitHub Contents API only returns inline Base64 content for small files.
+    // For blobs above 1 MiB it can return encoding="none" and an empty
+    // content field. Fetch the exact immutable blob SHA through the Git
+    // Database API instead of treating a valid large file as malformed.
+    let content;
+    if(data.encoding==="base64"&&typeof data.content==="string"&&data.content.length>0){
+      content=Buffer.from(data.content.replace(/\s/g,""),"base64").toString("utf8");
+    }else if(data.encoding==="none"||data.content===""){
+      const blob=await this.#request(
+        API_ROOT+"/repos/"+this.repository+"/git/blobs/"+encodeURIComponent(data.sha)
+      );
+      if(blob?.sha!==data.sha||blob.encoding!=="base64"||typeof blob.content!=="string"||!blob.content.length){
+        const error=new Error("GITHUB_BLOB_RESPONSE_INVALID");
+        error.code="GITHUB_BLOB_RESPONSE_INVALID";
+        throw error;
+      }
+      content=Buffer.from(blob.content.replace(/\s/g,""),"base64").toString("utf8");
+    }else{
+      const error=new Error("GITHUB_CONTENT_RESPONSE_INVALID");
+      error.code="GITHUB_CONTENT_RESPONSE_INVALID";
+      throw error;
+    }
     return {path,content,blobSha:data.sha,contentSha256:sha256(content)};
   }
 
