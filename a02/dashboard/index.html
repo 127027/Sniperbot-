@@ -32,8 +32,8 @@ footer{color:#718096;font-size:12px;margin-top:20px}
  <div class="toolbar"><span id="updated" class="muted">Noch nicht geladen</span><button id="refresh">Aktualisieren</button></div>
 </header>
 <div class="grid">
- <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div></div>
- <div class="card"><div class="muted">Paper Engine</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div></div>
+ <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div><div id="collectorError" class="sub"></div></div>
+ <div class="card"><div class="muted">Paper Engine</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div><div id="engineError" class="sub"></div></div>
  <div class="card"><div class="muted">Kandidaten</div><div id="candidateCount" class="value">–</div><div id="catalogStatus" class="sub">Katalog: –</div></div>
  <div class="card"><div class="muted">Datenbranch</div><div id="branchHead" class="value">–</div><div id="codeVersion" class="sub">Codeversion: –</div></div>
 </div>
@@ -70,7 +70,11 @@ async function refresh(){
   const s=await response.json();
   text("updated","Aktualisiert: "+s.generated_at);
   text("collector",s.system.collector_status);text("lastScan","Letzter Scan: "+(s.system.last_scan??"–"));
+  const collectorError=s.runtime.collector?.last_error;
+  text("collectorError",collectorError?"Letzter Fehler: "+collectorError.code:"");
   text("engine",s.system.engine_status);text("positions","Offene Positionen: "+s.portfolio.open_positions);
+  const engineError=s.runtime.engine?.last_error;
+  text("engineError",engineError?"Letzter Fehler: "+engineError.code:"");
   text("candidateCount",s.candidates.count);text("catalogStatus","Katalog: "+s.candidates.status);
   text("branchHead",s.system.data_branch_head);text("codeVersion","Codeversion: "+s.system.code_version);
   text("portfolioMeta","Snapshot: "+(s.portfolio.generated_at??"–")+" · Alter: "+(s.portfolio.age_seconds??"–")+" s · Frisch: "+s.portfolio.fresh);
