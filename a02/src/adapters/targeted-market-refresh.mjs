@@ -23,19 +23,32 @@ function uniqueMatch(rows,match){
  if(found.length!==1)throw Object.assign(Error(found.length?"AMBIGUOUS_POOL_MATCH":"EXACT_POOL_NOT_FOUND"),{code:found.length?"CONFLICT":"NO_MATCH"});
  return found[0];
 }
+// For unresolved discoveries, select a reported pool deterministically only
+// after exact chain/base-contract matching. This is not a safety verdict.
+function pickPool(rows,match,address,liquidity){
+ if(!Array.isArray(rows))throw Object.assign(Error("QUOTE_RESPONSE_INVALID"),{code:"INVALID_RESPONSE"});
+ const found=rows.filter(match).filter(x=>safeAddress(address(x))&&Number.isFinite(asNumber(liquidity(x)))&&asNumber(liquidity(x))>0);
+ if(!found.length)throw Object.assign(Error("POOL_NOT_FOUND"),{code:"NO_MATCH"});
+ found.sort((a,b)=>asNumber(liquidity(b))-asNumber(liquidity(a))||address(a).localeCompare(address(b)));
+ const chosen=found[0],pool=address(chosen);
+ if(found.filter(x=>address(x).toLowerCase()===pool.toLowerCase()).length!==1)throw Object.assign(Error("AMBIGUOUS_POOL_MATCH"),{code:"CONFLICT"});
+ return chosen;
+}
 function extractDex(target,response,url){
- const x=uniqueMatch(response.data,p=>mapDexScreenerChain(p?.chainId)===target.chain_id&&eq(target.chain_id,p?.baseToken?.address,target.contract_address)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
- return point(target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
+ const match=p=>mapDexScreenerChain(p?.chainId)===target.chain_id&&eq(target.chain_id,p?.baseToken?.address,target.contract_address);
+ const x=target.pool_address===null?pickPool(response.data,match,p=>p?.pairAddress,p=>p?.liquidity?.usd):uniqueMatch(response.data,p=>match(p)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
+ return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,x.pairAddress)}:target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
 }
 function extractGecko(target,response,url){
  const included=new Map((Array.isArray(response.data?.included)?response.data.included:[]).map(x=>[x?.id,x]));
- const x=uniqueMatch(response.data?.data,p=>{
+ const match=p=>{
   const network=p?.relationships?.network?.data?.id??String(p?.id??"").split("_")[0];
   const base=included.get(p?.relationships?.base_token?.data?.id)?.attributes?.address;
-  return mapGeckoTerminalChain(network)===target.chain_id&&eq(target.chain_id,base,target.contract_address)&&eq(target.chain_id,p?.attributes?.address,target.pool_address);
- });
+  return mapGeckoTerminalChain(network)===target.chain_id&&eq(target.chain_id,base,target.contract_address);
+ };
+ const x=target.pool_address===null?pickPool(response.data?.data,match,p=>p?.attributes?.address,p=>p?.attributes?.reserve_in_usd):uniqueMatch(response.data?.data,p=>match(p)&&eq(target.chain_id,p?.attributes?.address,target.pool_address));
  const a=x.attributes,t=a.transactions?.m5;
- return point(target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers});
+ return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,a.address)}:target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers});
 }
 export class TargetedMarketRefresh{
  constructor({fetchImpl=globalThis.fetch,rateLimiter,clock=()=>new Date(),maxTargets=3}={}){
@@ -56,19 +69,28 @@ export class TargetedMarketRefresh{
    return {provider_id:provider,status:["RATE_LIMITED","TIMEOUT","NO_MATCH","CONFLICT","INVALID_RESPONSE"].includes(error?.code)?error.code:"UNAVAILABLE",started_at,completed_at:iso(this.clock),request_url,observation:null,reason:error?.code??"REQUEST_FAILED",quota:error?.quota??null};
   }
  }
- async refresh(targets){
+ async refresh(targets){return this.#refresh(targets,false);}
+ async resolveAndRefresh(targets){return this.#refresh(targets,true);}
+ async #refresh(targets,allowUnresolved){
   if(!Array.isArray(targets)||targets.length>this.maxTargets)throw Error("REFRESH_TARGET_COUNT_INVALID");
   const seen=new Set();
   for(const t of targets){
-   if(!t||!safeAddress(t.contract_address)||!safeAddress(t.pool_address)||makeAssetId(t.chain_id,t.contract_address)!==t.asset_id||seen.has(t.asset_id))throw Error("REFRESH_TARGET_IDENTITY_INVALID");
+   if(!t||!safeAddress(t.contract_address)||!(safeAddress(t.pool_address)||(allowUnresolved&&t.pool_address===null))||makeAssetId(t.chain_id,t.contract_address)!==t.asset_id||seen.has(t.asset_id))throw Error("REFRESH_TARGET_IDENTITY_INVALID");
    seen.add(t.asset_id);
   }
   const started_at=iso(this.clock),candidates=[];
   // Bounded total requests; same limiter buckets as the normal collector.
   // Run providers concurrently per asset, assets sequentially.
   for(const t of targets){
-   const attempts=await Promise.all(providers.map(p=>this.#one(t,p)));
-   candidates.push({asset_id:t.asset_id,chain_id:t.chain_id,contract_address:t.contract_address,pool_address:t.pool_address,source_independence:"UNVERIFIED",attempts});
+   let attempts=await Promise.all(providers.map(p=>this.#one(t,p)));
+   let pool=t.pool_address;
+   if(pool===null){
+    const observed=attempts.filter(a=>a.status==="OBSERVED").sort((a,b)=>(b.observation.liquidity_usd??0)-(a.observation.liquidity_usd??0)||a.provider_id.localeCompare(b.provider_id));
+    pool=observed[0]?.observation.pool_address??null;
+    // Do not mix prices from different pools into one evidence series.
+    attempts=attempts.map(a=>a.status==="OBSERVED"&&a.observation.pool_address!==pool?{...a,status:"ALTERNATE_POOL",alternate_pool_address:a.observation.pool_address,observation:null,reason:"DIFFERENT_PROVIDER_POOL"}:a);
+   }
+   candidates.push({asset_id:t.asset_id,chain_id:t.chain_id,contract_address:t.contract_address,pool_address:pool,source_independence:"UNVERIFIED",attempts});
   }
   const generated_at=iso(this.clock),now=Date.parse(generated_at);
   for(const c of candidates){

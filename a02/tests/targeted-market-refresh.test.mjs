@@ -31,3 +31,15 @@ test("reject unsafe and duplicate targets before any network call; unknown chain
  await assert.rejects(r.refresh([{...target,pool_address:"../evil"}]),/IDENTITY/);await assert.rejects(r.refresh([target,target]),/IDENTITY/);await assert.rejects(r.refresh([target,target,target,target]),/COUNT/);
  const u=await r.refresh([{...target,chain_id:"unknown:mainnet",asset_id:"unknown:mainnet:MintA"}]);assert.equal(u.status,"UNAVAILABLE");assert.equal(n,0);assert.ok(u.candidates[0].attempts.every(x=>x.status==="UNSUPPORTED_CHAIN"));
 });
+
+test("discovery with unknown pool resolved from exact chain and base token; alternative pools not mixed",async()=>{
+ const unknown={...target,pool_address:null};
+ const g=structuredClone(gecko);g.data[0].attributes.address="PoolB";g.data[0].attributes.reserve_in_usd="5000";
+ const r=await new TargetedMarketRefresh({clock,fetchImpl:async url=>url.includes("dexscreener")?response([{...dex,baseToken:{address:"Other"},liquidity:{usd:999999}},dex]):response(g)}).resolveAndRefresh([unknown]);
+ assert.equal(r.candidates[0].pool_address,"PoolA");assert.equal(r.counts.fresh_quotes,1);assert.equal(r.candidates[0].attempts[1].status,"ALTERNATE_POOL");assert.equal(r.candidates[0].attempts[1].observation,null);
+});
+test("no pool match stays unresolved, normal exact refresh still rejects null",async()=>{
+ const r=new TargetedMarketRefresh({clock,fetchImpl:async url=>url.includes("dexscreener")?response([]):response({data:[],included:[]})});
+ await assert.rejects(r.refresh([{...target,pool_address:null}]),/IDENTITY/);
+ const u=await r.resolveAndRefresh([{...target,pool_address:null}]);assert.equal(u.candidates[0].pool_address,null);assert.equal(u.status,"UNAVAILABLE");
+});

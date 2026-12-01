@@ -14,9 +14,9 @@ const body=q=>JSON.stringify(q,null,2)+"\n";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function fileOK(f,q,kind){return f&&sha(f.commit)&&sha(f.blob)&&f.path===jobPathV2(q.dot_id,q.run_id,kind)&&typeof f.content==="string"&&blobShaV2(f.content)===f.blob;}
 export class ResearchCoordinatorV2{
- constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID}={}){
+ constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null}={}){
   if(typeof dataDir!=="string"||!dataDir||!channels?.["dot-1"]||Object.keys(channels).some(r=>!ROLES.includes(r)))fail("V2_CONFIG_INVALID");
-  this.channels=channels;this.clock=clock;this.uuid=uuid;
+  this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;
   this.statePath=path.resolve(dataDir,"coordination","research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
  }
  async #save(s){const out={...s,updated_at:iso(this.clock())};await writeJsonAtomic(this.statePath,out);return out;}
@@ -46,18 +46,23 @@ export class ResearchCoordinatorV2{
    }
    this.#stateOK(s);
    if(terminal.has(s.phase))return s;
-   const q=s.job,tr=this.channels[q.dot_id],content=body(q);
+   let q=s.job;const tr=this.channels[q.dot_id];
    if(this.clock()<at(q.created_at))fail("LOCAL_CLOCK_BEFORE_JOB");
    if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
    if(!tr)return this.#patch(s,{phase:"ROLE_NOT_CONNECTED",reason:"ROLE_CHANNEL_NOT_CONFIGURED"});
    if(s.phase==="ROLE_NOT_CONNECTED")s=await this.#patch(s,{phase:"PREPARED",reason:null});
    if(s.phase==="PREPARED"){
     await this.#verifyCompleted(s);await tr.assertReady();await tr.assertAncestor(q.catalog.commit);
+    if(this.enricher&&ROLES.indexOf(q.dot_id)>=2&&!s.enrichment){
+     const enriched=await this.enricher.enrich(q);q=enriched.job;
+     s=await this.#patch(s,{job:q,enrichment:enriched.report});
+    }
+    const content=body(q);
     const f=await tr.publishRequest(q.run_id,content);
     if(!fileOK(f,q,"request")||f.content!==content)fail("REQUEST_RECEIPT_INVALID");
     s=await this.#patch(s,{phase:"REQUEST_READY",request_ref:ref(f,q)});
    }
-   const rr=s.request_ref;
+   const content=body(q),rr=s.request_ref;
    if(!rr||rr.path!==jobPathV2(q.dot_id,q.run_id)||rr.blob!==blobShaV2(content)||!sha(rr.commit))fail("REQUEST_STATE_INVALID");
    const command=eventCommandV2(q.dot_id,q.run_id,rr.commit,rr.blob);
    if(s.phase==="REQUEST_READY"){
@@ -87,7 +92,7 @@ export class ResearchCoordinatorV2{
     const event_receipt={input_commit:rr.commit,input_blob:rr.blob,source_comment_id:s.comment_id},accepted_at=iso(this.clock());
     const v=validateResearchResultV2(q,r,event_receipt,at(accepted_at));
     if(!v.valid)return this.#patch(s,{phase:"REJECTED",errors:v.errors});
-    s=await this.#patch(s,{phase:"RESULT_READY",accepted:{request_ref:rr,result_ref:ref(pinned,q),event_receipt,accepted_at,run_status:r.run_status,report:r.self_report}});
+    s=await this.#patch(s,{phase:"RESULT_READY",accepted:{request_ref:rr,result_ref:ref(pinned,q),event_receipt,accepted_at,run_status:r.run_status,report:r.self_report,...(s.enrichment?{enrichment:s.enrichment}:{})}});
    }
    if(s.phase==="RESULT_READY"){
     const a=s.accepted;if(!a||!same(a.request_ref,rr))fail("ACCEPTED_STATE_INVALID");

@@ -152,3 +152,14 @@ test("V2 transport checks ancestry and restricts event to configured role",async
  await assert.rejects(divergent.assertAncestor(hash,desc),/COMMIT_NOT_DATA_ANCESTOR/);
  assert.throws(()=>new ResearchGitHubTransportV2({token:"fixture",role:"dot-2"}),/V2_CHANNEL_REQUIRED/);
 });
+
+import {ResearchEnricherV2} from "../src/runtime/research-enrichment-v2.mjs";
+test("enrichment prioritizes newly discovered assets, preserves identity and TTL, does not invent evidence",async()=>{
+ const q2=next(result(job()),2,40).job;
+ const d={asset_id:chain+":MintB",chain_id:chain,contract_address:"MintB",pool_address:null,thesis:"fixture discovery",research:[evidence("SUPPORTED",50)]};
+ const q3=next(result(q2,{assessment:"DISCOVERY_LEAD",discoveries:[d],s:60}),3,70).job;
+ const fake={maxTargets:1,async resolveAndRefresh(targets){assert.equal(targets[0].asset_id,d.asset_id);const p={...point("dexscreener",71),contract_address:"MintB",pool_address:"PoolB",source_url:"https://example.test/quote"};return {mode:"PAPER_ONLY",no_trade:true,candidates:[{...targets[0],pool_address:"PoolB",attempts:[{status:"OBSERVED",provider_id:"dexscreener",request_url:p.source_url,observation:p}]}]};}};
+ const e=await new ResearchEnricherV2({refresher:fake,clock:()=>now+73000}).enrich(q3);
+ assert.equal(e.job.created_at,t(73));assert.equal(e.job.expires_at,q3.expires_at);assert.equal(e.job.candidates[1].identity_status,"UNCONFIRMED");assert.equal(e.job.candidates[1].pool_address,"PoolB");assert.equal(e.job.candidates[1].source_series.length,1);assert.ok(!e.job.candidates[1].missing_fields.includes("LOCAL_MARKET_EVIDENCE_REQUIRED"));assert.ok(e.job.candidates[1].missing_fields.includes("POOL_PROVIDER_RESOLVED_NOT_ONCHAIN"));
+ assert.deepEqual(e.report.updated,[d.asset_id]);
+});
