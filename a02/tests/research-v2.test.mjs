@@ -50,3 +50,28 @@ test("wrong role, false risk pass, forged predecessor and incomplete coverage re
  r4.r.results[0].risk.holder_coverage="PASS";assert.ok(!validateResearchResultV2(q4,r4.r,r4.eventReceipt,now+121000).valid);
  q4.predecessors[1].dot_id="dot-1";assert.ok(!validateResearchJobV2(q4).valid);
 });
+
+import {buildInitialResearchJobV2} from "../src/runtime/research-input-v2.mjs";
+const pinned=data=>{const content=JSON.stringify(data);return{content,commit:hash,blob:blobShaV2(content)};};
+function initialFixture(){
+ const c=structuredClone(candidate),catalogFile=pinned({mode:"PAPER_ONLY",schema_version:"1.0.0",candidates:[{asset_id:c.asset_id,chain_id:chain,contract_address:"MintA",identity_status:"TECHNICALLY_VERIFIED",market_history:c.source_series.flatMap(s=>s.points.slice(0,2))}]}),holdingsFile=pinned({mode:"PAPER_ONLY",schema_version:"1.0.0",generated_at:t(-30),positions:[]});
+ const e={schema_version:"a02.targeted-market-evidence.v1",mode:"PAPER_ONLY",no_trade:true,dispatch_status:"NOT_DISPATCHED",status:"SUCCESS",generated_at:t(-5),candidates:[{asset_id:c.asset_id,chain_id:chain,contract_address:"MintA",pool_address:"PoolA",attempts:c.source_series.map(s=>({provider_id:s.provider_id,status:"OBSERVED",request_url:"https://example.test/quote",observation:{...s.points.at(-1),source_url:"https://example.test/quote"}}))}]};
+ return {catalogFile,holdingsFile,evidence:e,nowMs:now,runId:run(1),cycleId:cycle};
+}
+test("initial builder retains both real provider series and canonical identity",()=>{
+ const f=initialFixture(),b=buildInitialResearchJobV2(f);
+ assert.equal(b.job.candidates[0].identity_status,"TECHNICALLY_VERIFIED");assert.equal(b.job.candidates[0].source_series.length,2);
+ assert.ok(b.job.candidates[0].source_series.every(s=>s.points.length===3&&s.points.every(p=>p.source_id===s.provider_id&&p.pool_address==="PoolA")));
+ assert.ok(b.job.candidates[0].missing_fields.includes("SOURCE_INDEPENDENCE_UNVERIFIED"));
+});
+test("initial builder separates missing provider evidence and rejects stale or thin pools",()=>{
+ const f=initialFixture();f.evidence.candidates[0].attempts[1].status="UNAVAILABLE";
+ const b=buildInitialResearchJobV2(f);assert.equal(b.job.candidates[0].source_series.length,1);assert.ok(b.job.candidates[0].missing_fields.includes("SECOND_LOCAL_PROVIDER_MISSING"));
+ assert.throws(()=>buildInitialResearchJobV2({...f,nowMs:now+121000}),/LOCAL_EVIDENCE_STALE/);
+ f.evidence.candidates[0].attempts[0].observation.liquidity_usd=9;
+ assert.throws(()=>buildInitialResearchJobV2(f),/NO_FRESH_MATCHED/);
+});
+test("malformed missing-fields does not crash validator",()=>{
+ const q=job();q.candidates[0].source_series=[];q.candidates[0].missing_fields=null;assert.equal(validateResearchJobV2(q).valid,false);
+ const f=result(job());f.r.results[0].status="COMPLETE";f.r.results[0].missing_fields=null;f.r.results[0].research=[evidence("SUPPORTED")];assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+40000).valid,false);
+});

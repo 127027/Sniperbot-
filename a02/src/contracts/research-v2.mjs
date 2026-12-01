@@ -60,7 +60,7 @@ function candidateErrors(c,created){
    prior=at(p.observed_at);
   }
  }
- if(!c.source_series.length)check(e,c.missing_fields.includes("LOCAL_MARKET_EVIDENCE_REQUIRED"),"MISSING_MARKET_EVIDENCE_NOT_DECLARED");
+ if(!c.source_series.length)check(e,Array.isArray(c.missing_fields)&&c.missing_fields.includes("LOCAL_MARKET_EVIDENCE_REQUIRED"),"MISSING_MARKET_EVIDENCE_NOT_DECLARED");
  return e;
 }
 const reqKeys=["schema_version","mode","purpose","no_trade","dot_id","run_id","cycle_id","created_at","expires_at","catalog","predecessors","candidates","open_asset_ids"];
@@ -120,7 +120,7 @@ export function validateResearchResultV2(q,r,receipt,now=Date.now()){
   researchAttempts+=x.research.length;const ok=x.research.every(z=>checkEvidence(z,q,r));check(e,ok,"RESEARCH_INVALID");
   const hasSupport=ok&&x.research.some(z=>z.status==="SUPPORTED"),hasConflict=ok&&x.research.some(z=>z.status==="CONFLICT");
   if(hasSupport)supported++;
-  if(x.status==="COMPLETE")check(e,hasSupport&&!hasConflict&&x.missing_fields.length===0,"COMPLETE_WITHOUT_RESEARCH");
+  if(x.status==="COMPLETE")check(e,hasSupport&&!hasConflict&&Array.isArray(x.missing_fields)&&x.missing_fields.length===0,"COMPLETE_WITHOUT_RESEARCH");
   // A local quantitative lead remains a legitimate PARTIAL result even
   // if no Work web fetch succeeded. Never label it externally verified.
   if(x.assessment==="EARLY_MOMENTUM")check(e,c.source_series.length>0&&x.status!=="FAILED","LEAD_WITHOUT_MARKET_EVIDENCE");
