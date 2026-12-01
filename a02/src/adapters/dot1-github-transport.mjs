@@ -14,8 +14,12 @@ function sha(x){if(typeof x!=="string"||!SHA.test(x))throw error("GIT_SHA_INVALI
 function decode(data,expected){
  if(data?.encoding!=="base64"||typeof data.content!=="string")throw error("GIT_CONTENT_ENCODING_INVALID");
  const b64=data.content.replace(/\s/g,"");
- if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64))throw error("GIT_BASE64_INVALID");
- const bytes=Buffer.from(b64,"base64"),text=bytes.toString("utf8");
+ // Avoid a repeated-group regex over multi-megabyte Git blobs: V8 can
+ // exhaust its RegExp stack. Decode and require canonical round-trip bytes
+ // instead (also rejects invalid characters, padding and ignored suffixes).
+ const bytes=Buffer.from(b64,"base64");
+ if(bytes.toString("base64")!==b64)throw error("GIT_BASE64_INVALID");
+ const text=bytes.toString("utf8");
  if(!Buffer.from(text,"utf8").equals(bytes)||gitBlobSha(text)!==expected)throw error("GIT_BLOB_HASH_MISMATCH");
  return text;
 }

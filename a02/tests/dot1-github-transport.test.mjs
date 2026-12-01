@@ -30,3 +30,22 @@ test("validates actual GitHub author and unchanged comment; rejects duplicate ma
  const bad=new Dot1GitHubTransport({token:"fixture",fetchImpl:async()=>res({...comment,user:{login:"someone",type:"User"}})});
  await assert.rejects(bad.verifyComment(1,body),/RECEIPT/);
 });
+
+test("large real-size catalog blob decodes without RegExp stack overflow",async()=>{
+ const content='{"fixture":"'+"x".repeat(14410598-14)+'"}';
+ const hash=gitBlobSha(content),catalogPath="catalog/candidates.json";
+ const tr=new Dot1GitHubTransport({token:"fixture",fetchImpl:async url=>{
+  if(url.endsWith("/git/ref/heads/r32-data"))return res({object:{sha:head}});
+  if(url===root+"/contents/"+catalogPath+"?ref="+head)return res({type:"file",path:catalogPath,sha:hash,encoding:"none",content:""});
+  if(url===root+"/git/blobs/"+hash)return res({sha:hash,encoding:"base64",content:Buffer.from(content).toString("base64")});
+  throw Error("unexpected");
+ }});
+ const f=await tr.catalog();
+ assert.equal(f.blob,hash);assert.equal(f.content,content);
+});
+test("canonical base64 check rejects invalid alphabet, truncated or excess padding and noncanonical pad bits",async()=>{
+ for(const encoded of ["eA==!","eA","eA===","eB=="]){
+  const tr=new Dot1GitHubTransport({token:"fixture",fetchImpl:async url=>url.endsWith("/git/ref/heads/r32-data")?res({object:{sha:head}}):res({type:"file",path:"catalog/candidates.json",sha:gitBlobSha("x"),encoding:"base64",content:encoded})});
+  await assert.rejects(tr.catalog(),/GIT_BASE64_INVALID/);
+ }
+});

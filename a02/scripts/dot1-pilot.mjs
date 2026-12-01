@@ -23,7 +23,7 @@ while(Date.now()<deadline){
  }catch(e){
   // Do not expose token, response body or stack trace. A failed next attempt
   // can be resumed from its durable state, never automatically start another.
-  const line=JSON.stringify({phase:"RETRY_CHECK",reason:e?.code??"PILOT_ERROR",no_trade:true});
+  const line=JSON.stringify({phase:"RETRY_CHECK",reason:e?.code??(e instanceof RangeError?"PILOT_RANGE_ERROR":e instanceof SyntaxError?"PILOT_SYNTAX_ERROR":e instanceof TypeError?"PILOT_TYPE_ERROR":"PILOT_ERROR"),no_trade:true});
   if(line!==previous){console.log(line);previous=line;}
   // Retry --next only if input preparation failed before persisting a new
   // job. On any ambiguous I/O failure consume it and resume durable state.
