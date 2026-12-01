@@ -1,46 +1,33 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Sniperbot A02 - Core Validation
+title Sniperbot A02 - One Click Start
 
 echo.
 echo ==========================================
-echo   SNIPERBOT A02 - CORE VALIDATION
+echo   SNIPERBOT A02 - ONE CLICK START
 echo   Mode: PAPER_ONLY
 echo ==========================================
 echo.
-echo This release contains the A02 core and offline tests.
-echo It does NOT start an autonomous bot or trading process.
+echo Starting validation and runtime supervisor...
+echo Keep the Collector, Paper Engine and Dashboard windows open.
 echo.
 
-where node >nul 2>nul
+where powershell.exe >nul 2>nul
 if errorlevel 1 (
-  echo ERROR: Node.js 22 or newer is required.
-  echo Install Node.js 22 LTS, then run this file again.
+  echo ERROR: Windows PowerShell 5.1 is required.
   pause
   exit /b 1
 )
 
-node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)"
-if errorlevel 1 (
-  echo ERROR: Node.js 22 or newer is required.
-  node --version
-  pause
-  exit /b 1
-)
-
-echo Node version:
-node --version
-echo.
-echo Running offline tests...
-call npm test
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start-runtime.ps1"
 set "RESULT=%ERRORLEVEL%"
 
 echo.
 if "%RESULT%"=="0" (
-  echo PASS: A02 offline test suite completed successfully.
+  echo Sniperbot startup completed.
 ) else (
-  echo FAIL: A02 offline test suite returned exit code %RESULT%.
+  echo Sniperbot startup failed. Read the error above.
 )
 echo.
 pause
