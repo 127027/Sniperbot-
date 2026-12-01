@@ -1,0 +1,80 @@
+// Bounded, read-only quote refresh. Same exact asset + pool on each provider.
+// Distinct provider names are not proof of independent underlying data.
+import {makeAssetId,normalizeContractAddress} from "../core/index.mjs";
+import {validateMarketPoint} from "../contracts/index.mjs";
+import {PROVIDER_CHAIN_MAPS,mapDexScreenerChain,mapGeckoTerminalChain} from "./chain-mapping.mjs";
+import {requestJson,asNumber,asInteger} from "./provider-http.mjs";
+const providers=["dexscreener","geckoterminal"];
+const safeAddress=x=>typeof x==="string"&&/^[A-Za-z0-9_:-]{1,256}$/.test(x);
+const iso=clock=>new Date(clock()).toISOString();
+const eq=(chain,a,b)=>typeof a==="string"&&typeof b==="string"&&normalizeContractAddress(chain,a)===normalizeContractAddress(chain,b);
+const slug=(provider,chain)=>Object.keys(PROVIDER_CHAIN_MAPS[provider]).find(k=>PROVIDER_CHAIN_MAPS[provider][k]===chain);
+const optional=(key,v)=>v===null||v===undefined?{}:{[key]:v};
+function point(target,source,response,url,raw){
+ const price=asNumber(raw.price),buys=asInteger(raw.buys),sells=asInteger(raw.sells);
+ const result={chain_id:target.chain_id,contract_address:target.contract_address,pool_address:target.pool_address,source_id:source,source_url:url,observed_at:response.requested_at,received_at:response.received_at,price_usd:price,
+ ...optional("liquidity_usd",asNumber(raw.liquidity)),...optional("volume_5m_usd",asNumber(raw.volume5)),...optional("volume_1h_usd",asNumber(raw.volume1h)),...optional("buys_5m",buys),...optional("sells_5m",sells),...optional("unique_buyers_5m",asInteger(raw.buyers)),...optional("unique_sellers_5m",asInteger(raw.sellers)),...(buys!==null&&sells!==null?{transactions_5m:buys+sells}:{}),data_quality:{observation_time_basis:"REQUEST_STARTED_AT"}};
+ if(validateMarketPoint(result).length)throw Object.assign(Error("QUOTE_FIELDS_INVALID"),{code:"INVALID_RESPONSE"});
+ return result;
+}
+function uniqueMatch(rows,match){
+ if(!Array.isArray(rows))throw Object.assign(Error("QUOTE_RESPONSE_INVALID"),{code:"INVALID_RESPONSE"});
+ const found=rows.filter(match);
+ if(found.length!==1)throw Object.assign(Error(found.length?"AMBIGUOUS_POOL_MATCH":"EXACT_POOL_NOT_FOUND"),{code:found.length?"CONFLICT":"NO_MATCH"});
+ return found[0];
+}
+function extractDex(target,response,url){
+ const x=uniqueMatch(response.data,p=>mapDexScreenerChain(p?.chainId)===target.chain_id&&eq(target.chain_id,p?.baseToken?.address,target.contract_address)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
+ return point(target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
+}
+function extractGecko(target,response,url){
+ const included=new Map((Array.isArray(response.data?.included)?response.data.included:[]).map(x=>[x?.id,x]));
+ const x=uniqueMatch(response.data?.data,p=>{
+  const network=p?.relationships?.network?.data?.id??String(p?.id??"").split("_")[0];
+  const base=included.get(p?.relationships?.base_token?.data?.id)?.attributes?.address;
+  return mapGeckoTerminalChain(network)===target.chain_id&&eq(target.chain_id,base,target.contract_address)&&eq(target.chain_id,p?.attributes?.address,target.pool_address);
+ });
+ const a=x.attributes,t=a.transactions?.m5;
+ return point(target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers});
+}
+export class TargetedMarketRefresh{
+ constructor({fetchImpl=globalThis.fetch,rateLimiter,clock=()=>new Date(),maxTargets=3}={}){
+  if(!Number.isSafeInteger(maxTargets)||maxTargets<1||maxTargets>3)throw Error("REFRESH_LIMIT_INVALID");
+  this.fetchImpl=fetchImpl;this.rateLimiter=rateLimiter;this.clock=clock;this.maxTargets=maxTargets;
+ }
+ async #one(target,provider){
+  const network=slug(provider,target.chain_id),started_at=iso(this.clock);
+  if(!network)return {provider_id:provider,status:"UNSUPPORTED_CHAIN",started_at,completed_at:iso(this.clock),request_url:null,observation:null,reason:"CHAIN_MAPPING_MISSING"};
+  const addr=encodeURIComponent(target.contract_address);
+  const dex=provider==="dexscreener";
+  const request_url=dex?"https://api.dexscreener.com/tokens/v1/"+network+"/"+addr:"https://api.geckoterminal.com/api/v2/networks/"+network+"/tokens/"+addr+"/pools?include=base_token,quote_token,network,dex";
+  try{
+   const response=await requestJson({url:request_url,fetchImpl:this.fetchImpl,rateLimiter:this.rateLimiter,sourceId:dex?"dexscreener:tokens":"geckoterminal:public",limitPerMinute:dex?250:8,timeoutMs:dex?10000:12000,headers:dex?{}:{accept:"application/json;version=20230203"},clock:this.clock});
+   const observation=dex?extractDex(target,response,request_url):extractGecko(target,response,request_url);
+   return {provider_id:provider,status:"OBSERVED",started_at,completed_at:iso(this.clock),request_url,observation,reason:null,quota:response.quota};
+  }catch(error){
+   return {provider_id:provider,status:["RATE_LIMITED","TIMEOUT","NO_MATCH","CONFLICT","INVALID_RESPONSE"].includes(error?.code)?error.code:"UNAVAILABLE",started_at,completed_at:iso(this.clock),request_url,observation:null,reason:error?.code??"REQUEST_FAILED",quota:error?.quota??null};
+  }
+ }
+ async refresh(targets){
+  if(!Array.isArray(targets)||targets.length>this.maxTargets)throw Error("REFRESH_TARGET_COUNT_INVALID");
+  const seen=new Set();
+  for(const t of targets){
+   if(!t||!safeAddress(t.contract_address)||!safeAddress(t.pool_address)||makeAssetId(t.chain_id,t.contract_address)!==t.asset_id||seen.has(t.asset_id))throw Error("REFRESH_TARGET_IDENTITY_INVALID");
+   seen.add(t.asset_id);
+  }
+  const started_at=iso(this.clock),candidates=[];
+  // Bounded total requests; same limiter buckets as the normal collector.
+  // Run providers concurrently per asset, assets sequentially.
+  for(const t of targets){
+   const attempts=await Promise.all(providers.map(p=>this.#one(t,p)));
+   candidates.push({asset_id:t.asset_id,chain_id:t.chain_id,contract_address:t.contract_address,pool_address:t.pool_address,source_independence:"UNVERIFIED",attempts});
+  }
+  const generated_at=iso(this.clock),now=Date.parse(generated_at);
+  for(const c of candidates){
+   c.fresh_provider_count=c.attempts.filter(a=>a.status==="OBSERVED"&&now-Date.parse(a.observation.observed_at)>=0&&now-Date.parse(a.observation.observed_at)<=300000&&Date.parse(a.observation.received_at)<=now).length;
+   c.status=c.fresh_provider_count===2?"TWO_PROVIDERS":c.fresh_provider_count===1?"ONE_PROVIDER":"NO_FRESH_QUOTE";
+  }
+  return {schema_version:"a02.targeted-market-evidence.v1",mode:"PAPER_ONLY",no_trade:true,dispatch_status:"NOT_DISPATCHED",started_at,generated_at,status:!candidates.length?"EMPTY":candidates.every(c=>c.fresh_provider_count===2)?"SUCCESS":candidates.some(c=>c.fresh_provider_count>0)?"PARTIAL":"UNAVAILABLE",counts:{targets:candidates.length,provider_checks:candidates.length*2,fresh_quotes:candidates.reduce((n,c)=>n+c.fresh_provider_count,0),two_providers:candidates.filter(c=>c.fresh_provider_count===2).length,zero_providers:candidates.filter(c=>c.fresh_provider_count===0).length},candidates};
+ }
+}

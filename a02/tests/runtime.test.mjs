@@ -145,3 +145,16 @@ test("collector writes a full local opportunity screen and never dispatches a pr
   assert.equal(preview.dispatch_status,"NOT_DISPATCHED");assert.equal(preview.no_trade,true);assert.equal(preview.candidate_count,1);assert.equal(tr.writes.length,1);assert.equal(tr.writes[0].path,"catalog/candidates.json");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("targeted refresh is isolated from canonical writes and failure is visible",async()=>{
+ const dir=await temp();try{
+  const tr=fakeTransport(),registry=new MarketProviderRegistry();
+  registry.register({providerId:"fixture-market",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintA",source_id:"fixture-market",pool_address:"PoolA",observed_at:"2026-11-30T10:00:00.000Z",price_usd:1,liquidity_usd:1000,volume_5m_usd:50,buys_5m:4,sells_5m:1}];}});
+  let seen;
+  const refresher={maxTargets:3,async refresh(targets){seen=targets;throw Error("fixture unavailable");}};
+  const r=await new MarketCollector({providerRegistry:registry,transport:tr,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:05.000Z"),opportunityRefresher:refresher}).runOnce();
+  assert.equal(seen.length,1);assert.equal(seen[0].pool_address,"PoolA");assert.equal(r.opportunity_screen.status,"SCREENED");assert.equal(r.opportunity_screen.live_refresh.status,"ERROR");assert.equal(tr.writes.length,1);
+  const f=JSON.parse(await readScreenFile(path.join(dir,"opportunities","live-evidence.json"),"utf8"));
+  assert.equal(f.status,"ERROR");assert.equal(f.no_trade,true);assert.deepEqual(f.candidates,[]);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

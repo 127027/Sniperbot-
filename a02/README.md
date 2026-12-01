@@ -45,3 +45,5 @@ See `docs/A02-INTERFACE-CONTRACT.md` and `docs/A02-ETAPPE-A-UEBERGABE.md` for th
 
 ### Local opportunity screening (PAPER_ONLY)
 Every collector pass writes `.a02-data/opportunities/screen.json` (whole available catalog) and `preview.json` (bounded source-separated evidence preview). Collector status includes `opportunity_screen` counts. A preview is NOT_DISPATCHED, not a Dot result or BUY. Missing/stale data remains in the refresh lane. Source count does not establish independent upstream sources. No extra API calls, event dispatch or trading is enabled by this step.
+
+Targeted refresh: up to three selected assets are re-queried using the existing DexScreener/GeckoTerminal quota buckets. Exact chain + contract + pool is required. Results are stored in `.a02-data/opportunities/live-evidence.json` with separate provider outcomes. This local file is not a dispatched job, does not certify source independence and cannot authorize trades.

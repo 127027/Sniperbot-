@@ -55,10 +55,11 @@ function guardHolderEvidence(candidate,now,maxAgeSeconds=900){
 }
 
 export class MarketCollector{
- constructor({providerRegistry,chainRegistry,transport,dataDir,config={},clock=()=>new Date()}={}){
+ constructor({providerRegistry,chainRegistry,transport,dataDir,config={},clock=()=>new Date(),opportunityRefresher=null}={}){
   if(!providerRegistry||typeof providerRegistry.list!=="function")throw new TypeError("PROVIDER_REGISTRY_REQUIRED");
   if(!transport||typeof transport.readFile!=="function"||typeof transport.writeLocalFile!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
   if(typeof dataDir!=="string"||!dataDir.trim())throw new TypeError("DATA_DIRECTORY_REQUIRED");
+  this.opportunityRefresher=opportunityRefresher;
   this.providerRegistry=providerRegistry;this.chainRegistry=chainRegistry??{get:()=>null};this.transport=transport;
   this.dataDir=path.resolve(dataDir);this.config=config;this.clock=clock;this.chainChecksThisRun=0;this.chainQuotaEvents=[];
   this.index=new ShardedIndex(path.join(this.dataDir,"index"));
@@ -198,10 +199,28 @@ export class MarketCollector{
    await writeJsonAtomic(path.join(this.dataDir,"opportunities","screen.json"),screen);
    await writeJsonAtomic(path.join(this.dataDir,"opportunities","preview.json"),{...evidence,dispatch_status:"NOT_DISPATCHED",selection:preview});
    opportunityScreen={status:"SCREENED",generated_at:screen.generated_at,counts:screen.counts,preview_count:preview.selected.length,dispatch_status:"NOT_DISPATCHED",global_market_coverage:"UNKNOWN"};
+   if(this.opportunityRefresher){
+    const livePath=path.join(this.dataDir,"opportunities","live-evidence.json");
+    // Invalidate previous success before new network calls.
+    await writeJsonAtomic(livePath,{mode:"PAPER_ONLY",no_trade:true,status:"REFRESHING",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",candidates:[]});
+    try{
+     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets});
+     const rows=new Map(screen.rows.map(row=>[row.asset_id,row]));
+     const targets=chosen.selected.map(id=>{const row=rows.get(id);return {asset_id:id,chain_id:row.chain_id,contract_address:row.contract_address,pool_address:row.pool_address};});
+     const refreshed=await this.opportunityRefresher.refresh(targets);
+     await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen});
+     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts};
+    }catch(error){
+     const failed={mode:"PAPER_ONLY",no_trade:true,status:"ERROR",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",reason:error?.code??"REFRESH_FAILED",candidates:[]};
+     await writeJsonAtomic(livePath,failed);
+     opportunityScreen.live_refresh={status:failed.status,generated_at:failed.generated_at,reason:failed.reason};
+    }
+   }else opportunityScreen.live_refresh={status:"NOT_CONFIGURED"};
   }catch(error){
    opportunityScreen={status:"ERROR",generated_at:nowIso(this.clock),reason:error?.code??error?.message??"SCREEN_FAILED",dispatch_status:"NOT_DISPATCHED"};
    // A previous preview must never be treated as a fresh successful scan.
    await writeJsonAtomic(path.join(this.dataDir,"opportunities","preview.json"),{mode:"PAPER_ONLY",no_trade:true,...opportunityScreen,candidates:[]}).catch(()=>{});
+   await writeJsonAtomic(path.join(this.dataDir,"opportunities","live-evidence.json"),{mode:"PAPER_ONLY",no_trade:true,...opportunityScreen,candidates:[]}).catch(()=>{});
   }
   const errorStates=new Set(["FAILED","UNAVAILABLE","TIMEOUT","RATE_LIMITED","INVALID_RESPONSE","NOT_CONFIGURED"]);
   const failed=providerResults.some(p=>errorStates.has(p.status)),partial=providerResults.some(p=>p.status==="PARTIAL");
