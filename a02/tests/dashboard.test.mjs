@@ -50,3 +50,14 @@ test("dashboard exposes local pilot receipt separately from absent canonical fee
   assert.equal(state.pilot.status,"ACCEPTED_PARTIAL");assert.equal(state.pilot.lead_count,1);assert.equal(state.pilot.actionable,false);assert.equal(state.feeds[0].status,"MISSING");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("dashboard distinguishes accepted V2 partial result from an unconnected expired role",async()=>{
+ const dir=await temp();try{
+ const transport={async readFile(p){const v=p==="catalog/candidates.json"?catalog:p==="portfolio/holdings.json"?holdings:null;return v?{content:JSON.stringify(v)}:null;},async getBranchHead(){return"head";}};
+ const s={schema_version:"a02.coordinator.v2",mode:"PAPER_ONLY",no_trade:true,trade_status:"BLOCKED_RESEARCH_PILOT",cycle_id:"cycle",phase:"ROLE_NOT_CONNECTED",job:{dot_id:"dot-3",run_id:"r3",cycle_id:"cycle",expires_at:"2026-11-30T09:59:00.000Z",candidates:[]},completed:["dot-1","dot-2"].map((dot_id,i)=>({result_ref:{dot_id,run_id:"r"+i},run_status:"PARTIAL",report:{processed_count:3,input_count:3,discovery_count:i*2,research_attempts:6,research_supported_assets:0}})),deferred_discoveries:[]};
+ await writeJsonAtomic(path.join(dir,"coordination","research-v2-state.json"),s);
+ const service=new DashboardService({transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z"),cacheMs:0});
+ const state=await service.getState();assert.equal(state.research.roles[0].status,"ACCEPTED");assert.equal(state.research.roles[1].run_status,"PARTIAL");assert.equal(state.research.roles[1].report.discovery_count,2);assert.equal(state.research.roles[2].status,"EXPIRED");assert.equal(state.research.actionable,false);assert.equal(state.feeds[0].status,"MISSING");
+ s.completed.reverse();await writeJsonAtomic(path.join(dir,"coordination","research-v2-state.json"),s);assert.equal((await service.getState()).research.status,"INVALID");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
