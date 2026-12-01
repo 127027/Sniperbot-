@@ -25,18 +25,18 @@ function uniqueMatch(rows,match){
 }
 // For unresolved discoveries, select a reported pool deterministically only
 // after exact chain/base-contract matching. This is not a safety verdict.
-function pickPool(rows,match,address,liquidity){
+function pickPool(rows,match,address,liquidity,chain){
  if(!Array.isArray(rows))throw Object.assign(Error("QUOTE_RESPONSE_INVALID"),{code:"INVALID_RESPONSE"});
  const found=rows.filter(match).filter(x=>safeAddress(address(x))&&Number.isFinite(asNumber(liquidity(x)))&&asNumber(liquidity(x))>0);
  if(!found.length)throw Object.assign(Error("POOL_NOT_FOUND"),{code:"NO_MATCH"});
  found.sort((a,b)=>asNumber(liquidity(b))-asNumber(liquidity(a))||address(a).localeCompare(address(b)));
  const chosen=found[0],pool=address(chosen);
- if(found.filter(x=>address(x).toLowerCase()===pool.toLowerCase()).length!==1)throw Object.assign(Error("AMBIGUOUS_POOL_MATCH"),{code:"CONFLICT"});
+ if(found.filter(x=>eq(chain,address(x),pool)).length!==1)throw Object.assign(Error("AMBIGUOUS_POOL_MATCH"),{code:"CONFLICT"});
  return chosen;
 }
 function extractDex(target,response,url){
  const match=p=>mapDexScreenerChain(p?.chainId)===target.chain_id&&eq(target.chain_id,p?.baseToken?.address,target.contract_address);
- const x=target.pool_address===null?pickPool(response.data,match,p=>p?.pairAddress,p=>p?.liquidity?.usd):uniqueMatch(response.data,p=>match(p)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
+ const x=target.pool_address===null?pickPool(response.data,match,p=>p?.pairAddress,p=>p?.liquidity?.usd,target.chain_id):uniqueMatch(response.data,p=>match(p)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
  return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,x.pairAddress)}:target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
 }
 function extractGecko(target,response,url){
@@ -46,7 +46,7 @@ function extractGecko(target,response,url){
   const base=included.get(p?.relationships?.base_token?.data?.id)?.attributes?.address;
   return mapGeckoTerminalChain(network)===target.chain_id&&eq(target.chain_id,base,target.contract_address);
  };
- const x=target.pool_address===null?pickPool(response.data?.data,match,p=>p?.attributes?.address,p=>p?.attributes?.reserve_in_usd):uniqueMatch(response.data?.data,p=>match(p)&&eq(target.chain_id,p?.attributes?.address,target.pool_address));
+ const x=target.pool_address===null?pickPool(response.data?.data,match,p=>p?.attributes?.address,p=>p?.attributes?.reserve_in_usd,target.chain_id):uniqueMatch(response.data?.data,p=>match(p)&&eq(target.chain_id,p?.attributes?.address,target.pool_address));
  const a=x.attributes,t=a.transactions?.m5;
  return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,a.address)}:target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers});
 }
