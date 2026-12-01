@@ -67,8 +67,8 @@ export class GeckoTerminalProvider{
     };
     try{consume(await get(BASE+"/networks/new_pools?page=1&include=base_token,quote_token,network,dex"));}
     catch(error){firstError=error;report.issues.push("DISCOVERY:"+(error.code??"FAILED"));if(!tracked_candidates.length)throw error;}
-    const tracked=selectTracking({candidates:tracked_candidates,providerId:this.providerId,exclude:new Set(best.keys()),limit:this.maxTracked,chainMap:this.chainMap});
-    report.tracking={eligible:tracked.eligible,deferred:tracked.deferred,attempted:[],covered:[]};
+    const tracked=selectTracking({candidates:tracked_candidates,providerId:this.providerId,exclude:new Set(best.keys()),limit:this.maxTracked,chainMap:this.chainMap,nowMs:Date.parse(isoNow(this.clock))});
+    report.tracking={eligible:tracked.eligible,deferred:tracked.deferred,priority_selected:tracked.priority_selected,rotation_selected:tracked.rotation_selected,attempted:[],covered:[]};
     for(const item of tracked.selected){
       report.tracking.attempted.push({asset_id:item.asset_id,attempted_at:isoNow(this.clock)});
       try{consume(await get(BASE+"/networks/"+encodeURIComponent(item.rawChain)+"/tokens/"+encodeURIComponent(item.address)+"/pools?include=base_token,quote_token,network,dex"),item);}

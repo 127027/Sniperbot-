@@ -41,8 +41,8 @@ export class DexScreenerProvider{
       if(seen.has(key))continue;seen.add(key);profiles.push({rawChain,chainId,address});
     }
     const selected=profiles.slice(0,this.maxProfiles);report.profiles_used=selected.length;
-    const tracked=selectTracking({candidates:tracked_candidates,providerId:this.providerId,exclude:new Set(selected.map(x=>x.chainId+":"+comparableAddress(x.chainId,x.address))),limit:this.maxTracked,chainMap:this.chainMap});
-    report.tracking={eligible:tracked.eligible,deferred:tracked.deferred,attempted:[],covered:[]};
+    const tracked=selectTracking({candidates:tracked_candidates,providerId:this.providerId,exclude:new Set(selected.map(x=>x.chainId+":"+comparableAddress(x.chainId,x.address))),limit:this.maxTracked,chainMap:this.chainMap,nowMs:Date.parse(isoNow(this.clock))});
+    report.tracking={eligible:tracked.eligible,deferred:tracked.deferred,priority_selected:tracked.priority_selected,rotation_selected:tracked.rotation_selected,attempted:[],covered:[]};
     for(const item of tracked.selected)selected.push(item);
     const groups=new Map();
     for(const profile of selected){if(!groups.has(profile.rawChain))groups.set(profile.rawChain,[]);groups.get(profile.rawChain).push(profile);}

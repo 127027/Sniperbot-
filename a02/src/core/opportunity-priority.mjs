@@ -1,0 +1,30 @@
+// Screening priority only. Never an executable BUY or a proof of safety.
+// Point-in-time, same source and pool, preserve unknowns.
+const finite=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
+const change=(a,b)=>finite(a)&&a>0&&finite(b)?(b/a-1)*100:null;
+export function opportunityPriority(candidate,nowMs=Date.now()){
+ const eligible=(candidate.market_history??[]).filter(p=>{
+  const at=Date.parse(p?.observed_at),received=Date.parse(p?.received_at);
+  return p?.chain_id===candidate.chain_id&&p.contract_address===candidate.contract_address&&Number.isFinite(at)&&Number.isFinite(received)&&at<=received&&received<=nowMs&&finite(p.price_usd)&&p.price_usd>0;
+ }).sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at));
+ const latest=eligible.at(-1),age=latest?(nowMs-Date.parse(latest.observed_at))/1000:null;
+ if(!latest||age>600||!latest.pool_address||!latest.source_id)return {score:0,reason:"REFRESH_REQUIRED",age_seconds:age};
+ const comparable=eligible.filter(p=>p.pool_address===latest.pool_address&&p.source_id===latest.source_id&&Date.parse(latest.observed_at)-Date.parse(p.observed_at)<=600000);
+ const history=[...new Map(comparable.map(p=>[p.observed_at,p])).values()];
+ const earlier=history.slice(0,-1).reverse().find(p=>Date.parse(latest.observed_at)-Date.parse(p.observed_at)>=60000);
+ const price=earlier?change(earlier.price_usd,latest.price_usd):null;
+ const volume=earlier?change(earlier.volume_5m_usd,latest.volume_5m_usd):null;
+ const buys=earlier?change(earlier.buys_5m,latest.buys_5m):null;
+ const buyers=earlier?change(earlier.unique_buyers_5m,latest.unique_buyers_5m):null;
+ const liq=earlier?change(earlier.liquidity_usd,latest.liquidity_usd):null;
+ const features={price_change_percent:price,volume_change_percent:volume,buy_change_percent:buys,unique_buyer_change_percent:buyers,liquidity_change_percent:liq};
+ if(!earlier||!finite(latest.liquidity_usd)||latest.liquidity_usd===0)return {score:0,reason:"EVIDENCE_INCOMPLETE",age_seconds:age,...features};
+ // Heuristic prioritization, not calibrated alpha: don't chase a jump on price alone.
+ const volumeRising=volume!==null&&volume>0, activityRising=(buys!==null&&buys>0)||(buyers!==null&&buyers>0);
+ const demand=volumeRising&&activityRising;
+ const pressure=finite(latest.buys_5m)&&finite(latest.sells_5m)&&latest.buys_5m>latest.sells_5m;
+ if(!demand||!pressure||(liq!==null&&liq<=-20)||price===null||price< -10)return {score:0,reason:"NO_CONFIRMED_ACCELERATION",age_seconds:age,...features};
+ const cap=x=>Math.max(0,Math.min(100,x??0));
+ const score=Math.max(0,20+cap(volume)*0.3+cap(buys)*0.2+cap(buyers)*0.2+Math.min(10,Math.max(0,price))-Math.max(0,Math.min(50,(price-40)*0.5))-age/60);
+ return {score,reason:"DEMAND_ACCELERATION",age_seconds:age,...features};
+}
