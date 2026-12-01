@@ -10,17 +10,23 @@ import {readJson} from "../src/storage/index.mjs";
 import {ResearchEnricherV2} from "../src/runtime/research-enrichment-v2.mjs";
 import {TargetedMarketRefresh} from "../src/adapters/targeted-market-refresh.mjs";
 import {SourceRateLimiter} from "../src/adapters/source-rate-limiter.mjs";
+import {HeliusSolanaAdapter} from "../src/adapters/helius-solana-adapter.mjs";
+import {LocalRiskEvidenceV2} from "../src/runtime/local-risk-v2.mjs";
 const args=process.argv.slice(2);
-if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--next]\nPAPER_ONLY. Requires configured Work events for PRs 105, 106 and 107; one bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
+if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--next]\nPAPER_ONLY. Requires configured Work events for PRs 105–108; one bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
 if(!(args.length===1&&args[0]==="--run"||args.length===2&&args[0]==="--run"&&args[1]==="--next")){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
 if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),dataDir=path.resolve(root,".a02-data");
 const config=JSON.parse(await readFile(path.join(root,"config/research-v2-channels.json"),"utf8"));
-if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!=="REQUIRES_WORK_TASK_SETUP"||JSON.stringify(config.channels)!==JSON.stringify({"dot-1":105,"dot-2":106,"dot-3":107}))throw Error("V2_CHANNEL_CONFIG_INVALID");
+if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!=="REQUIRES_WORK_TASK_SETUP"||JSON.stringify(config.channels)!==JSON.stringify({"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
 const channels=Object.fromEntries(Object.entries(config.channels).map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber})]));
-const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter:new SourceRateLimiter({dataDir}),maxTargets:3})})});
+const rateLimiter=new SourceRateLimiter({dataDir});
+const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
+const h=defaults.helius??{};
+const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000}),maxChecks:1});
+const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})}),riskCollector});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
-const deadline=Date.now()+50*60000;let previous="";
+const deadline=Date.now()+65*60000;let previous="";
 while(Date.now()<deadline){
  try{
   let initialJob;

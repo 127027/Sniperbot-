@@ -14,9 +14,9 @@ const body=q=>JSON.stringify(q,null,2)+"\n";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function fileOK(f,q,kind){return f&&sha(f.commit)&&sha(f.blob)&&f.path===jobPathV2(q.dot_id,q.run_id,kind)&&typeof f.content==="string"&&blobShaV2(f.content)===f.blob;}
 export class ResearchCoordinatorV2{
- constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null}={}){
+ constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null,riskCollector=null}={}){
   if(typeof dataDir!=="string"||!dataDir||!channels?.["dot-1"]||Object.keys(channels).some(r=>!ROLES.includes(r)))fail("V2_CONFIG_INVALID");
-  this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;
+  this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;this.riskCollector=riskCollector;
   this.statePath=path.resolve(dataDir,"coordination","research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
  }
  async #save(s){const out={...s,updated_at:iso(this.clock())};await writeJsonAtomic(this.statePath,out);return out;}
@@ -66,6 +66,12 @@ export class ResearchCoordinatorV2{
      const enriched=await this.enricher.enrich(q);q=enriched.job;
      s=await this.#patch(s,{job:q,enrichment:enriched.report});
     }
+    if(q.dot_id==="dot-4"&&this.riskCollector&&!q.local_risk){
+     const local_risk=await this.riskCollector.collect(q);q={...q,local_risk,created_at:local_risk.generated_at};
+     if(!validateResearchJobV2(q).valid)fail("LOCAL_RISK_OUTPUT_INVALID");
+     s=await this.#patch(s,{job:q});
+    }
+    if(this.clock()>=at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
     const content=body(q);
     const f=await tr.publishRequest(q.run_id,content);
     if(!fileOK(f,q,"request")||f.content!==content)fail("REQUEST_RECEIPT_INVALID");

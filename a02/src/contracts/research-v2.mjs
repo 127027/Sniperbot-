@@ -64,8 +64,23 @@ function candidateErrors(c,created){
  return e;
 }
 const reqKeys=["schema_version","mode","purpose","no_trade","dot_id","run_id","cycle_id","created_at","expires_at","catalog","predecessors","candidates","open_asset_ids"];
+function localRiskOK(q){
+ const r=q.local_risk;
+ if(!["dot-4","dot-5"].includes(q.dot_id)||!keys(r,["schema_version","generated_at","source_kind","items"])||r.schema_version!=="a02.local-risk.v2"||r.source_kind!=="LAPTOP_CHAIN_PROVIDER"||!time(r.generated_at)||at(r.generated_at)>at(q.created_at)||!Array.isArray(r.items)||!Array.isArray(q.candidates)||r.items.length!==q.candidates.length)return false;
+ const assets=new Map(q.candidates.map(c=>[c?.asset_id,c])),seen=new Set(),pct=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=100;
+ for(const i of r.items){
+  if(!keys(i,["asset_id","provider","holder","mint_authority","freeze_authority","sellability","executable_quote"])||!assets.has(i.asset_id)||seen.has(i.asset_id)||!(i.provider===null||i.provider==="helius-solana"&&assets.get(i.asset_id).chain_id==="solana:mainnet-beta")||!["UNKNOWN","PRESENT_REPORTED"].includes(i.mint_authority)||!["UNKNOWN","PRESENT_REPORTED"].includes(i.freeze_authority)||i.sellability!=="UNKNOWN"||i.executable_quote!=="UNKNOWN")return false;
+  seen.add(i.asset_id);const h=i.holder;
+  if(!keys(h,["coverage","checked_at","max_owner_pct","top10_owner_pct","reason"])||!["COMPLETE","PARTIAL","UNAVAILABLE"].includes(h.coverage)||!str(h.reason)||!(h.checked_at===null||time(h.checked_at)&&at(h.checked_at)<=at(r.generated_at)))return false;
+  if(h.coverage==="COMPLETE"){
+   if(i.provider!=="helius-solana"||!time(h.checked_at)||at(r.generated_at)-at(h.checked_at)>300000||!pct(h.max_owner_pct)||!pct(h.top10_owner_pct)||h.max_owner_pct>h.top10_owner_pct||h.reason!=="RECONCILED_PROVIDER_SCAN")return false;
+  }else if(h.max_owner_pct!==null||h.top10_owner_pct!==null)return false;
+  if(i.provider===null&&(h.coverage!=="UNAVAILABLE"||i.mint_authority!=="UNKNOWN"||i.freeze_authority!=="UNKNOWN"))return false;
+ }
+ return true;
+}
 export function validateResearchJobV2(q){
- if(!keys(q,reqKeys))return report(["REQUEST_FIELDS_INVALID"]);
+ if(!keys(q,reqKeys)&&!(keys(q,[...reqKeys,"local_risk"])&&localRiskOK(q)))return report(["REQUEST_FIELDS_INVALID"]);
  const e=[],ix=roleIndex(q.dot_id);
  check(e,q.schema_version==="a02.research.job.v2"&&noTrade(q)&&ix>=0&&id(q.run_id)&&id(q.cycle_id),"REQUEST_BASE_INVALID");
  check(e,time(q.created_at)&&time(q.expires_at)&&at(q.expires_at)>at(q.created_at)&&at(q.expires_at)-at(q.created_at)<=900000,"REQUEST_TIME_INVALID");
@@ -115,6 +130,11 @@ export function validateResearchResultV2(q,r,receipt,now=Date.now()){
   if(!c||seen.has(x.asset_id)){e.push("ITEM_ASSET_INVALID");continue;}seen.add(x.asset_id);
   check(e,ROLE_STATES[q.dot_id].includes(x.assessment)&&["COMPLETE","PARTIAL","FAILED"].includes(x.status)&&str(x.thesis)&&texts(x.missing_fields),"ITEM_STATUS_INVALID");
   check(e,q.dot_id==="dot-4"?riskOK(x.risk):x.risk===null,"RISK_FIELDS_INVALID");
+  if(q.dot_id==="dot-4"&&riskOK(x.risk)){
+   const adverse=Object.values(x.risk).includes("ADVERSE");
+   check(e,adverse===(x.assessment==="RISK_REJECTED"),"RISK_ASSESSMENT_MISMATCH");
+   if(!adverse&&Object.values(x.risk).includes("UNKNOWN"))check(e,x.assessment==="EVIDENCE_INCOMPLETE"&&x.status!=="COMPLETE","RISK_UNKNOWN_NOT_COMPLETE");
+  }
   if(c.source_series.length)local++;
   if(!Array.isArray(x.research)||x.research.length>3){e.push("RESEARCH_COUNT_INVALID");continue;}
   researchAttempts+=x.research.length;const ok=x.research.every(z=>checkEvidence(z,q,r));check(e,ok,"RESEARCH_INVALID");

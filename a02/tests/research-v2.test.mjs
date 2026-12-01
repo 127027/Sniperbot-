@@ -175,3 +175,29 @@ test("next cycle archives expired disconnected state and cannot reset an active 
  const n=await c.tick({initialJob:secondJob,nextCycle:true});assert.equal(n.phase,"WAITING");assert.equal(n.cycle_id,secondJob.cycle_id);
  const old=await readJson(path.join(dir,"coordination","v2-archive",cycle+".json"));assert.equal(old.cycle_id,cycle);assert.equal(old.completed.length,1);assert.equal(tr.posts,2);
 }));
+
+import {LocalRiskEvidenceV2,summarizeHolderEvidence} from "../src/runtime/local-risk-v2.mjs";
+const completeH={status:"SUPPORTED",coverage_contract:"HELIUS_EMPTY_PAGE_RECONCILED_V1",coverage_status:"COMPLETE",coverage_complete:true,pagination_end_observed:true,supply_reconciled:true,risk_input_status:"AVAILABLE",data_fields:{concentration:"SUPPORTED"},missing_owner_count:0,missing_amount_count:0,missing_address_count:0,duplicate_account_count:0,conflicting_account_count:0,coverage_reasons:[],accounted_supply_raw:"1000000",max_owner_share_observed_pct:25,top_10_owner_share_observed_pct:70,checked_at:t(100)};
+const dot4Job=()=>{const q2=next(result(job()),2,40).job,q3=next(result(q2,{assessment:"NO_NEW_EVIDENCE",s:60}),3,70).job;return next(result(q3,{assessment:"NO_KNOWN_CATALYST",s:90}),4,100).job;};
+test("local risk never exports concentration on incomplete, inconsistent or stale holder coverage",()=>{
+ assert.equal(summarizeHolderEvidence(completeH,now+101000).coverage,"COMPLETE");
+ for(const bad of [{...completeH,pagination_end_observed:false},{...completeH,supply_reconciled:false},{...completeH,duplicate_account_count:1},{...completeH,top_10_owner_share_observed_pct:10},{...completeH,checked_at:t(-500)}]){
+  const h=summarizeHolderEvidence(bad,now+101000);assert.notEqual(h.coverage,"COMPLETE");assert.equal(h.max_owner_pct,null);assert.equal(h.top10_owner_pct,null);
+ }
+});
+test("local risk binds exact requested asset; authority omission stays unknown; unsupported chain has no proof",async()=>{
+ const q=dot4Job();q.candidates.push({asset_id:"eip155:8453:0x"+"1".repeat(40),chain_id:"eip155:8453",contract_address:"0x"+"1".repeat(40),identity_status:"UNCONFIRMED",origin:"DOT2_DISCOVERY",pool_address:null,source_series:[],missing_fields:["LOCAL_MARKET_EVIDENCE_REQUIRED"]});
+ const calls=[],adapter={async getTokenInfo(m){calls.push(m);return {status:"SUPPORTED",checked_at:t(100),mint_authority:"Authority"};},async getHolders(m){calls.push(m);return completeH;}};
+ const local_risk=await new LocalRiskEvidenceV2({solanaAdapter:adapter,clock:()=>now+101000}).collect(q);
+ assert.deepEqual(calls,["MintA","MintA"]);const sol=local_risk.items.find(x=>x.provider==="helius-solana"),evm=local_risk.items.find(x=>!x.provider);
+ assert.equal(sol.holder.coverage,"COMPLETE");assert.equal(sol.freeze_authority,"UNKNOWN");assert.equal(sol.mint_authority,"PRESENT_REPORTED");assert.equal(evm.holder.coverage,"UNAVAILABLE");assert.equal(evm.sellability,"UNKNOWN");
+ q.created_at=t(101);q.local_risk=local_risk;assert.equal(validateResearchJobV2(q).valid,true);
+ sol.holder.coverage="PARTIAL";assert.equal(validateResearchJobV2(q).valid,false);
+});
+test("risk result cannot relabel unknown data as complete or adverse as nonrejection",()=>{
+ const f=result(dot4Job(),{assessment:"EVIDENCE_INCOMPLETE",s:120});
+ assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,true);
+ f.r.results[0].assessment="REVIEW_REQUIRED";assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,false);
+ f.r.results[0].risk.contract_rights="ADVERSE";assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,false);
+ f.r.results[0].assessment="RISK_REJECTED";assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+121000).valid,true);
+});
