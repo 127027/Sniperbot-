@@ -1,0 +1,111 @@
+// One bounded research cycle, durable state, no orders or automatic new cycle.
+// Explicitly configured role channels only. Production launcher stays unchanged.
+import path from "node:path";
+import {randomUUID} from "node:crypto";
+import {readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
+import {ROLES,validateResearchJobV2,validateResearchResultV2,buildNextResearchJobV2,jobPathV2,eventCommandV2,blobShaV2} from "../contracts/research-v2.mjs";
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const at=Date.parse,iso=x=>new Date(x).toISOString();
+const terminal=new Set(["COMPLETE","EXPIRED","REJECTED","FAILED"]);
+const phases=new Set(["PREPARED","REQUEST_READY","POST_INTENT","WAITING","RESULT_READY","ROLE_NOT_CONNECTED",...terminal]);
+const sha=x=>typeof x==="string"&&/^[a-f0-9]{40}$/.test(x);
+const ref=(f,q)=>({dot_id:q.dot_id,run_id:q.run_id,path:f.path,commit:f.commit,blob:f.blob});
+const body=q=>JSON.stringify(q,null,2)+"\n";
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function fileOK(f,q,kind){return f&&sha(f.commit)&&sha(f.blob)&&f.path===jobPathV2(q.dot_id,q.run_id,kind)&&typeof f.content==="string"&&blobShaV2(f.content)===f.blob;}
+export class ResearchCoordinatorV2{
+ constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID}={}){
+  if(typeof dataDir!=="string"||!dataDir||!channels?.["dot-1"]||Object.keys(channels).some(r=>!ROLES.includes(r)))fail("V2_CONFIG_INVALID");
+  this.channels=channels;this.clock=clock;this.uuid=uuid;
+  this.statePath=path.resolve(dataDir,"coordination","research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
+ }
+ async #save(s){const out={...s,updated_at:iso(this.clock())};await writeJsonAtomic(this.statePath,out);return out;}
+ async #patch(s,patch){return this.#save({...s,...patch});}
+ #stateOK(s){
+  if(!s||s.schema_version!=="a02.coordinator.v2"||s.mode!=="PAPER_ONLY"||s.no_trade!==true||!phases.has(s.phase)||!validateResearchJobV2(s.job).valid||!Array.isArray(s.completed)||s.completed.length!==s.job.predecessors.length||!Array.isArray(s.deferred_discoveries)||s.cycle_id!==s.job.cycle_id)fail("V2_STATE_INVALID");
+  if(!s.completed.every((x,i)=>x&&same(x.result_ref,s.job.predecessors[i])))fail("V2_STATE_PREDECESSOR_MISMATCH");
+ }
+ async #verifyCompleted(s){
+  // Verify immutable predecessors again, including actual comment receipts.
+  for(let i=0;i<s.completed.length;i++){
+   const x=s.completed[i],tr=this.channels[x.result_ref.dot_id];if(!tr)fail("PREDECESSOR_CHANNEL_MISSING");
+   const qf=await tr.readReference(x.request_ref,"request"),rf=await tr.readReference(x.result_ref,"result");
+   let q,r;try{q=JSON.parse(qf.content);r=JSON.parse(rf.content);}catch{fail("PREDECESSOR_JSON_INVALID");}
+   if(!fileOK(qf,q,"request")||!fileOK(rf,q,"result")||!validateResearchJobV2(q).valid||q.cycle_id!==s.cycle_id||q.dot_id!==ROLES[i]||!same(q.predecessors,s.job.predecessors.slice(0,i)))fail("PREDECESSOR_BINDING_INVALID");
+   if(x.event_receipt.input_commit!==qf.commit||x.event_receipt.input_blob!==qf.blob)fail("PREDECESSOR_RECEIPT_INVALID");
+   await tr.verifyComment(x.event_receipt.source_comment_id,eventCommandV2(q.dot_id,q.run_id,qf.commit,qf.blob));
+   if(!validateResearchResultV2(q,r,x.event_receipt,at(x.accepted_at)).valid||r.run_status==="FAILED")fail("PREDECESSOR_RESULT_INVALID");
+  }
+ }
+ async tick({initialJob}={}){
+  return withFileLock(this.lockPath,async()=>{
+   let s=await readJson(this.statePath,null);
+   if(!s){
+    if(!validateResearchJobV2(initialJob).valid||initialJob.dot_id!=="dot-1")fail("INITIAL_V2_JOB_REQUIRED");
+    s=await this.#save({schema_version:"a02.coordinator.v2",mode:"PAPER_ONLY",no_trade:true,cycle_id:initialJob.cycle_id,phase:"PREPARED",job:initialJob,completed:[],deferred_discoveries:[],trade_status:"BLOCKED_RESEARCH_PILOT"});
+   }
+   this.#stateOK(s);
+   if(terminal.has(s.phase))return s;
+   const q=s.job,tr=this.channels[q.dot_id],content=body(q);
+   if(this.clock()<at(q.created_at))fail("LOCAL_CLOCK_BEFORE_JOB");
+   if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
+   if(!tr)return this.#patch(s,{phase:"ROLE_NOT_CONNECTED",reason:"ROLE_CHANNEL_NOT_CONFIGURED"});
+   if(s.phase==="ROLE_NOT_CONNECTED")s=await this.#patch(s,{phase:"PREPARED",reason:null});
+   if(s.phase==="PREPARED"){
+    await this.#verifyCompleted(s);await tr.assertReady();await tr.assertAncestor(q.catalog.commit);
+    const f=await tr.publishRequest(q.run_id,content);
+    if(!fileOK(f,q,"request")||f.content!==content)fail("REQUEST_RECEIPT_INVALID");
+    s=await this.#patch(s,{phase:"REQUEST_READY",request_ref:ref(f,q)});
+   }
+   const rr=s.request_ref;
+   if(!rr||rr.path!==jobPathV2(q.dot_id,q.run_id)||rr.blob!==blobShaV2(content)||!sha(rr.commit))fail("REQUEST_STATE_INVALID");
+   const command=eventCommandV2(q.dot_id,q.run_id,rr.commit,rr.blob);
+   if(s.phase==="REQUEST_READY"){
+    await this.#verifyCompleted(s);await tr.assertReady();await tr.verifyRequest(q.run_id,rr.commit,rr.blob,content);
+    if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
+    const existing=await tr.findComment(command);
+    if(existing)s=await this.#patch(s,{phase:"WAITING",comment_id:existing.id});
+    else{
+     s=await this.#patch(s,{phase:"POST_INTENT"});
+     if(this.clock()>at(q.expires_at))return this.#patch(s,{phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
+     const c=await tr.postComment(command);s=await this.#patch(s,{phase:"WAITING",comment_id:c.id});
+    }
+   }
+   if(s.phase==="POST_INTENT"){
+    const c=await tr.findComment(command);
+    if(!c)return this.#patch(s,{reason:"POST_OUTCOME_UNCERTAIN_NO_REPOST"});
+    s=await this.#patch(s,{phase:"WAITING",comment_id:c.id,reason:null});
+   }
+   if(s.phase==="WAITING"){
+    const f=await tr.result(q.run_id);if(!f)return s;
+    if(!fileOK(f,q,"result"))return this.#patch(s,{phase:"REJECTED",reason:"RESULT_BYTES_INVALID"});
+    const pinned=await tr.readReference(ref(f,q),"result");
+    const qf=await tr.verifyRequest(q.run_id,rr.commit,rr.blob,content);
+    await tr.verifyComment(s.comment_id,command);
+    if(!fileOK(qf,q,"request")||qf.content!==content||!fileOK(pinned,q,"result")||pinned.blob!==f.blob||pinned.content!==f.content)fail("RESULT_READBACK_INVALID");
+    let r;try{r=JSON.parse(pinned.content);}catch{return this.#patch(s,{phase:"REJECTED",reason:"RESULT_JSON_INVALID"});}
+    const event_receipt={input_commit:rr.commit,input_blob:rr.blob,source_comment_id:s.comment_id},accepted_at=iso(this.clock());
+    const v=validateResearchResultV2(q,r,event_receipt,at(accepted_at));
+    if(!v.valid)return this.#patch(s,{phase:"REJECTED",errors:v.errors});
+    s=await this.#patch(s,{phase:"RESULT_READY",accepted:{request_ref:rr,result_ref:ref(pinned,q),event_receipt,accepted_at,run_status:r.run_status,report:r.self_report}});
+   }
+   if(s.phase==="RESULT_READY"){
+    const a=s.accepted;if(!a||!same(a.request_ref,rr))fail("ACCEPTED_STATE_INVALID");
+    await this.#verifyCompleted(s);
+    const qf=await tr.readReference(rr,"request"),rf=await tr.readReference(a.result_ref,"result");
+    await tr.verifyComment(a.event_receipt.source_comment_id,command);
+    if(!fileOK(qf,q,"request")||qf.content!==content||!fileOK(rf,q,"result"))fail("ACCEPTED_READBACK_INVALID");
+    let r;try{r=JSON.parse(rf.content);}catch{fail("ACCEPTED_JSON_INVALID");}
+    if(!validateResearchResultV2(q,r,a.event_receipt,at(a.accepted_at)).valid||a.run_status!==r.run_status)fail("ACCEPTED_RESULT_INVALID");
+    if(r.run_status==="FAILED")return this.#patch(s,{phase:"FAILED",reason:"ROLE_REPORTED_FAILED"});
+    if(q.dot_id==="dot-5")return this.#patch(s,{phase:"COMPLETE",final_receipt:a});
+    const createdAt=iso(this.clock()),next=buildNextResearchJobV2({requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,nextRunId:this.uuid(),createdAt,expiresAt:iso(at(createdAt)+900000)});
+    // Persist deferred discoveries in the same atomic state update. No asset
+    // enrichment yet; input stays explicit about missing local evidence.
+    const queued=[...s.deferred_discoveries,...next.deferred_discoveries.map(c=>({candidate:c,discovered_by:q.dot_id,result_ref:a.result_ref}))];
+    return this.#save({schema_version:s.schema_version,mode:s.mode,no_trade:true,cycle_id:s.cycle_id,phase:this.channels[next.job.dot_id]?"PREPARED":"ROLE_NOT_CONNECTED",job:next.job,completed:[...s.completed,a],deferred_discoveries:queued,trade_status:"BLOCKED_RESEARCH_PILOT"});
+   }
+   return s;
+  },{timeoutMs:1000});
+ }
+}
