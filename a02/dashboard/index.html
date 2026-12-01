@@ -49,7 +49,7 @@ details summary{cursor:pointer;color:#aabed2}a{color:#9bcaff}
 </header>
 <section class="hero"><h2>Research Control · V2</h2><div id="researchMeta" class="sub">Noch kein lokaler V2-Zustand geladen.</div>
 <div class="steps" id="researchSteps"></div><div id="researchReason" class="warning"></div>
-<div class="sub">Forschungsmodus: keine Kauf- oder Verkaufsfreigabe. Angezeigte Resultate stammen aus lokal gespeicherten Empfangsbestätigungen, nicht aus einer direkten Live-Verbindung zu den Work-Aufgaben.</div></section>
+<div class="sub">Forschungsmodus: keine Kauf- oder Verkaufsfreigabe. Angezeigte Resultate stammen aus lokal gespeicherten Empfangsbestätigungen, nicht aus einer direkten Live-Verbindung zu den ChatGPT-Aufgaben.</div></section>
 <div class="grid">
  <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div><div id="collectorError" class="sub"></div></div>
  <div class="card"><div class="muted">Paper Engine</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div><div id="engineError" class="sub"></div></div>
@@ -88,7 +88,7 @@ const roleNames=["Markt","Discovery","Ereignisse","Risiko","Kontrolle"];
 const labels={ACCEPTED:"Angenommen",WAITING:"Auf Ergebnis warten",PREPARED:"Auftrag vorbereitet",REQUEST_READY:"Auftrag gespeichert",POST_INTENT:"Start noch unbestätigt",RESULT_READY:"Ergebnis geprüft",ROLE_NOT_CONNECTED:"Nicht verbunden",NOT_REACHED:"Noch nicht erreicht",COMPLETE:"Zyklus abgeschlossen",EXPIRED:"Abgelaufen",FAILED:"Fehlgeschlagen",REJECTED:"Abgelehnt",PARTIAL:"Teilresultat",SUCCESS:"Erfolgreich",NOT_STARTED:"Noch nicht gestartet",INVALID:"Ungültig"};
 function label(s){return labels[s]??s??"Unbekannt";}
 function renderResearch(r){
- text("researchMeta",label(r?.expired?"EXPIRED":r?.status)+" · Zyklus: "+(r?.cycle_id??"–")+" · Kandidaten im Auftrag: "+(r?.candidate_count??"–")+" · Zurückgestellt: "+(r?.deferred_count??"–")+" · Stand: "+(r?.updated_at??"–"));
+ text("researchMeta","Transport: "+(r?.dispatch_mode??"–")+" · "+label(r?.expired?"EXPIRED":r?.status)+" · Zyklus: "+(r?.cycle_id??"–")+" · Kandidaten im Auftrag: "+(r?.candidate_count??"–")+" · Zurückgestellt: "+(r?.deferred_count??"–")+" · Stand: "+(r?.updated_at??"–"));
  text("researchReason",r?.expired?"Auftrag abgelaufen. Kein aktiver Lauf nachgewiesen.":r?.reason??"");
  const container=$("researchSteps");container.replaceChildren();
  for(const [i,name] of roleNames.entries()){

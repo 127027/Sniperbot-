@@ -1,4 +1,4 @@
-// Explicit, single-cycle V2 diagnostic runner. Never starts from START.bat.
+// Explicit V2 diagnostic runner. Continuous polling only by explicit opt-in. Never starts from START.bat.
 import path from "node:path";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
@@ -12,9 +12,10 @@ import {TargetedMarketRefresh} from "../src/adapters/targeted-market-refresh.mjs
 import {SourceRateLimiter} from "../src/adapters/source-rate-limiter.mjs";
 import {HeliusSolanaAdapter} from "../src/adapters/helius-solana-adapter.mjs";
 import {LocalRiskEvidenceV2} from "../src/runtime/local-risk-v2.mjs";
+import {pollRestartPolicy} from "../src/runtime/poll-restart-policy.mjs";
 const args=process.argv.slice(2);
-if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3 | --poll] [--next]\nPAPER_ONLY. Default legacy Work mode; --poll uses ordinary scheduled ChatGPT mailbox tasks on PRs 105–109, no Work webhook. One bounded cycle, no orders. --next archives a terminal/expired disconnected cycle.");process.exit(0);}
-if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3","--poll"].includes(a))||new Set(args).size!==args.length||args.includes("--poll")&&args.includes("--through-dot3")){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
+if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3 | --poll] [--next | --continuous]\nPAPER_ONLY. Default legacy Work mode; --poll uses ordinary scheduled ChatGPT mailbox tasks on PRs 105–109, no Work webhook. One bounded cycle by default, no orders. --next archives a terminal/expired disconnected cycle. --poll --continuous repeats only after a terminal cycle, with at least 60 seconds backoff.");process.exit(0);}
+if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3","--poll","--continuous"].includes(a))||new Set(args).size!==args.length||args.includes("--poll")&&args.includes("--through-dot3")||args.includes("--continuous")&&(!args.includes("--poll")||args.includes("--next"))){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
 if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),dataDir=path.resolve(root,".a02-data");
 const poll=args.includes("--poll"),dispatchMode=poll?"POLL":"WORK";
@@ -28,11 +29,13 @@ const h=defaults.helius??{};
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000}),maxChecks:1});
 const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})}),riskCollector,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
-const deadline=Date.now()+(poll?460:65)*60000;let previous="";
+const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
 while(Date.now()<deadline){
  try{
   let initialJob;
-  if(nextCycle||!await readJson(coordinator.statePath,null)){
+  const saved=await readJson(coordinator.statePath,null);
+  if(continuous){const p=pollRestartPolicy(saved,Date.now());if(p==="WAIT"){await delay(10000);continue;}if(p==="NEXT")nextCycle=true;}
+  if(nextCycle||!saved){
    for(const tr of Object.values(channels))await tr.assertReady();
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
    const evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
@@ -46,7 +49,10 @@ while(Date.now()<deadline){
    const pass=s.job.dot_id==="dot-4"&&s.completed.map(a=>a.result_ref.dot_id).join(",")==="dot-1,dot-2,dot-3";
    console.log(pass?"DOT3_READBACK_PASS_DOT4_NOT_DISPATCHED":"DOT3_READBACK_NOT_VERIFIED");process.exitCode=pass?0:1;break;
   }
-  if(["ROLE_NOT_CONNECTED","COMPLETE","FAILED","EXPIRED","REJECTED"].includes(s.phase)){process.exitCode=throughDot3?1:(["COMPLETE","ROLE_NOT_CONNECTED"].includes(s.phase)?0:1);break;}
+  if(["ROLE_NOT_CONNECTED","COMPLETE","FAILED","EXPIRED","REJECTED"].includes(s.phase)){
+   if(continuous&&s.phase!=="ROLE_NOT_CONNECTED"){attemptedNextCycleId=null;await delay(10000);continue;}
+   process.exitCode=throughDot3?1:(["COMPLETE","ROLE_NOT_CONNECTED"].includes(s.phase)?0:1);break;
+  }
  }catch(e){
   // If --next already persisted its new cycle before a network error, resume
   // that same cycle instead of trying to archive it again.

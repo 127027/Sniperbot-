@@ -87,15 +87,17 @@ export class DashboardService{
   const rejected=[];
   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
   for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
-  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,researchState]=await Promise.all([
+  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),
    readJsonl(path.join(this.dataDir,"journal","discovery.jsonl")).catch(()=>[]),
    this.transport.getBranchHead().catch(()=>null),
    this.#codeVersion(),
    this.#localJson("coordination/dot1-pilot.json"),
-   this.#localJson("coordination/research-v2-state.json")
+   this.#localJson("coordination/research-v2-state.json"),
+   this.#localJson("coordination/research-poll-v2-state.json")
   ]);
+  const researchState=pollResearchState??legacyResearchState;
   const system={
    status:"RUNNING",mode:"PAPER_ONLY",code_version:codeVersion,data_branch:"r32-data",data_branch_head:branchHead,
    last_scan:collectorStatus?.generated_at??null,
@@ -111,7 +113,7 @@ export class DashboardService{
   const counts=x=>Object.fromEntries(["input_count","processed_count","research_attempts","research_supported_assets","discovery_count"].map(k=>[k,Number.isSafeInteger(x?.[k])&&x[k]>=0?x[k]:null]));
   const terminal=["COMPLETE","FAILED","EXPIRED","REJECTED","ROLE_NOT_CONNECTED"];
   const expired=validResearch&&Number.isFinite(Date.parse(researchState.job.expires_at))&&Date.parse(researchState.job.expires_at)<nowMs&&!terminal.slice(0,4).includes(researchState.phase);
-  const research=validResearch?{status:researchState.phase,cycle_id:researchState.cycle_id,run_id:researchState.job.run_id,current_role:researchState.job.dot_id,updated_at:researchState.updated_at??null,expires_at:researchState.job.expires_at,expired,reason:researchState.reason??null,actionable:false,trade_status:"BLOCKED_RESEARCH_PILOT",candidate_count:researchState.job.candidates?.length??null,deferred_count:researchState.deferred_discoveries?.length??null,roles:roleIds.map(id=>{
+  const research=validResearch?{status:researchState.phase,dispatch_mode:researchState.job.dispatch_mode??"WORK",cycle_id:researchState.cycle_id,run_id:researchState.job.run_id,current_role:researchState.job.dot_id,updated_at:researchState.updated_at??null,expires_at:researchState.job.expires_at,expired,reason:researchState.reason??null,actionable:false,trade_status:"BLOCKED_RESEARCH_PILOT",candidate_count:researchState.job.candidates?.length??null,deferred_count:researchState.deferred_discoveries?.length??null,roles:roleIds.map(id=>{
    const receipt=researchState.completed.find(x=>x.result_ref.dot_id===id)??(researchState.phase==="COMPLETE"&&researchState.final_receipt?.result_ref?.dot_id===id?researchState.final_receipt:null);
    return receipt?{dot_id:id,status:"ACCEPTED",run_status:receipt.run_status,run_id:receipt.result_ref.run_id,report:counts(receipt.report)}:{dot_id:id,status:id===researchState.job.dot_id?(expired?"EXPIRED":researchState.phase):"NOT_REACHED",run_status:null,report:counts(null)};
   })}:{status:researchState?"INVALID":"NOT_STARTED",actionable:false,roles:roleIds.map(id=>({dot_id:id,status:"NOT_REACHED",report:counts(null)}))};

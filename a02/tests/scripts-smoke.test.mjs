@@ -87,3 +87,12 @@ test("poll CLI is explicit and cannot be combined with legacy bounded mode",{ski
  assert.match(call("--run","--poll").stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);
  assert.match(call("--run","--poll","--through-dot3").stderr,/EXPLICIT_V2_RUN_REQUIRED/);
 });
+
+test("continuous polling requires explicit poll mode, cannot reset active cycle",{skip:historical},()=>{
+ const script=path.join(root,"scripts","research-v2-pilot.mjs"),env={...process.env,A02_GITHUB_TOKEN:"",NODE_OPTIONS:""};
+ const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+ const call=(...args)=>spawnSync(process.execPath,["--import",guard,script,...args],{env,encoding:"utf8",timeout:10000});
+ assert.match(call("--run","--poll","--continuous").stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);
+ assert.match(call("--run","--continuous").stderr,/EXPLICIT_V2_RUN_REQUIRED/);
+ assert.match(call("--run","--poll","--continuous","--next").stderr,/EXPLICIT_V2_RUN_REQUIRED/);
+});
