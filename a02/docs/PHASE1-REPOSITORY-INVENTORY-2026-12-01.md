@@ -11,7 +11,7 @@ Der Branch enthält einen funktionsfähigen A02-Grundkern für Marktdatensammlun
 
 Der bestehende Collector und die Paper Engine sind zwei getrennte, zeitgesteuerte Node.js-Prozesse. Der Collector sammelt über DexScreener und GeckoTerminal, nutzt Helius ausschließlich für Solana-Chain-Evidenz und publiziert den Kandidatenkatalog. Die Engine liest Katalog, Holdings und Dot-Feeds, überwacht deren Status und aktualisiert Holdings. Der Code dokumentiert ausdrücklich, dass keine BUY-/SELL-Entscheidungen erzeugt werden, solange das Signal-Mapping nicht implementiert und freigegeben ist.
 
-Daher ist die neue Zielarchitektur **nicht durch bloßes Aktivieren der fünf Dots erreichbar**. Es ist eine neue Orchestrator- und Anthropic-API-Integrationsschicht erforderlich. Bestehende Provider-, Speicher-, Vertrags-, GitHub- und Paper-Engine-Komponenten können teilweise übernommen werden.
+Daher ist die neue Zielarchitektur **nicht durch bloßes Aktivieren der fünf Dots erreichbar**. Es ist eine neue Orchestrator- und Dot-Ausführungsschicht erforderlich. Eine Claude-/Anthropic-API-Anbindung gehört ausdrücklich nicht zur Zielarchitektur. Bestehende Provider-, Speicher-, Vertrags-, GitHub- und Paper-Engine-Komponenten können teilweise übernommen werden.
 
 ## 2. Reproduzierbare Repository-Evidenz
 
@@ -62,12 +62,12 @@ Wichtige gelesene Dateien und Blob-SHAs:
 | Paper Engine | Liest Katalog/Holdings/Dot-Feeds; überwacht Frische und Dot-4-Holdings-Hash; erzeugt keine Handelsentscheidungen | ÜBERNEHMEN; Notausstiege und Paper-Entscheidungsmapping separat spezifizieren und testen |
 | Dashboard | Lokaler Dashboard-Server/Ansicht, Statusanzeige | ÜBERNEHMEN und um Zyklus-/Dot-Status erweitern |
 | Windows-Start | `START_RUNTIME.bat` startet Collector, Paper Engine und Dashboard in getrennten Fenstern | ANPASSEN: Supervisor/Orchestrator und Wiederanlauf hinzufügen; Dienst-/Autostart-Abnahme fehlt |
-| Anthropic API Client | Im Branch nicht vorhanden | NEU BAUEN |
+| Claude-/Anthropic-API-Client | Nicht Teil der Zielarchitektur; Claude dient ausschließlich als externer Prüfer/Berater in einem separaten Chat | NICHT IMPLEMENTIEREN |
 | Dot-Orchestrator/Zustandsmaschine | Im Branch nicht vorhanden; kein Aufruf- oder Übergabeablauf | NEU BAUEN |
 | Dot-A02-Prompts im Repository | Nicht enthalten | Aus freigegebenen Originalprompts übernehmen und versionieren; keine Rekonstruktion aus R32 |
 | Rollen-JSON-Schemas | Im Branch nicht als fünf Rollenschemas vorhanden | NEU BAUEN, nach Prompt-Feldabgleich |
 | Zyklusstatus/Recovery | Keine Dot-Zustandsmaschine oder persisted orchestrator checkpoint vorhanden | NEU BAUEN |
-| Kostenbudget/Tokenmetering Anthropic | Nicht vorhanden | NEU BAUEN |
+| Claude-API-Kostenbudget/Tokenmetering | Nicht relevant, da keine Claude-API im Bot eingesetzt wird | ENTFÄLLT |
 | Benachrichtigung BLOCKED | Nicht als Orchestratorfunktion vorhanden | NEU BAUEN oder vorhandenen Connector nach Prüfung nutzen |
 
 ## 4. Ablauf- und Reihenfolgeentscheidung
@@ -96,7 +96,7 @@ Vorgeschlagene sequenzielle Pipeline, falls der Prompt-Abgleich sie bestätigt:
 
 ## 5. Architekturblocker und Risiken
 
-1. **Kein Anthropic-API-Aufruf:** Der vorhandene Branch kann keine Claude-Dots ausführen.
+1. **Keine externe Claude-Laufzeit:** Claude ist nur Prüfer/Berater in einem separaten Chat. Der Bot soll nicht Claude/Anthropic aufrufen.
 2. **Kein Orchestrator:** Es gibt keinen persistenten Zustandsautomaten, der Aufrufe, Retries, Commit, Readback und Resume steuert.
 3. **Dot-Feeds sind derzeit Dot-eigene Dateien:** Der Transport erlaubt aktuell nur Collector/Engine-Schreibpfade. Für das neue Sicherheitsmodell muss der Laptop-Orchestrator die vier Dot-Feeds und die Scorecard übernehmen und die Pfad-Allowlist kontrolliert erweitern.
 4. **Rollenverträge unvollständig:** Der gemeinsame Feed-Envelope existiert; exakte Rollenresultate sind laut Interface Contract nicht abschließend festgelegt.
@@ -105,13 +105,13 @@ Vorgeschlagene sequenzielle Pipeline, falls der Prompt-Abgleich sie bestätigt:
 7. **Providerabdeckung begrenzt:** DexScreener Latest Profiles ist nicht global vollständig; GeckoTerminal liest Seite 1; eindeutige gemeinsame Käuferadressen fehlen; Helius deckt nur Solana ab.
 8. **Dot-4 Holdings-Hash:** Der strikte aktuelle Hash kann durch den Holdings-Heartbeat ungültig werden. Das muss über einen unveränderlichen Snapshot pro Zyklus gelöst werden, nicht durch Abschalten der Hashprüfung.
 9. **Windows-Dauerbetrieb:** Die Batch-Datei startet Prozesse in Konsolenfenstern. Autostart als Dienst, Crash-Recovery und Energiespar-/Netzwerkwiederanlauf sind nicht abgenommen.
-10. **Anthropic-Kosten/Rate Limits:** Nicht in diesem Phase-1-Code-Audit erhoben; vor API-Integration anhand offizieller aktueller Dokumentation zu verifizieren.
+10. **ChatGPT-/Dot-Ausführungskanal:** Die technische Schnittstelle, über die der Laptop die freigegebenen Dots zuverlässig anstößt und deren Ergebnisse erhält, muss spezifiziert werden. Keine Claude-/Anthropic-API einbauen.
 
 ## 6. Was Phase 1 nicht behauptet
 
 - Es wurde kein Test auf dem Betreiber-Laptop ausgeführt.
 - Es wurde kein Live-Provider-Test ausgeführt.
-- Es wurde kein Anthropic-API-Aufruf ausgeführt.
+- Es wurde kein ChatGPT-/Dot-Lauf ausgeführt.
 - Es wurde kein Dot gestartet.
 - Es wurde kein Datenbranch beschrieben.
 - Der PAPER_ONLY-Kreislauf ist noch nicht produktiv.
@@ -119,12 +119,32 @@ Vorgeschlagene sequenzielle Pipeline, falls der Prompt-Abgleich sie bestätigt:
 
 ## 7. Nächster Bauabschnitt
 
-**Phase 2 – Orchestrator-Grundlage und API-Vertrag**, in dieser Reihenfolge:
+**Phase 2 – Orchestrator-Grundlage und Dot-Schnittstellenvertrag**, in dieser Reihenfolge:
 1. Original-A02-Prompts und Rolleninputs vollständig sichern/versionieren.
 2. Basisschema plus fünf Rollen-JSON-Schemas festlegen.
 3. Persistente Zustandsmaschine mit CYCLE_ID/RUN_ID, Locking, Idempotenz, Retry, Budgetzähler und Recovery bauen.
-4. Anthropic Messages API Client mit strukturiertem JSON-Output, Timeouts und Token-/Kostenlogging integrieren.
+4. Den vorgesehenen ChatGPT-/Dot-Ausführungskanal technisch festlegen und integrieren; keine Claude-/Anthropic-API verwenden.
 5. GitHub-Transport so erweitern, dass nur der Laptop-Orchestrator Dot-Feeds veröffentlichen darf; Dots erhalten keine GitHub-Credentials.
 6. Erst danach einen einzelnen PAPER_ONLY-Dot-Test durchführen.
 
 Phase 1 ist eine Repository-Bestandsaufnahme. Sie ist keine Laufzeit- oder Produktionsabnahme.
+
+
+## 8. Verbindliche Architekturkorrektur durch den Betreiber (01.12.2026)
+
+Die ursprüngliche Formulierung zur Anthropic-API war eine Fehlannahme und wird hiermit ausdrücklich aufgehoben.
+
+**Rollenverteilung:**
+- Claude/„Cloud“ arbeitet ausschließlich in einem separaten Chat als unabhängiger Prüfer und Berater. Claude gibt Hinweise und Verbesserungsvorschläge.
+- Die eigentliche Bot-Entwicklung und Umsetzung erfolgt in diesem Projekt mit ChatGPT.
+- Der Bot soll zur Laufzeit ausschließlich mit ChatGPT und den fünf Dots arbeiten.
+- Claude/Anthropic darf weder als Laufzeitdienst noch als API-Abhängigkeit in den Bot eingebaut werden.
+- Die fünf Dots bleiben getrennte Fachrollen. Ihre freigegebenen Rollenprompts und ihre tatsächlichen Ein-/Ausgabeverträge sind maßgeblich.
+
+**Auswirkung auf die Übernahmematrix und Phase 2:**
+1. Alle Anthropic-/Claude-API-Arbeiten, Claude-Tokenmetering und Claude-Rate-Limit-Planung entfallen.
+2. Phase 2 baut den persistenten Orchestrator, die Dotschnittstellen, die Feed-/Ergebnisvalidierung, GitHub-Readback, Wiederanlauf und PAPER_ONLY-Steuerung.
+3. Vor der Implementierung wird technisch nachgewiesen, wie ChatGPT und die Dots vom Laptop aus aufgerufen werden und wie Ergebnisse zuverlässig zurückkommen. Es wird keine nicht vorhandene API oder Chat-Automatisierung unterstellt.
+4. Claude kann außerhalb des Bot-Laufzeitpfads Architekturprüfungen und Code-Reviews liefern. Seine Empfehlungen werden erst nach Prüfung und Freigabe in den Code übernommen.
+
+Diese Korrektur hat Vorrang vor allen widersprechenden Aussagen in den Abschnitten 1 bis 7 dieses Dokuments.
