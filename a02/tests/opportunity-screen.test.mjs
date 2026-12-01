@@ -39,3 +39,23 @@ test("reject duplicates and stale evidence selection",()=>{
  assert.throws(()=>buildMarketEvidenceBatch(catalog,s,{selected:[a.asset_id,a.asset_id]}),/SELECTION/);
  assert.throws(()=>buildMarketEvidenceBatch(cat(c("A",[point("A",-900,10,2)])),s,{selected:[a.asset_id]}),/STALE/);
 });
+
+test("thin pools remain visible but cannot consume targeted research slots",()=>{
+ const thin=lead("A");for(const p of thin.market_history)p.liquidity_usd=9;
+ const healthy=lead("Z"),catalog=cat(thin,healthy),s=screenOpportunityCatalog(catalog,{nowMs:now});
+ assert.equal(s.counts.screened,2);assert.equal(s.counts.thin_pool_watch,1);
+ assert.equal(s.rows[0].lane,"THIN_POOL_WATCH");assert.deepEqual(selectOpportunityBatch(s,{limit:3}).selected,[healthy.asset_id]);
+ assert.throws(()=>buildMarketEvidenceBatch(catalog,s,{selected:[thin.asset_id]}),/EVIDENCE_ASSET_INVALID/);
+ thin.market_history.push({...thin.market_history.at(-1),observed_at:t(-5),received_at:t(-4),liquidity_usd:2000});
+ assert.notEqual(screenOpportunityCatalog(cat(thin),{nowMs:now}).rows[0].lane,"THIN_POOL_WATCH");
+});
+test("zero-to-positive volume and buys qualify as lead without fabricated percent",()=>{
+ const a=c("Z",[point("Z",-180,0,0),point("Z",-90,0,0),point("Z",-5,200,20,1.02)]);
+ const s=screenOpportunityCatalog(cat(a),{nowMs:now});assert.equal(s.rows[0].lane,"DEMAND_LEAD");assert.equal(s.rows[0].priority_features.volume_change_percent,null);
+});
+test("catalog external verification preserved; technical verification not external",()=>{
+ const a=lead("A"),b=lead("B");a.identity_status="EXTERNALLY_VERIFIED";b.identity_status="TECHNICALLY_VERIFIED";
+ const s=screenOpportunityCatalog(cat(a,b),{nowMs:now});
+ assert.equal(s.rows[0].identity_status,"EXTERNALLY_VERIFIED");assert.ok(!s.rows[0].gaps.includes("IDENTITY_UNCONFIRMED"));
+ assert.ok(s.rows[1].gaps.includes("EXTERNAL_IDENTITY_UNCONFIRMED"));
+});

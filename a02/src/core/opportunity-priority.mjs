@@ -17,10 +17,11 @@ export function opportunityPriority(candidate,nowMs=Date.now()){
  const buys=earlier?change(earlier.buys_5m,latest.buys_5m):null;
  const buyers=earlier?change(earlier.unique_buyers_5m,latest.unique_buyers_5m):null;
  const liq=earlier?change(earlier.liquidity_usd,latest.liquidity_usd):null;
- const features={price_change_percent:price,volume_change_percent:volume,buy_change_percent:buys,unique_buyer_change_percent:buyers,liquidity_change_percent:liq};
+ const features={volume_zero_to_positive:earlier?.volume_5m_usd===0&&finite(latest.volume_5m_usd)&&latest.volume_5m_usd>0,buys_zero_to_positive:earlier?.buys_5m===0&&finite(latest.buys_5m)&&latest.buys_5m>0,price_change_percent:price,volume_change_percent:volume,buy_change_percent:buys,unique_buyer_change_percent:buyers,liquidity_change_percent:liq};
  if(!earlier||!finite(latest.liquidity_usd)||latest.liquidity_usd===0)return {score:0,reason:"EVIDENCE_INCOMPLETE",age_seconds:age,...features};
  // Heuristic prioritization, not calibrated alpha: don't chase a jump on price alone.
- const volumeRising=volume!==null&&volume>0, activityRising=(buys!==null&&buys>0)||(buyers!==null&&buyers>0);
+ const rising=(oldValue,newValue)=>finite(oldValue)&&finite(newValue)&&newValue>oldValue;
+ const volumeRising=rising(earlier.volume_5m_usd,latest.volume_5m_usd), activityRising=rising(earlier.buys_5m,latest.buys_5m)||rising(earlier.unique_buyers_5m,latest.unique_buyers_5m);
  const demand=volumeRising&&activityRising;
  const pressure=finite(latest.buys_5m)&&finite(latest.sells_5m)&&latest.buys_5m>latest.sells_5m;
  if(!demand||!pressure||(liq!==null&&liq<=-20)||price===null||price< -10)return {score:0,reason:"NO_CONFIRMED_ACCELERATION",age_seconds:age,...features};

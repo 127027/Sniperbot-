@@ -2,7 +2,7 @@ import path from "node:path";
 import {mkdir} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
-import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
+import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
 import {validateCandidate,validateMarketPoint} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
 import {screenOpportunityCatalog,selectOpportunityBatch,buildMarketEvidenceBatch} from "../core/opportunity-screen.mjs";
@@ -204,7 +204,16 @@ export class MarketCollector{
     // Invalidate previous success before new network calls.
     await writeJsonAtomic(livePath,{mode:"PAPER_ONLY",no_trade:true,status:"REFRESHING",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",candidates:[]});
     try{
-     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets});
+     // Track real targeted refresh attempts, not previews or Dot dispatches.
+     // Persist the attempt before I/O, so a restart cannot keep selecting
+     // the same first asset. The base provider rotation still sees thin pools.
+     const rotationPath=path.join(this.dataDir,"opportunities","refresh-rotation.json");
+     const rotation=await readJson(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:{}});
+     if(rotation.schema_version!=="a02.refresh-rotation.v1"||!rotation.last_attempt||typeof rotation.last_attempt!=="object"||Array.isArray(rotation.last_attempt))throw Error("REFRESH_ROTATION_INVALID");
+     const lastAttempt=Object.fromEntries(screen.rows.filter(row=>Number.isFinite(Date.parse(rotation.last_attempt[row.asset_id]))).map(row=>[row.asset_id,rotation.last_attempt[row.asset_id]]));
+     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt});
+     for(const id of chosen.selected)lastAttempt[id]=nowIso(this.clock);
+     await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt});
      const rows=new Map(screen.rows.map(row=>[row.asset_id,row]));
      const targets=chosen.selected.map(id=>{const row=rows.get(id);return {asset_id:id,chain_id:row.chain_id,contract_address:row.contract_address,pool_address:row.pool_address};});
      const refreshed=await this.opportunityRefresher.refresh(targets);

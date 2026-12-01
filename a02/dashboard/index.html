@@ -40,7 +40,8 @@ footer{color:#718096;font-size:12px;margin-top:20px}
 <section class="card"><h2>Portfolio – PAPER_ONLY</h2><div id="portfolioMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Menge</th><th>Einstieg USD</th><th>Status</th></tr></thead><tbody id="portfolioRows"></tbody></table></div></section>
 <section class="card"><h2>Provider / Datenabdeckung</h2><div id="providerMeta" class="sub">Noch keine Provider-Läufe.</div><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th><th>Empfangen</th><th>Akzeptiert</th><th>Discovery-Scope</th><th>Quota / Rest</th><th>Fehlende Felder</th><th>Probleme</th></tr></thead><tbody id="providerRows"></tbody></table></div></section>
 <section class="card"><h2>Kandidaten</h2><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Preis USD</th><th>Liquidität USD</th><th>Buys 5m</th><th>Sells 5m</th><th>Unique Buyers</th><th>Unique Sellers</th><th>Messpunkte</th><th>Identität</th><th>Chain</th><th>Holder-Fähigkeit</th></tr></thead><tbody id="candidateRows"></tbody></table></div></section>
-<section class="card"><h2>Dot-Feeds und Scorecard</h2><div class="table-wrap"><table><thead><tr><th>Dot</th><th>Status</th><th>Run-ID</th><th>Cycle-ID</th><th>Erstellt</th><th>Gültig bis</th></tr></thead><tbody id="feedRows"></tbody></table></div><div id="scorecard" class="sub">Scorecard: –</div></section>
+<section class="card"><h2>Lokale Chancenanalyse und Dot-1-Pilot</h2><div id="opportunityMeta" class="sub">–</div><div id="pilotMeta" class="sub">–</div></section>
+<section class="card"><h2>Dot-Feeds und Scorecard (kanonisch)</h2><div class="table-wrap"><table><thead><tr><th>Dot</th><th>Status</th><th>Run-ID</th><th>Cycle-ID</th><th>Erstellt</th><th>Gültig bis</th></tr></thead><tbody id="feedRows"></tbody></table></div><div id="scorecard" class="sub">Scorecard: –</div></section>
 <section class="card"><h2>Abgelehnte Signale / Probleme</h2><div id="rejections" class="empty">Keine Daten vorhanden.</div></section>
 <section class="card"><h2>Journal</h2><div id="journal" class="sub">–</div></section>
 <footer>Nur localhost · Keine Telemetrie · Keine Wallets · Keine Echtgeldtransaktionen · Aktualisierung alle 15 Sekunden</footer>
@@ -84,6 +85,10 @@ async function refresh(){
   text("providerMeta","Provider-Läufe: "+providerRuns.length+" · Datenfeld-Lücken: "+(s.runtime.collector?.data_field_gaps?.length??0)+(quotaSummary?" · Quota: "+quotaSummary:""));
   const candidates=(s.candidates.items??[]).slice(0,200).map(c=>({chain_id:c.chain_id,contract_address:c.contract_address,price_usd:c.current_market?.price_usd,liquidity_usd:c.current_market?.liquidity_usd,history_count:c.market_history?.length,identity_status:c.identity_status,chain_health:c.chain_health}));
   renderRows("candidateRows",candidates,["chain_id","contract_address","price_usd","liquidity_usd","history_count","identity_status","chain_health"]);
+  const screen=s.runtime.collector?.opportunity_screen;
+  text("opportunityMeta","Screen: "+(screen?.status??"NOT_STARTED")+" · Geprueft: "+(screen?.counts?.screened??"–")+" · Leads: "+(screen?.counts?.demand_leads??"–")+" · Kleine Pools (Watch): "+(screen?.counts?.thin_pool_watch??"–")+" · Refresh: "+(screen?.live_refresh?.status??"–"));
+  const pilot=s.pilot;
+  text("pilotMeta","Pilot: "+(pilot?.status??"NOT_STARTED")+" · Run: "+(pilot?.run_id??"–")+" · Leads: "+(pilot?.lead_count??"–")+" · Aktualisiert: "+(pilot?.updated_at??"–")+(pilot?.expired?" · Auftrag abgelaufen":"")+" · Keine Handelsfreigabe");
   $("scorecard").dataset.status=s.scorecard.status;text("scorecard","Scorecard: "+s.scorecard.status+" · "+(s.scorecard.run_status??"–")+" · "+(s.scorecard.generated_at??"–"));
   renderFeeds(s.feeds);
   const rej=$("rejections");rej.replaceChildren();

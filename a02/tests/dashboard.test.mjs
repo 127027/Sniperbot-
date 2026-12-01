@@ -39,3 +39,14 @@ test("dashboard marks stale holdings and verifies Dot 4 holdings input hash",asy
   assert.equal(state.feeds.find(f=>f.dot_id==="dot-4").status,"HOLDINGS_INPUT_MISMATCH");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+import {writeJsonAtomic} from "../src/storage/index.mjs";
+test("dashboard exposes local pilot receipt separately from absent canonical feeds",async()=>{
+ const dir=await temp();try{
+  const files={"catalog/candidates.json":catalog,"portfolio/holdings.json":holdings};
+  const transport={async readFile(p){return files[p]?{content:JSON.stringify(files[p])}:null;},async getBranchHead(){return"head";}};
+  await writeJsonAtomic(path.join(dir,"coordination","dot1-pilot.json"),{schema_version:"a02.dot1-coordinator.v1",mode:"PAPER_ONLY",no_trade:true,phase:"ACCEPTED_PARTIAL",job:{run_id:"pilot-test",cycle_id:"2026-11-30T09:59:00.000Z",expires_at:"2026-11-30T10:14:00.000Z"},report:{processed_count:2,externally_verified_count:0},research_leads:[{asset_id:"fixture"}]});
+  const state=await new DashboardService({transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z"),cacheMs:0}).getState();
+  assert.equal(state.pilot.status,"ACCEPTED_PARTIAL");assert.equal(state.pilot.lead_count,1);assert.equal(state.pilot.actionable,false);assert.equal(state.feeds[0].status,"MISSING");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

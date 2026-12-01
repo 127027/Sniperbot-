@@ -62,3 +62,15 @@ test("rejects mismatched result and does not advance",()=>fixture(async dir=>{
  const s=await c.tick();tr.resultFile=outcome(s,{bad:true});
  const r=await c.tick();assert.equal(r.phase,"REJECTED");assert.ok(r.errors.includes("INPUT_RECEIPT_INVALID"));assert.equal(tr.posts,1);
 }));
+
+test("real catalog identity enum maps conservatively to v1 and retains provenance",()=>{
+ for(const [status,expected] of [["TECHNICALLY_VERIFIED","UNCONFIRMED"],["EXTERNALLY_VERIFIED","VERIFIED"],["UNCONFIRMED","UNCONFIRMED"],["VERIFIED","UNCONFIRMED"]]){
+  const raw=JSON.parse(catalogFile.content);raw.candidates[0].identity_status=status;
+  const b=buildDot1PilotJob({catalogFile:file(raw),holdingsFile,evidence,nowMs:now});
+  assert.equal(b.job.candidates[0].identity_status,expected);assert.equal(b.provenance[0].catalog_identity_status,status==="VERIFIED"?"UNCONFIRMED":status);
+ }
+});
+test("liquidity falls below research threshold after refresh; no pilot job",()=>{
+ const e=structuredClone(evidence);e.candidates[0].attempts[0].observation.liquidity_usd=8.99;
+ assert.throws(()=>buildDot1PilotJob({catalogFile,holdingsFile,evidence:e,nowMs:now}),/NO_FRESH_MATCHED/);
+});

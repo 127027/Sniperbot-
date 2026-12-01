@@ -87,12 +87,13 @@ export class DashboardService{
   const rejected=[];
   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
   for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
-  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion]=await Promise.all([
+  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),
    readJsonl(path.join(this.dataDir,"journal","discovery.jsonl")).catch(()=>[]),
    this.transport.getBranchHead().catch(()=>null),
-   this.#codeVersion()
+   this.#codeVersion(),
+   this.#localJson("coordination/dot1-pilot.json")
   ]);
   const system={
    status:"RUNNING",mode:"PAPER_ONLY",code_version:codeVersion,data_branch:"r32-data",data_branch_head:branchHead,
@@ -103,7 +104,8 @@ export class DashboardService{
   };
   const journal={event_count:journalEvents.length,unique_assets:new Set(journalEvents.map(e=>e.asset_id).filter(Boolean)).size,
    last_event_at:journalEvents.at(-1)?.observed_at??null};
-  const state={generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
+  const pilot=pilotState?.schema_version==="a02.dot1-coordinator.v1"&&pilotState.mode==="PAPER_ONLY"&&pilotState.no_trade===true?{status:pilotState.phase,run_id:pilotState.job?.run_id??null,cycle_id:pilotState.job?.cycle_id??null,updated_at:pilotState.updated_at??null,expires_at:pilotState.job?.expires_at??null,expired:Number.isFinite(Date.parse(pilotState.job?.expires_at))&&Date.parse(pilotState.job.expires_at)<nowMs,processed_count:pilotState.report?.processed_count??null,external_verified_count:pilotState.report?.externally_verified_count??null,lead_count:pilotState.research_leads?.length??null,next_dot_status:"NOT_CONNECTED",actionable:false}: {status:pilotState?"INVALID":"NOT_STARTED",actionable:false};
+  const state={pilot,generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
    runtime:{collector:collectorStatus,engine:engineStatus}};
   this.cache=state;this.cacheAt=nowMs;
   return JSON.parse(JSON.stringify(state));

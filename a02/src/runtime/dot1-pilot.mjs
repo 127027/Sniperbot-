@@ -6,6 +6,8 @@ import {makeAssetId} from "../core/index.mjs";
 import {validateMarketPoint} from "../contracts/index.mjs";
 import {validateDot1Job,validateDot1Result,eventCommand} from "../contracts/dot1-job.mjs";
 import {gitBlobSha} from "../adapters/dot1-github-transport.mjs";
+import {catalogIdentity,legacyDot1Identity} from "../contracts/identity.mjs";
+import {qualifiesForTargetedResearch} from "../core/research-capacity.mjs";
 const TERMINAL=new Set(["ACCEPTED_SUCCESS","ACCEPTED_PARTIAL","ACCEPTED_FAILED","REJECTED","EXPIRED"]);
 const at=x=>Date.parse(x);
 const iso=x=>new Date(x).toISOString();
@@ -27,7 +29,7 @@ export function buildDot1PilotJob({catalogFile,holdingsFile,evidence,nowMs=Date.
   seen.add(item.asset_id);
   const c=byId.get(item.asset_id);
   if(!c||makeAssetId(c.chain_id,c.contract_address)!==c.asset_id||item.chain_id!==c.chain_id||item.contract_address!==c.contract_address||!item.pool_address||!Array.isArray(item.attempts))continue;
-  const quotes=item.attempts.filter(a=>a?.status==="OBSERVED"&&["dexscreener","geckoterminal"].includes(a.provider_id)&&a.observation?.source_id===a.provider_id&&a.observation.pool_address===item.pool_address&&validPoint(a.observation,c,nowMs)&&nowMs-at(a.observation.observed_at)>=0&&nowMs-at(a.observation.observed_at)<=120000&&a.observation.source_url===a.request_url).map(a=>a.observation);
+  const quotes=item.attempts.filter(a=>a?.status==="OBSERVED"&&["dexscreener","geckoterminal"].includes(a.provider_id)&&a.observation?.source_id===a.provider_id&&a.observation.pool_address===item.pool_address&&validPoint(a.observation,c,nowMs)&&nowMs-at(a.observation.observed_at)>=0&&nowMs-at(a.observation.observed_at)<=120000&&a.observation.source_url===a.request_url&&qualifiesForTargetedResearch(a.observation.liquidity_usd)).map(a=>a.observation);
   const options=quotes.map(quote=>{
    // Preserve original same-provider/same-pool observations; do not combine
    // sources into one trend or pretend a local quote was an AI web retrieval.
@@ -37,8 +39,8 @@ export function buildDot1PilotJob({catalogFile,holdingsFile,evidence,nowMs=Date.
   }).sort((a,b)=>b.series.length-a.series.length||at(b.quote.observed_at)-at(a.quote.observed_at));
   if(!options.length)continue;
   const chosen=options[0];
-  candidates.push({asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,identity_status:c.identity_status==="VERIFIED"?"VERIFIED":"UNCONFIRMED",market_history:chosen.series});
-  provenance.push({asset_id:c.asset_id,selected_provider:chosen.quote.source_id,selected_pool:item.pool_address,fresh_provider_count:new Set(quotes.map(q=>q.source_id)).size,local_observation:chosen.quote});
+  candidates.push({asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,identity_status:legacyDot1Identity(c.identity_status),market_history:chosen.series});
+  provenance.push({asset_id:c.asset_id,catalog_identity_status:catalogIdentity(c.identity_status),selected_provider:chosen.quote.source_id,selected_pool:item.pool_address,fresh_provider_count:new Set(quotes.map(q=>q.source_id)).size,local_observation:chosen.quote});
  }
  if(!candidates.length)throw fail("NO_FRESH_MATCHED_CANDIDATES");
  const open=[];
