@@ -23,7 +23,7 @@ async function run(name){
 }
 test("every delivered mjs script is covered by CLI smoke tests",async()=>{
  const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
- assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs"]);
+ assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs"]);
 });
 test("provider CLI executes all three providers offline",async()=>{
  const out=await run("probe-providers.mjs");
@@ -55,5 +55,17 @@ test("Dot 1 pilot CLI syntax, help and fail-closed missing credentials without n
   const noToken=call();assert.equal(noToken.status,2,noToken.stderr);assert.match(noToken.stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);
   const invalid=call("--unknown");assert.equal(invalid.status,2,invalid.stderr);assert.match(invalid.stderr,/PILOT_ARGUMENT_INVALID/);
   assert.deepEqual(await readdir(cwd),[]);
+ }finally{await rm(cwd,{recursive:true,force:true});}
+});
+
+test("V2 CLI requires explicit run and credentials, help makes no network calls",{skip:historical},async()=>{
+ const cwd=await mkdtemp(path.join(os.tmpdir(),"a02-v2-cli-"));try{
+ const script=path.join(root,"scripts","research-v2-pilot.mjs"),env={...process.env,A02_GITHUB_TOKEN:"",NODE_OPTIONS:""};
+ const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+ const call=(...args)=>spawnSync(process.execPath,["--import",guard,script,...args],{cwd,env,encoding:"utf8",timeout:10000});
+ const help=call("--help");assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/PAPER_ONLY/);
+ const plain=call();assert.equal(plain.status,2,plain.stderr);assert.match(plain.stderr,/EXPLICIT_V2_RUN_REQUIRED/);
+ const noToken=call("--run");assert.equal(noToken.status,2,noToken.stderr);assert.match(noToken.stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);
+ assert.deepEqual(await readdir(cwd),[]);
  }finally{await rm(cwd,{recursive:true,force:true});}
 });
