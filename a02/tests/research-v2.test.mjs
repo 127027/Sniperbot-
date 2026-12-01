@@ -75,3 +75,80 @@ test("malformed missing-fields does not crash validator",()=>{
  const q=job();q.candidates[0].source_series=[];q.candidates[0].missing_fields=null;assert.equal(validateResearchJobV2(q).valid,false);
  const f=result(job());f.r.results[0].status="COMPLETE";f.r.results[0].missing_fields=null;f.r.results[0].research=[evidence("SUPPORTED")];assert.equal(validateResearchResultV2(f.q,f.r,f.eventReceipt,now+40000).valid,false);
 });
+
+import {ResearchCoordinatorV2} from "../src/runtime/research-coordinator-v2.mjs";
+import {ResearchGitHubTransportV2} from "../src/adapters/research-github-v2.mjs";
+import {mkdtemp,rm} from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import {readJson} from "../src/storage/index.mjs";
+async function cycleFixture(fn){
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-v2-"));
+ try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}
+}
+function fakeV2(role){
+ return {role,posts:0,files:new Map(),comment:null,output:null,async assertReady(){},async assertAncestor(){},
+ async publishRequest(runId,content){const q=JSON.parse(content),f={path:jobPathV2(role,runId),commit:hash,blob:blobShaV2(content),content};this.files.set(f.path,f);this.q=q;return f;},
+ async verifyRequest(runId,commit,blob,content){const f=this.files.get(jobPathV2(role,runId));assert.equal(f.commit,commit);assert.equal(f.blob,blob);assert.equal(f.content,content);return f;},
+ async readReference(ref,kind){const f=this.files.get(ref.path);assert.equal(ref.blob,f.blob);assert.equal(ref.commit,f.commit);return f;},
+ async findComment(){return this.comment;},async postComment(body){this.posts++;this.comment={id:123,body};return this.comment;},
+ async verifyComment(id,body){assert.equal(id,this.comment.id);assert.equal(body,this.comment.body);return this.comment;},
+ async result(){return this.output;},
+ finish(s,assessment,seconds,discoveries=[]){
+  const f=result(s.job,{assessment,s:seconds,discoveries});
+  f.r.input_blob=s.request_ref.blob;f.r.input_commit=s.request_ref.commit;
+  this.output=file(f.r,"result");this.files.set(this.output.path,this.output);return this.output;
+ }};
+}
+test("durable V2 coordinator completes five ordered research roles, no orders",()=>cycleFixture(async dir=>{
+ let ms=now,n=1;const channels=Object.fromEntries(ROLES.map(r=>[r,fakeV2(r)]));
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels,clock:()=>ms,uuid:()=>run(++n)});
+ let s=await c.tick({initialJob:job()});
+ const states=["EARLY_MOMENTUM","DISCOVERY_LEAD","CATALYST_LEAD","EVIDENCE_INCOMPLETE","AUDIT_MATCH"];
+ for(let i=0;i<5;i++){
+  const tr=channels[ROLES[i]];assert.equal(s.phase,"WAITING");assert.equal(s.job.dot_id,ROLES[i]);assert.equal(s.job.cycle_id,cycle);
+  const sec=i*60+20;ms=now+sec*1000;tr.finish(s,states[i],sec);
+  s=await c.tick();
+  if(i<4){assert.equal(s.phase,"PREPARED");assert.equal(s.completed.length,i+1);ms+=1000;s=await c.tick();}
+ }
+ assert.equal(s.phase,"COMPLETE");assert.equal(s.completed.length,4);assert.equal(s.final_receipt.result_ref.dot_id,"dot-5");
+ assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");assert.ok(Object.values(channels).every(t=>t.posts===1));
+ assert.equal((await c.tick()).phase,"COMPLETE");
+}));
+test("partial Dot1 result persists and stops at unconfigured Dot2; resume without repost",()=>cycleFixture(async dir=>{
+ let ms=now;const tr=fakeV2("dot-1"),channels={"dot-1":tr},opts={dataDir:dir,channels,clock:()=>ms,uuid:()=>run(2)};
+ const c=new ResearchCoordinatorV2(opts);let s=await c.tick({initialJob:job()});ms+=20000;tr.finish(s,"EARLY_MOMENTUM",20);
+ s=await c.tick();assert.equal(s.phase,"ROLE_NOT_CONNECTED");assert.equal(s.job.dot_id,"dot-2");assert.equal(s.completed.length,1);
+ assert.equal((await new ResearchCoordinatorV2(opts).tick()).phase,"ROLE_NOT_CONNECTED");assert.equal(tr.posts,1);
+ channels["dot-2"]=fakeV2("dot-2");s=await new ResearchCoordinatorV2(opts).tick();assert.equal(s.phase,"WAITING");assert.equal(channels["dot-2"].posts,1);assert.equal(tr.posts,1);
+}));
+test("lost POST response recovered from durable intent, never blindly repeated",()=>cycleFixture(async dir=>{
+ let ms=now;const tr=fakeV2("dot-1");tr.postComment=async function(body){this.posts++;this.comment={id:123,body};throw Error("lost");};
+ const opts={dataDir:dir,channels:{"dot-1":tr},clock:()=>ms};
+ const c=new ResearchCoordinatorV2(opts);await assert.rejects(c.tick({initialJob:job()}));
+ assert.equal((await readJson(c.statePath)).phase,"POST_INTENT");
+ const resumed=new ResearchCoordinatorV2(opts);assert.equal((await resumed.tick()).phase,"WAITING");assert.equal(tr.posts,1);
+}));
+test("uncertain POST absent on server expires without duplicate",()=>cycleFixture(async dir=>{
+ let ms=now;const tr=fakeV2("dot-1");tr.postComment=async function(){this.posts++;throw Error("unknown");};
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels:{"dot-1":tr},clock:()=>ms});
+ await assert.rejects(c.tick({initialJob:job()}));assert.equal((await c.tick()).reason,"POST_OUTCOME_UNCERTAIN_NO_REPOST");ms+=901000;assert.equal((await c.tick()).phase,"EXPIRED");assert.equal(tr.posts,1);
+}));
+test("corrupt predecessor blocks next dispatch",()=>cycleFixture(async dir=>{
+ let ms=now;const a=fakeV2("dot-1"),b=fakeV2("dot-2"),c=new ResearchCoordinatorV2({dataDir:dir,channels:{"dot-1":a,"dot-2":b},clock:()=>ms,uuid:()=>run(2)});
+ const s=await c.tick({initialJob:job()});ms+=20000;a.finish(s,"EARLY_MOMENTUM",20);
+ const next=await c.tick();assert.equal(next.phase,"PREPARED");
+ const r=a.files.get(next.completed[0].result_ref.path);r.content+=" ";
+ await assert.rejects(c.tick(),/PREDECESSOR_BINDING_INVALID/);assert.equal(b.posts,0);
+}));
+test("V2 transport checks ancestry and restricts event to configured role",async()=>{
+ const root="https://api.github.com/repos/127027/Sniperbot-",desc="b".repeat(40),calls=[];
+ const response=data=>({ok:true,status:200,json:async()=>data});
+ const transport=new ResearchGitHubTransportV2({token:"fixture",role:"dot-2",prNumber:123,fetchImpl:async(url)=>{calls.push(url);if(url.includes("/compare/"))return response({status:"ahead",merge_base_commit:{sha:hash}});if(url.includes("/comments?"))return response([]);throw Error("unexpected");}});
+ await transport.assertAncestor(hash,desc);assert.ok(calls[0].includes(hash+"..."+desc));
+ const command=eventCommandV2("dot-2",run(2),hash,hash);assert.equal(await transport.findComment(command),null);assert.ok(calls[1].includes("/issues/123/comments?"));
+ await assert.rejects(transport.findComment(eventCommandV2("dot-1",run(1),hash,hash)),/EVENT_COMMAND_INVALID/);
+ const divergent=new ResearchGitHubTransportV2({token:"fixture",role:"dot-2",prNumber:123,fetchImpl:async()=>response({status:"diverged",merge_base_commit:{sha:hash}})});
+ await assert.rejects(divergent.assertAncestor(hash,desc),/COMMIT_NOT_DATA_ANCESTOR/);
+ assert.throws(()=>new ResearchGitHubTransportV2({token:"fixture",role:"dot-2"}),/V2_CHANNEL_REQUIRED/);
+});

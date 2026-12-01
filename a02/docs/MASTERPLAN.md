@@ -138,3 +138,5 @@ Nur dieser Masterplan wurde hinzugefügt. Keine Runtime-Änderung, keine Task-Ak
 
 ## Baustein 4c – persistenter V2-Koordinator (Staging)
 - Neuer explizit konfigurierter Role/PR-Transport, readback und GitHub compare ancestry. Gemeinsamer V2-Zustandsautomat speichert POST_INTENT vor Event, führt keine blinde Wiederholung aus, validiert predecessor receipts erneut, übergibt bestätigte Teilresultate in gleicher cycle_id, speichert Discovery-Overflow atomar im lokalen Zustand, blockiert bei fehlendem Rollenkanal, Fehler oder TTL. Einzelzyklus, keine neue aktive Aufgabe, keine Orders, keine Startskriptänderung. Keine Behauptung globaler Exactly-once-Garantie. Noch offen: echte V2-Worker, Enrichment der Funde, dauerhafte Rotation/mehrere Zyklen, CLI und Live-Abnahme. Tests und Härtung folgen in diesem Baustein.
+
+- V2-Koordinator-Regressionen: vollständige 5-Rollen-Simulation, fehlender Rollenkanal, Neustart nach unklarem POST, kein erneuter POST bei nicht gefundenem Event, manipulierte Vorgängerbytes, konfigurierte PR-Kanäle und Git ancestry. Alle Fixtures offline; kein echter V2-Auftrag und keine neue Automation ausgelöst.
