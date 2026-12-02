@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildLocalMarketShadow} from '../src/core/local-market-shadow.mjs';
+const now=Date.parse('2026-12-02T10:00:00Z'),t=s=>new Date(now+s*1000).toISOString();
+const chain='solana:mainnet-beta';
+const point=(id,s,v,b,price=1,source='dexscreener',pool='PoolA')=>({chain_id:chain,contract_address:id,source_id:source,pool_address:pool,observed_at:t(s),received_at:t(s+1),price_usd:price,liquidity_usd:10000,volume_5m_usd:v,buys_5m:b,sells_5m:1});
+const candidate=(id,points)=>({asset_id:chain+':'+id,chain_id:chain,contract_address:id,market_history:points});
+const lead=id=>candidate(id,[point(id,-180,10,2),point(id,-120,20,5,1.01),point(id,-30,100,20,1.05)]);
+const run=(...candidates)=>buildLocalMarketShadow({mode:'PAPER_ONLY',candidates},{nowMs:now});
+test('early demand on local data, no Dot or trade authority',()=>{const r=run(lead('A'));assert.equal(r.counts.lead_assets,1);assert.equal(r.leads[0].point_count,3);assert.equal(r.leads[0].risk_status,'NOT_CHECKED');assert.equal(r.no_trade,true);assert.equal(r.trade_status,'BLOCKED_RESEARCH_PILOT');assert.equal(r.leads[0].source_id,'dexscreener');});
+test('fresh second provider cannot hide first source, no cross-pool stitching',()=>{const a=lead('A');a.market_history.push(point('A',-5,1,1,1.05,'geckoterminal','PoolB'));const b=lead('B');b.market_history[1].pool_address='Other';assert.equal(run(a,b).counts.lead_assets,1);assert.equal(run(a,b).leads[0].asset_id,a.asset_id);});
+test('future-received and stale points cannot qualify',()=>{const a=lead('A');a.market_history[2].received_at=t(1);const b=candidate('B',[point('B',-400,10,2),point('B',-300,20,3),point('B',-121,100,10)]);const r=run(a,b);assert.equal(r.counts.lead_assets,0);assert.equal(r.reason_counts.STALE,1);});
+test('duplicate and conflicting points never fabricate history',()=>{const a=lead('A');a.market_history=[a.market_history[0],a.market_history[0],a.market_history[2]];assert.equal(run(a).counts.lead_assets,0);const b=lead('B');b.market_history.push({...b.market_history[2],price_usd:9});assert.equal(run(b).reason_counts.CONFLICTING_TIMESTAMP,1);});
+test('liquidity drop, missing field, overheated and weak demand block leads',()=>{const a=lead('A'),b=lead('B'),c=lead('C'),d=lead('D');a.market_history[1].liquidity_usd=5000;delete b.market_history[1].buys_5m;c.market_history[1].price_usd=2;d.market_history[2].volume_5m_usd=10;const r=run(a,b,c,d);assert.equal(r.counts.lead_assets,0);for(const k of ['LIQUIDITY_DROP','MISSING_MARKET_FIELDS','PRICE_OUTSIDE_EARLY_WINDOW','DEMAND_NOT_CONFIRMED'])assert.equal(r.reason_counts[k],1);});
+test('zero base represented without invented percentage',()=>{const a=lead('A');a.market_history[0].volume_5m_usd=0;a.market_history[0].buys_5m=0;const r=run(a);assert.equal(r.leads[0].volume_change_pct,null);assert.equal(r.leads[0].buy_change_pct,null);assert.equal(r.leads[0].volume_zero_to_positive,true);});
+test('bounded ranked output, all assets counted, mode and duplicates rejected',()=>{const a=Array.from({length:12},(_,i)=>lead('A'+i));const r=run(...a);assert.equal(r.leads.length,10);assert.equal(r.counts.lead_assets,12);assert.equal(r.counts.total,12);assert.throws(()=>run(a[0],a[0]),/IDENTITY/);assert.throws(()=>buildLocalMarketShadow({mode:'LIVE',candidates:a},{nowMs:now}),/INPUT/);});
