@@ -303,3 +303,11 @@ test("initial builder includes retained local targeted observations without mixi
  assert.equal(b.job.candidates[0].source_series.length,2);
  assert.ok(b.job.candidates[0].source_series.every(s=>s.points.length===3&&s.points.every(p=>p.pool_address==="PoolA"&&Date.parse(p.received_at)<=now)));
 });
+
+test("a conflicting retained timestamp cannot overwrite pinned observation",()=>{
+ const f=initialFixture(),id=f.evidence.candidates[0].asset_id;
+ const local=[{...point("dexscreener",-90),price_usd:999}];
+ const b=buildInitialResearchJobV2({...f,localTargetedHistory:new Map([[id,local]])});
+ const c=b.job.candidates[0],p=c.source_series.find(s=>s.provider_id==="dexscreener").points.find(p=>p.observed_at===t(-90));
+ assert.equal(p.price_usd,1);assert.ok(c.missing_fields.includes("LOCAL_HISTORY_CONFLICT:dexscreener"));
+});

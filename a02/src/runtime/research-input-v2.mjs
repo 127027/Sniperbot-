@@ -39,7 +39,15 @@ export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,loc
    if(quotes.length!==1){missing.push("FRESH_PROVIDER_QUOTE_MISSING:"+provider);continue;}
    const q=quotes[0].observation;
    if(!qualifiesForTargetedResearch(q.liquidity_usd)){missing.push("BELOW_PILOT_RESEARCH_LIQUIDITY:"+provider);continue;}
-   const points=[...(c.market_history??[]),...(localTargetedHistory.get(c.asset_id)??[]),q].filter(p=>validPoint(p,c,pool,provider,nowMs)&&at(p.observed_at)<=at(q.observed_at));
+   const eligible=p=>validPoint(p,c,pool,provider,nowMs)&&at(p.observed_at)<=at(q.observed_at);
+   const canonical=(c.market_history??[]).filter(eligible),pinned=new Map(canonical.map(p=>[p.observed_at,p]));
+   const retained=(localTargetedHistory.get(c.asset_id)??[]).filter(eligible).filter(p=>{
+    const prior=pinned.get(p.observed_at);
+    if(!prior)return true;
+    if(JSON.stringify(prior)!==JSON.stringify(p))missing.push("LOCAL_HISTORY_CONFLICT:"+provider);
+    return false;
+   });
+   const points=[...canonical,...retained,q];
    // Dedup timestamps inside a single pool/provider; retain exact local quote.
    const ordered=[...new Map(points.map(p=>[p.observed_at,p])).values()].sort((a,b)=>at(a.observed_at)-at(b.observed_at)).slice(-5);
    series.push({provider_id:provider,source_kind:"LAPTOP_PROVIDER",points:ordered});

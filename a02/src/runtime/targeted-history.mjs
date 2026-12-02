@@ -18,7 +18,7 @@ export async function readTargetedHistory(dataDir,c,now){
  return f.points;
 }
 export async function persistTargetedHistory(dataDir,evidence,targets,now){
- if(!Number.isFinite(now)||!Array.isArray(targets)||targets.length>3||!Array.isArray(evidence?.candidates)||evidence.candidates.length>3)throw Error("TARGET_HISTORY_INPUT_INVALID");
+ if(!Number.isFinite(now)||!Array.isArray(targets)||targets.length>3||evidence?.schema_version!=="a02.targeted-market-evidence.v1"||evidence.mode!=="PAPER_ONLY"||evidence.no_trade!==true||!Array.isArray(evidence.candidates)||evidence.candidates.length>3)throw Error("TARGET_HISTORY_INPUT_INVALID");
  const byId=new Map(targets.map(t=>[t.asset_id,t]));let stored=0,skipped=0;
  for(const c of evidence.candidates){
   const t=byId.get(c.asset_id);
