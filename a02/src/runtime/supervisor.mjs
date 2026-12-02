@@ -109,15 +109,18 @@ async function main(){
  if(config.mode!=="PAPER_ONLY"||!process.env.A02_GITHUB_TOKEN?.trim())throw Error("PAPER_ONLY_OR_GITHUB_AUTH_REQUIRED");
  const dataDir=path.resolve(root,config.runtime?.data_directory??".a02-data");
  if(dataDir!==path.resolve(root,".a02-data"))throw Error("DATA_DIRECTORY_MISMATCH");
- const release=await acquireSupervisorLock();
  const log=makeLogger(dataDir),sup=new Supervisor({root,log});
+ const release=await acquireSupervisorLock();
  const stop=()=>sup.stop();process.once("SIGINT",stop);process.once("SIGTERM",stop);
- let lastPrint="";
+ let lastPrint="",opened=false;
  async function persist(s){try{const data=await localData(dataDir);const stale=data.collector.age_seconds===null||data.collector.age_seconds>600||data.engine.holdings_age_seconds===null||data.engine.holdings_age_seconds>300||["ERROR","FAILED","UNAVAILABLE"].includes(data.collector.status)||data.collector.publication_status==="FAILED"||["ERROR","BLOCKED"].includes(data.engine.status);await saveStatus(dataDir,{...s,status:s.status==="RUNNING"&&stale?"DEGRADED":s.status,data});}catch(e){console.error("SUPERVISOR_STATUS_WRITE_FAILED",safe(e?.code)??"ERROR");}}
  try{
   console.log("A02 PAPER_ONLY: Supervisor aktiv. Ctrl+C zum Beenden. Dashboard http://127.0.0.1:"+(config.runtime?.dashboard_port??3030));
   while(!sup.stopping){
    const s=sup.tick();await persist(s);
+   if(!opened&&process.platform==="win32"&&s.workers.find(w=>w.id==="dashboard")?.state==="RUNNING"){
+    opened=true;const browser=spawn("explorer.exe",["http://127.0.0.1:"+(config.runtime?.dashboard_port??3030)],{windowsHide:true,stdio:"ignore"});browser.once("error",()=>console.warn("DASHBOARD_BROWSER_OPEN_FAILED"));browser.unref();
+   }
    const line=s.workers.map(w=>w.id+":"+w.state+(w.phase?"/"+w.phase:"")).join(" | ");
    if(line!==lastPrint){console.log(new Date().toISOString()+" "+line);lastPrint=line;}
    await delay(5000);

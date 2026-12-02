@@ -1,105 +1,79 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-Set-Location $root
-
-function Write-Step([string]$Message) {
-    Write-Host ''
-    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] $Message" -ForegroundColor Cyan
-}
-
-function Get-RunningBotProcess([string]$ScriptPath) {
-    $normalized = [System.IO.Path]::GetFullPath($ScriptPath)
-    return Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object {
-        $_.CommandLine -and $_.CommandLine.IndexOf($normalized, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    } | Select-Object -First 1
-}
-
-function Start-BotProcess([string]$Label, [string]$RelativeScript) {
-    $scriptPath = [System.IO.Path]::GetFullPath((Join-Path $root $RelativeScript))
-    $existing = Get-RunningBotProcess $scriptPath
-    if ($existing) {
-        Write-Host "$Label : BEREITS AKTIV (PID $($existing.ProcessId))" -ForegroundColor Green
-        return [pscustomobject]@{ Label = $Label; ProcessId = [int]$existing.ProcessId; Existing = $true }
-    }
-    $process = Start-Process -FilePath $node.Source -ArgumentList ('"{0}"' -f $scriptPath) -WorkingDirectory $root -PassThru
-    Start-Sleep -Seconds 2
-    if (-not (Get-Process -Id $process.Id -ErrorAction SilentlyContinue)) {
-        throw "$Label konnte nicht gestartet werden. Bitte das zugehoerige Konsolenfenster pruefen."
-    }
-    Write-Host "$Label : GESTARTET (PID $($process.Id))" -ForegroundColor Green
-    return [pscustomobject]@{ Label = $Label; ProcessId = [int]$process.Id; Existing = $false }
-}
-
+Set-Location -LiteralPath $root
+$mutex = $null
+$held = $false
+$awake = $false
+$exitCode = 1
 try {
-    Write-Host ''
-    Write-Host '============================================' -ForegroundColor DarkCyan
-    Write-Host '  SNIPERBOT A02 - ONE CLICK START' -ForegroundColor White
-    Write-Host '  BETRIEBSMODUS: PAPER_ONLY' -ForegroundColor Yellow
-    Write-Host '============================================' -ForegroundColor DarkCyan
-
-    Write-Step 'Pruefe Node.js und npm'
-    $node = Get-Command node.exe -ErrorAction SilentlyContinue
-    if (-not $node) { throw 'Node.js wurde nicht gefunden. Bitte Node.js 22 oder neuer installieren.' }
-    $nodeVersion = (& $node.Source --version).Trim()
-    $nodeMajor = [int]($nodeVersion.TrimStart('v').Split('.')[0])
-    if ($nodeMajor -lt 22) { throw "Node.js 22 oder neuer erforderlich. Gefunden: $nodeVersion" }
-    Write-Host "Node.js $nodeVersion gefunden." -ForegroundColor Green
-    $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
-    if (-not $npm) { throw 'npm.cmd wurde nicht gefunden. Node.js-Installation pruefen.' }
-
-    Write-Step 'Pruefe GitHub-Anmeldung'
+    Write-Host 'SNIPERBOT A02 | EIN START | PAPER_ONLY' -ForegroundColor Cyan
+    $mutex = New-Object System.Threading.Mutex($false, 'Local\SniperbotA02-OneStart')
+    try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+    if (-not $held) { throw 'A02 ist bereits gestartet. Keine zweite Instanz.' }
+    $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|dot1-pilot|supervisor)\.mjs(?:$|[\s"])'
+    $old = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -match $pattern })
+    if ($old.Count -gt 0) {
+        throw ('A02-Prozesse laufen bereits (PID ' + (($old | ForEach-Object {$_.ProcessId}) -join ', ') + '). Alte Instanz kontrolliert beenden. Kein automatisches Toeten fremder Prozesse.')
+    }
+    $node = Get-Command node.exe -ErrorAction Stop
+    $version = (& $node.Source --version).Trim()
+    if ($LASTEXITCODE -ne 0 -or [int]($version.TrimStart('v').Split('.')[0]) -lt 22) { throw 'Node.js 22 oder neuer erforderlich.' }
+    $npm = Get-Command npm.cmd -ErrorAction Stop
     if ([string]::IsNullOrWhiteSpace($env:A02_GITHUB_TOKEN)) {
-        $gh = Get-Command gh.exe -ErrorAction SilentlyContinue
-        if (-not $gh) { throw 'GitHub CLI fehlt und A02_GITHUB_TOKEN ist nicht gesetzt. GitHub CLI installieren und einmalig gh auth login ausfuehren.' }
+        $gh = Get-Command gh.exe -ErrorAction Stop
         $token = (& $gh.Source auth token 2>$null | Select-Object -First 1)
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($token)) {
-            throw 'GitHub-Anmeldung fehlt. Einmalig in PowerShell gh auth login ausfuehren.'
-        }
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($token)) { throw 'GitHub-Anmeldung fehlt: gh auth login' }
         $env:A02_GITHUB_TOKEN = $token.Trim()
     }
-    Write-Host 'GitHub-Zugang vorhanden. Token wird nicht angezeigt.' -ForegroundColor Green
-
-    Write-Step 'Fuehre Offline-Tests aus'
-    & $npm.Source test
-    if ($LASTEXITCODE -ne 0) { throw "Offline-Tests fehlgeschlagen (Exitcode $LASTEXITCODE). Runtime wird nicht gestartet." }
-    Write-Host 'Offline-Tests: BESTANDEN' -ForegroundColor Green
-
-    Write-Step 'Starte bzw. erkenne die Runtime-Prozesse'
-    $started = @()
-    $started += Start-BotProcess 'Collector' 'src/runtime/collector-process.mjs'
-    $started += Start-BotProcess 'Paper Engine' 'src/runtime/engine-process.mjs'
-    $started += Start-BotProcess 'Dashboard' 'src/runtime/dashboard-server.mjs'
-
-    $config = Get-Content (Join-Path $root 'config/defaults.json') -Raw | ConvertFrom-Json
-    $port = [int]$config.runtime.dashboard_port
-    $url = "http://127.0.0.1:$port/"
-    Write-Step 'Pruefe Dashboard-Erreichbarkeit'
-    $ready = $false
-    for ($attempt = 1; $attempt -le 15; $attempt++) {
-        try {
-            $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2
-            if ($response.StatusCode -eq 200) { $ready = $true; break }
-        } catch { Start-Sleep -Seconds 1 }
+    $cfg = Get-Content -LiteralPath (Join-Path $root 'config/defaults.json') -Raw | ConvertFrom-Json
+    if ($cfg.mode -ne 'PAPER_ONLY' -or $cfg.runtime.data_directory -ne '.a02-data') { throw 'PAPER_ONLY / Datenverzeichnis ungueltig.' }
+    $data = Join-Path $root '.a02-data'
+    $saved = Join-Path $data 'coordination/research-poll-v2-state.json'
+    if (-not (Test-Path -LiteralPath $saved -PathType Leaf)) {
+        Write-Host 'Kein vorhandener Poll-Zustand gefunden. Bei Upgrade: zuerst alten vollstaendigen .a02-data-Ordner kopieren.' -ForegroundColor Yellow
+        $answer = Read-Host 'Nur bei bewusster Neuinstallation ohne offenen Altauftrag NEU eingeben (sonst abbrechen)'
+        if ($answer -cne 'NEU') { throw 'Start abgebrochen, Daten bleiben unveraendert.' }
     }
-    if (-not $ready) { throw "Dashboard ist unter $url nicht erreichbar. Bitte das Dashboard-Konsolenfenster pruefen." }
-
-    Write-Host ''
-    Write-Host '============================================' -ForegroundColor Green
-    Write-Host '  SNIPERBOT A02 ERFOLGREICH GESTARTET' -ForegroundColor Green
-    Write-Host '============================================' -ForegroundColor Green
-    foreach ($item in $started) { Write-Host ("{0}: RUNNING (PID {1})" -f $item.Label, $item.ProcessId) -ForegroundColor Green }
-    Write-Host "Dashboard: $url" -ForegroundColor Cyan
-    Write-Host 'Modus: PAPER_ONLY - keine Echtgeldorders, keine Wallets, keine Transaktionen.' -ForegroundColor Yellow
-    Start-Process $url
-    Write-Host ''
-    Write-Host 'Die drei Prozessfenster bleiben geoeffnet. Zum Beenden jeweils das passende Fenster schliessen (Collector, Paper Engine, Dashboard).'
+    $status = Join-Path $data 'status'
+    New-Item -ItemType Directory -Force -Path $status | Out-Null
+    $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'scripts'),(Join-Path $root 'tests'),(Join-Path $root 'config'),(Join-Path $root 'schemas'),(Join-Path $root 'dashboard') -File -Recurse)
+    $inputs += Get-Item -LiteralPath (Join-Path $root 'package.json'),(Join-Path $root 'package-lock.json'),(Join-Path $root 'START.bat')
+    $parts = @($version)
+    foreach ($f in ($inputs | Sort-Object FullName)) {
+        $relative = $f.FullName.Substring($root.Length + 1)
+        $parts += $relative + ':' + (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $fingerprint = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join '|')))).Replace('-','') } finally { $sha.Dispose() }
+    $stamp = Join-Path $status 'startup-tests.json'
+    $cached = $false
+    if (Test-Path -LiteralPath $stamp) {
+        try {
+            $s = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
+            $cached = ($s.fingerprint -ceq $fingerprint -and $s.status -ceq 'PASS')
+        } catch { $cached = $false }
+    }
+    if (-not $cached) {
+        Write-Host 'Neue/geaenderte Version: einmalige Offline-Tests.'
+        & $npm.Source test
+        if ($LASTEXITCODE -ne 0) { throw 'Offline-Tests fehlgeschlagen. Kein Start.' }
+        @{fingerprint=$fingerprint;status='PASS';tested_at=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath $stamp -Encoding UTF8
+    } else { Write-Host 'Offline-Tests dieser unveraenderten Version bereits bestanden.' -ForegroundColor Green }
+    try {
+        Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class A02Awake { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags); }'
+        $awake = ([A02Awake]::SetThreadExecutionState([uint32]2147483649) -ne 0)
+    } catch { $awake = $false }
+    if (-not $awake) { Write-Host 'Hinweis: Standby-Schutz nicht verfuegbar. Windows-Energieoptionen pruefen.' -ForegroundColor Yellow }
+    Write-Host 'Vier Prozesse, ein Supervisor, ein Dashboard. Ctrl+C zum kontrollierten Beenden.' -ForegroundColor Green
+    & $node.Source (Join-Path $root 'src/runtime/supervisor.mjs')
+    $exitCode = $LASTEXITCODE
+} catch {
+    Write-Host ('STARTFEHLER: ' + $_.Exception.Message) -ForegroundColor Red
+    $exitCode = 1
+} finally {
+    if ($awake) { try { [void][A02Awake]::SetThreadExecutionState([uint32]2147483648) } catch {} }
+    if ($held) { $mutex.ReleaseMutex() }
+    if ($mutex) { $mutex.Dispose() }
+    Remove-Item Env:A02_GITHUB_TOKEN -ErrorAction SilentlyContinue
 }
-catch {
-    Write-Host ''
-    Write-Host "STARTFEHLER: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-finally {
-    Write-Host ''
-    Read-Host 'Enter druecken, um dieses Startfenster zu schliessen'
-}
+exit $exitCode
