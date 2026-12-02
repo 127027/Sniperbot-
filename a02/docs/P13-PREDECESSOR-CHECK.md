@@ -1,0 +1,1 @@
+P13: Scheduled Dot5 P11 run 2026-12-02T21:54:32Z ended EXECUTION_INCOMPLETE after 7 successful initial reads; predecessor checks were never called. Add explicit two-predecessor verification batches after READY for Dot2–5. Preserve source/TTL/risk and immutable publication gates, P12 result builder, existing schedules and PAPER_ONLY. No extra task. Scheduled proof still pending.
