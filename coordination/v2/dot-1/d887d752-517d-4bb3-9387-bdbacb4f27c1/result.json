@@ -1,0 +1,91 @@
+{
+  "schema_version": "a02.research.result.v2",
+  "mode": "PAPER_ONLY",
+  "purpose": "RESEARCH_PILOT",
+  "no_trade": true,
+  "dot_id": "dot-1",
+  "run_id": "d887d752-517d-4bb3-9387-bdbacb4f27c1",
+  "cycle_id": "57ea4446-a1ed-48a4-ab30-187d548c041b",
+  "input_commit": "b80d2fc87fdb894d6d748a8720f5debf1d541b94",
+  "input_blob": "a3d6327a98f51ad800b234740ad533d9af4c1a04",
+  "source_comment_id": 7353228717,
+  "generated_at": "2026-12-02T17:44:13.425Z",
+  "run_status": "PARTIAL",
+  "results": [
+    {
+      "asset_id": "eip155:4663:0x41560d89c7dbf3acdcae24230b5248b0bc7b9789",
+      "assessment": "INSUFFICIENT_EVIDENCE",
+      "status": "PARTIAL",
+      "thesis": "Historischer Nachfragehinweis, keine bestätigte Früherkennung. DexScreener 2 Punkte über 64,210s (17:20:52.301–17:21:56.511 UTC): Preis +13,23%, rollierendes 5m-Volumen +16,46%, Käufe 121→136, Verkäufe 107→131, Liquidität +6,50%; Kaufüberhang fällt 14→5. GeckoTerminal 2 Punkte über 54,537s: Preis, Volumen, Liquidität und Käufe/Verkäufe unverändert; 59 Käufer und 76 Verkäufer zuletzt. Gleicher Pool, zuletzt Dex-Preis rund 20,35% höher als Gecko; keine gesicherte unabhängige Bestätigung. Mindestserie 3 Punkte nicht erfüllt. Letzte lokale Beobachtung bei Bewertung etwa 22.3 min alt, keine aktuelle Marktlage. Zeitpunkt eines tatsächlichen Ausbruchs unbekannt; Identität, aktueller Poolpreis, zusätzliche Messpunkte und Risiko fehlen. Dot 2: vollständige Contract-/Chain-Zuordnung und tatsächliche Listings prüfen.",
+      "missing_fields": [
+        "IDENTITY_UNCONFIRMED",
+        "SOURCE_INDEPENDENCE_UNVERIFIED",
+        "STALE_LOCAL_MARKET_AT_ANALYSIS",
+        "EXTERNAL_RESEARCH_UNAVAILABLE",
+        "EXECUTABLE_QUOTE_UNVERIFIED",
+        "RISK_EVIDENCE_UNAVAILABLE",
+        "INSUFFICIENT_COMPARABLE_HISTORY",
+        "PROVIDER_PRICE_DIVERGENCE",
+        "DEX_UNIQUE_BUYERS_UNKNOWN"
+      ],
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": "https://api.dexscreener.com/tokens/v1/robinhood/0x41560d89c7dbf3acdcae24230b5248b0bc7b9789",
+          "retrieved_at": "2026-12-02T17:44:13.425Z",
+          "observed_at": null,
+          "status": "UNAVAILABLE",
+          "finding": "Direkter öffentlicher DexScreener-API-Abruf im Webwerkzeug nicht zugänglich; anschließende exakte Suche nach Contract-Adresse und Chain lieferte keine Ergebnisse. Keine externe Identitäts- oder Marktbestätigung."
+        }
+      ],
+      "risk": null
+    },
+    {
+      "asset_id": "eip155:99901:0x370f120973aee2c13bff7a5863adc0bbef8300b8",
+      "assessment": "WEAKENING",
+      "status": "PARTIAL",
+      "thesis": "Historische Abschwächung; kein frischer Einstieg. DexScreener 5 Punkte über 1437,030s (16:57:59.786–17:21:56.816 UTC): Preis -18,46%, rollierendes 5m-Volumen 74,70→12,66→289→1,24→1,24 USD (Ende vs Anfang -98,34%), Käufe 1→1→1→0→0, Verkäufe 2→1→2→1→1, Liquidität -13,79%. Letzte zwei Werte stagnieren, 0 Käufe bei 1 Verkauf. Keine zweite lokale Quelle, lange Messlücken, keine bestätigte Beschleunigung. Letzte Beobachtung bei Bewertung etwa 22.3 min alt; aktuelles Verhalten und Ausbruchbeginn unbekannt. Dot 2: Chain-/Token-Identität, Pool und aktuelle Aktivität nachprüfen. Keine Risikofreigabe.",
+      "missing_fields": [
+        "IDENTITY_UNCONFIRMED",
+        "FRESH_PROVIDER_QUOTE_MISSING:geckoterminal",
+        "SECOND_LOCAL_PROVIDER_MISSING",
+        "SOURCE_INDEPENDENCE_UNVERIFIED",
+        "STALE_LOCAL_MARKET_AT_ANALYSIS",
+        "EXTERNAL_RESEARCH_UNAVAILABLE",
+        "EXECUTABLE_QUOTE_UNVERIFIED",
+        "RISK_EVIDENCE_UNAVAILABLE",
+        "UNIQUE_BUYERS_UNKNOWN",
+        "LONG_OBSERVATION_GAPS"
+      ],
+      "research": [
+        {
+          "source_kind": "CHATGPT_RESEARCH",
+          "url": "https://api.dexscreener.com/tokens/v1/elysium/0x370f120973aee2c13bff7a5863adc0bbef8300b8",
+          "retrieved_at": "2026-12-02T17:44:13.425Z",
+          "observed_at": null,
+          "status": "UNAVAILABLE",
+          "finding": "Direkter öffentlicher DexScreener-API-Abruf im Webwerkzeug nicht zugänglich; anschließende exakte Suche nach Contract-Adresse und Chain lieferte keine Ergebnisse. Keine externe Identitäts- oder Marktbestätigung."
+        }
+      ],
+      "risk": null
+    }
+  ],
+  "discoveries": [],
+  "self_report": {
+    "input_count": 2,
+    "processed_count": 2,
+    "local_evidence_count": 2,
+    "research_attempts": 2,
+    "research_supported_assets": 0,
+    "discovery_count": 0,
+    "coverage_scope": "BATCH_ONLY",
+    "global_market_coverage": "UNKNOWN",
+    "limitations": [
+      "2 von 6754 Katalogkandidaten bewertet; globale Abdeckung unbekannt.",
+      "Manuell ausgelöster normaler Polling-Lauf im Chat; kein autonomer Task-Nachweis.",
+      "Alle lokalen letzten Messwerte älter als 120 Sekunden; keine frische Kaufentscheidung.",
+      "Beide direkten externen Abrufe nicht zugänglich und Adresssuchen ohne Treffer; keine externe Verifikation.",
+      "Quellenzeitbasis REQUEST_STARTED_AT, keine nachgewiesene On-Chain-Ereigniszeit; rollierende 5m-Werte nicht addiert."
+    ]
+  }
+}
