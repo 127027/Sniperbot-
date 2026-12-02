@@ -42,3 +42,11 @@ test("collector publishes and tracks discovery even if no provider quote is avai
  let s=await make().runOnce();assert.equal(s.discovery_intake.new_candidates,1);assert.equal(s.snapshots_accepted,0);assert.equal(s.publication_status,"VERIFIED");assert.equal(tracked[0].asset_id,asset);assert.deepEqual(cat.candidates[0].market_history,[]);assert.equal(writes,1);
  quote=true;s=await make().runOnce();assert.equal(s.discovery_intake.new_candidates,0);assert.equal(s.snapshots_accepted,1);assert.equal(cat.candidates.length,1);assert.equal(cat.candidates[0].first_discovered_at,t(40));assert.equal(cat.candidates[0].market_history.length,1);
 }));
+
+test("acknowledged discovery recovered from index if catalog publication was interrupted",()=>temp(async dataDir=>{
+ await persistDiscoveryReceipt(dataDir,fixture());
+ const index=new ShardedIndex(path.join(dataDir,"index")),journal=new DiscoveryJournal(path.join(dataDir,"journal","discovery.jsonl"));
+ const first=new Map();let a=await ingestDiscoveryReceipts({dataDir,index,journal,candidates:first,now:t(50)});assert.equal(a.receipts_ingested,1);
+ const recovered=new Map();a=await ingestDiscoveryReceipts({dataDir,index,journal,candidates:recovered,now:t(60)});
+ assert.equal(a.receipts_ingested,0);assert.equal(a.new_candidates,1);assert.deepEqual(recovered.get(asset),first.get(asset));
+}));

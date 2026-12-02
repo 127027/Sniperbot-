@@ -44,7 +44,7 @@ export async function ingestDiscoveryReceipts({dataDir,candidates,index,journal,
    const record=await readJson(receiptPath(dataDir,id)),{q,r}=verify(record,id);
    if(Date.parse(record.accepted_at)>Date.parse(now))throw Error("DISCOVERY_RECEIPT_FROM_FUTURE");
    const ack=await readJson(ackPath(dataDir,id),null);
-   if(ack){if(ack.result_blob!==record.result_file.blob||ack.run_id!==id||ack.schema_version!=="a02.discovery-ingested.v1")throw Error("DISCOVERY_ACK_CONFLICT");continue;}
+   if(ack){if(ack.result_blob!==record.result_file.blob||ack.run_id!==id||ack.schema_version!=="a02.discovery-ingested.v1")throw Error("DISCOVERY_ACK_CONFLICT");if(r.discoveries.every(d=>candidates.has(d.asset_id)))continue;}
    for(const d of r.discoveries){
     if(!canonical(d.chain_id)||normalizeChainId(d.chain_id)!==d.chain_id||normalizeContractAddress(d.chain_id,d.contract_address)!==d.contract_address||makeAssetId(d.chain_id,d.contract_address)!==d.asset_id)throw Error("DISCOVERY_IDENTITY_INVALID");
     if(candidates.has(d.asset_id)){report.already_known++;continue;}
@@ -57,8 +57,7 @@ export async function ingestDiscoveryReceipts({dataDir,candidates,index,journal,
     await journal.record({chain_id:d.chain_id,contract_address:d.contract_address,observed_at:record.accepted_at,source_id:q.dot_id,event_type:"RESEARCH_LEAD",details:{...provenance,not_market_observation:true}});
     await index.upsert(c);candidates.set(c.asset_id,c);report.new_candidates++;
    }
-   await writeJsonAtomic(ackPath(dataDir,id),{schema_version:"a02.discovery-ingested.v1",run_id:id,result_blob:record.result_file.blob,ingested_at:now});
-   report.receipts_ingested++;
+   if(!ack){await writeJsonAtomic(ackPath(dataDir,id),{schema_version:"a02.discovery-ingested.v1",run_id:id,result_blob:record.result_file.blob,ingested_at:now});report.receipts_ingested++;}
   }catch(e){report.invalid_receipts++;report.errors.push({run_id:id,reason:e?.code??e?.message??"DISCOVERY_INGEST_FAILED"});}
  }
  return report;
