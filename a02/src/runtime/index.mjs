@@ -9,6 +9,7 @@ import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,readJson,writeJsonAtomi
 import {validateCandidate,validateMarketPoint} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
 import {screenOpportunityCatalog,selectOpportunityBatch,buildMarketEvidenceBatch} from "../core/opportunity-screen.mjs";
+import {selectResearchRefreshBatch} from "../core/research-focus.mjs";
 
 const CATALOG_PATH="catalog/candidates.json";
 const HOLDINGS_PATH="portfolio/holdings.json";
@@ -264,9 +265,9 @@ export class MarketCollector{
      // discoveries remain in the local snapshot/journal, not in Dot inputs.
      const remoteIds=new Set(catalog.candidates.map(c=>c.asset_id));
      const excluded=publicationError?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
-     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt,excluded});
+     const chosen=selectResearchRefreshBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt,excluded,previousFocus:rotation.focus??[],nowMs:Date.parse(screen.generated_at)});
      for(const id of chosen.selected)lastAttempt[id]=nowIso(this.clock);
-     await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt});
+     await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt,focus:chosen.focus});
      const rows=new Map(screen.rows.map(row=>[row.asset_id,row]));
      const targets=chosen.selected.map(id=>{const row=rows.get(id);return {asset_id:id,chain_id:row.chain_id,contract_address:row.contract_address,pool_address:row.pool_address};});
      const refreshed=await this.opportunityRefresher.refresh(targets);

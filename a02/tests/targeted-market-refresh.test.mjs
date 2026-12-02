@@ -43,3 +43,14 @@ test("no pool match stays unresolved, normal exact refresh still rejects null",a
  await assert.rejects(r.refresh([{...target,pool_address:null}]),/IDENTITY/);
  const u=await r.resolveAndRefresh([{...target,pool_address:null}]);assert.equal(u.candidates[0].pool_address,null);assert.equal(u.status,"UNAVAILABLE");
 });
+
+test("configured ten targets are accepted in bounded waves and provider buckets stay unchanged",async()=>{
+ const targets=Array.from({length:10},(_,i)=>({...target,asset_id:"solana:mainnet-beta:Mint"+i,contract_address:"Mint"+i,pool_address:"Pool"+i}));
+ let active=0,peak=0,calls=0;const quota=[];
+ const r=await new TargetedMarketRefresh({clock,maxTargets:10,rateLimiter:{async acquire(id,n){quota.push([id,n]);return {}; }},fetchImpl:async url=>{
+  active++;peak=Math.max(peak,active);calls++;await new Promise(r=>setImmediate(r));active--;
+  const i=Number(url.match(/Mint(\d+)/)[1]);if(url.includes("dexscreener"))return response([{...dex,baseToken:{address:"Mint"+i},pairAddress:"Pool"+i}]);
+  const g=structuredClone(gecko);g.data[0].attributes.address="Pool"+i;g.included[0].attributes.address="Mint"+i;return response(g);
+ }}).refresh(targets);
+ assert.equal(calls,20);assert.ok(peak<=6);assert.equal(r.candidates.length,10);assert.equal(r.counts.fresh_quotes,20);assert.ok(quota.every(([id,n])=>n===(id==="dexscreener:tokens"?250:8)));
+});

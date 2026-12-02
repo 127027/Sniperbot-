@@ -25,7 +25,7 @@ export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,loc
  const catalog=readVerifiedCatalogFile(catalogFile),holdings=readPinned(holdingsFile);
  if(catalogFile.commit!==holdingsFile.commit||catalog.mode!=="PAPER_ONLY"||holdings.mode!=="PAPER_ONLY"||catalog.schema_version!=="1.0.0"||holdings.schema_version!=="1.0.0"||!Array.isArray(catalog.candidates)||!Array.isArray(holdings.positions))fail("CATALOG_OR_HOLDINGS_INVALID");
  if(!fresh(holdings.generated_at,nowMs,300000))fail("HOLDINGS_STALE");
- if(evidence?.schema_version!=="a02.targeted-market-evidence.v1"||evidence.mode!=="PAPER_ONLY"||evidence.no_trade!==true||evidence.dispatch_status!=="NOT_DISPATCHED"||!["SUCCESS","PARTIAL"].includes(evidence.status)||!fresh(evidence.generated_at,nowMs,120000)||!Array.isArray(evidence.candidates)||evidence.candidates.length>3)fail("LOCAL_EVIDENCE_STALE_OR_INVALID");
+ if(evidence?.schema_version!=="a02.targeted-market-evidence.v1"||evidence.mode!=="PAPER_ONLY"||evidence.no_trade!==true||evidence.dispatch_status!=="NOT_DISPATCHED"||!["SUCCESS","PARTIAL"].includes(evidence.status)||!fresh(evidence.generated_at,nowMs,120000)||!Array.isArray(evidence.candidates)||evidence.candidates.length>10)fail("LOCAL_EVIDENCE_STALE_OR_INVALID");
  const byId=new Map(catalog.candidates.map(c=>[c.asset_id,c])),seen=new Set(),candidates=[],skipped=[];
  if(byId.size!==catalog.candidates.length)fail("DUPLICATE_CATALOG_ASSETS");
  for(const item of evidence.candidates){

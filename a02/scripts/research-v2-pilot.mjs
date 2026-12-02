@@ -28,7 +28,7 @@ const rateLimiter=new SourceRateLimiter({dataDir});
 const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000}),maxChecks:2});
-const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})}),riskCollector,dispatchMode});
+const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
 const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
 while(Date.now()<deadline){
@@ -41,7 +41,7 @@ while(Date.now()<deadline){
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
    const evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
    const localTargetedHistory=new Map(),nowMs=Date.now();
-   if(Array.isArray(evidence?.candidates)&&evidence.candidates.length<=3){
+   if(Array.isArray(evidence?.candidates)&&evidence.candidates.length<=10){
     for(const c of evidence.candidates){
      try{localTargetedHistory.set(c.asset_id,await readTargetedHistory(dataDir,c,nowMs));}
      catch(error){console.warn(JSON.stringify({phase:"TARGET_HISTORY_UNAVAILABLE",asset_id:c?.asset_id??null,reason:error?.code??error?.message??"READ_FAILED"}));}

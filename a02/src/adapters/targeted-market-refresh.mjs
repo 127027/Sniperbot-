@@ -52,7 +52,7 @@ function extractGecko(target,response,url){
 }
 export class TargetedMarketRefresh{
  constructor({fetchImpl=globalThis.fetch,rateLimiter,clock=()=>new Date(),maxTargets=3}={}){
-  if(!Number.isSafeInteger(maxTargets)||maxTargets<1||maxTargets>3)throw Error("REFRESH_LIMIT_INVALID");
+  if(!Number.isSafeInteger(maxTargets)||maxTargets<1||maxTargets>10)throw Error("REFRESH_LIMIT_INVALID");
   this.fetchImpl=fetchImpl;this.rateLimiter=rateLimiter;this.clock=clock;this.maxTargets=maxTargets;
  }
  async #one(target,provider){
@@ -80,8 +80,9 @@ export class TargetedMarketRefresh{
   }
   const started_at=iso(this.clock),candidates=[];
   // Bounded total requests; same limiter buckets as the normal collector.
-  // Run providers concurrently per asset, assets sequentially.
-  for(const t of targets){
+  // At most three assets (six provider requests) concurrently; shared rate limiter remains authoritative.
+  for(let offset=0;offset<targets.length;offset+=3){
+   const batch=await Promise.all(targets.slice(offset,offset+3).map(async t=>{
    let attempts=await Promise.all(providers.map(p=>this.#one(t,p)));
    let pool=t.pool_address;
    if(pool===null){
@@ -90,11 +91,12 @@ export class TargetedMarketRefresh{
     // Do not mix prices from different pools into one evidence series.
     attempts=attempts.map(a=>a.status==="OBSERVED"&&a.observation.pool_address!==pool?{...a,status:"ALTERNATE_POOL",alternate_pool_address:a.observation.pool_address,observation:null,reason:"DIFFERENT_PROVIDER_POOL"}:a);
    }
-   candidates.push({asset_id:t.asset_id,chain_id:t.chain_id,contract_address:t.contract_address,pool_address:pool,source_independence:"UNVERIFIED",attempts});
+   return {asset_id:t.asset_id,chain_id:t.chain_id,contract_address:t.contract_address,pool_address:pool,source_independence:"UNVERIFIED",attempts};
+   }));candidates.push(...batch);
   }
   const generated_at=iso(this.clock),now=Date.parse(generated_at);
   for(const c of candidates){
-   c.fresh_provider_count=c.attempts.filter(a=>a.status==="OBSERVED"&&now-Date.parse(a.observation.observed_at)>=0&&now-Date.parse(a.observation.observed_at)<=300000&&Date.parse(a.observation.received_at)<=now).length;
+   c.fresh_provider_count=c.attempts.filter(a=>a.status==="OBSERVED"&&now-Date.parse(a.observation.observed_at)>=0&&now-Date.parse(a.observation.observed_at)<=120000&&Date.parse(a.observation.received_at)<=now).length;
    c.status=c.fresh_provider_count===2?"TWO_PROVIDERS":c.fresh_provider_count===1?"ONE_PROVIDER":"NO_FRESH_QUOTE";
   }
   return {schema_version:"a02.targeted-market-evidence.v1",mode:"PAPER_ONLY",no_trade:true,dispatch_status:"NOT_DISPATCHED",started_at,generated_at,status:!candidates.length?"EMPTY":candidates.every(c=>c.fresh_provider_count===2)?"SUCCESS":candidates.some(c=>c.fresh_provider_count>0)?"PARTIAL":"UNAVAILABLE",counts:{targets:candidates.length,provider_checks:candidates.length*2,fresh_quotes:candidates.reduce((n,c)=>n+c.fresh_provider_count,0),two_providers:candidates.filter(c=>c.fresh_provider_count===2).length,zero_providers:candidates.filter(c=>c.fresh_provider_count===0).length},candidates};
