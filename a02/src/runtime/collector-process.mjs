@@ -1,4 +1,5 @@
 import path from "node:path";
+import {workerLifecycle} from "./worker-lifecycle.mjs";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {writeJsonAtomic} from "../storage/index.mjs";
@@ -33,8 +34,7 @@ const collector=new MarketCollector({providerRegistry,chainRegistry,transport:ne
 const interval=(config.runtime?.collector_interval_seconds??60)*1000;
 const timestamp=()=>new Date().toISOString();
 let stop=false;
-process.once("SIGINT",()=>{stop=true;});
-process.once("SIGTERM",()=>{stop=true;});
+const beat=workerLifecycle(()=>{stop=true;});
 
 async function persistFailure(error){
  const code=error?.code??"COLLECTOR_ERROR";
@@ -51,10 +51,13 @@ console.log(JSON.stringify({process:"collector",status:"STARTING",mode:"PAPER_ON
  helius_key_configured:Boolean(process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"])}));
 
 while(!stop){
+ beat("CHECKING");
  try{
   const result=await collector.runOnce();
   console.log(JSON.stringify(result));
+  beat(result.status??"PASS",result.last_error?.code??result.reason??null);
  }catch(error){
+  beat("ERROR",error?.code??null);
   try{console.error(JSON.stringify(await persistFailure(error)));}
   catch(statusError){console.error(JSON.stringify({process:"collector",status:"ERROR",code:"STATUS_PERSIST_FAILED",message:statusError.message??"STATUS_PERSIST_FAILED"}));}
  }

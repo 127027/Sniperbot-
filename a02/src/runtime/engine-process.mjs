@@ -1,4 +1,5 @@
 import path from "node:path";
+import {workerLifecycle} from "./worker-lifecycle.mjs";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {writeJsonAtomic} from "../storage/index.mjs";
@@ -13,8 +14,7 @@ const engine=new PaperEngine({transport:new GitHubDataTransport({catalogCacheDir
 const interval=(config.runtime?.engine_interval_seconds??60)*1000;
 const timestamp=()=>new Date().toISOString();
 let stop=false;
-process.once("SIGINT",()=>{stop=true;});
-process.once("SIGTERM",()=>{stop=true;});
+const beat=workerLifecycle(()=>{stop=true;});
 
 async function persistFailure(error){
  const code=error?.code??"ENGINE_ERROR";
@@ -31,10 +31,13 @@ await writeJsonAtomic(statusPath,{process:"engine",status:"STARTING",mode:"PAPER
 console.log(JSON.stringify({process:"engine",status:"STARTING",mode:"PAPER_ONLY",decision_mapping:"NOT_CONFIGURED"}));
 
 while(!stop){
+ beat("CHECKING");
  try{
   const result=await engine.runOnce();
   console.log(JSON.stringify(result));
+  beat(result.status??"PASS",result.last_error?.code??result.reason??null);
  }catch(error){
+  beat("ERROR",error?.code??null);
   try{console.error(JSON.stringify(await persistFailure(error)));}
   catch(statusError){console.error(JSON.stringify({process:"engine",status:"ERROR",code:"STATUS_PERSIST_FAILED",message:statusError.message??"STATUS_PERSIST_FAILED"}));}
  }

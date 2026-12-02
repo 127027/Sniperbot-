@@ -1,4 +1,5 @@
 import http from "node:http";
+import {workerLifecycle} from "./worker-lifecycle.mjs";
 import path from "node:path";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
@@ -14,14 +15,20 @@ const service=new DashboardService({
  dataDir:path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data"),
  codeRoot:root,config
 });
+let stateInFlight=null;
+const dataDir=path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data");
 const server=http.createServer(async(req,res)=>{
  res.setHeader("X-Content-Type-Options","nosniff");
  res.setHeader("Cache-Control","no-store");
  if(req.method!=="GET"){res.writeHead(405,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"METHOD_NOT_ALLOWED"}));return;}
  if(req.url==="/"||req.url==="/index.html"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end(html);return;}
+ if(req.url==="/api/supervisor"){
+  let body;try{body=JSON.parse(await readFile(path.join(dataDir,"status","supervisor.json"),"utf8"));const age=Date.now()-Date.parse(body.generated_at);if(body.schema_version!=="a02.supervisor.v1"||body.mode!=="PAPER_ONLY"||!Number.isFinite(age)||age<0||age>30000)body={status:"STALE",workers:[]};}catch{body={status:"UNAVAILABLE",workers:[]};}
+  res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
+ }
  if(req.url==="/api/diag"||req.url==="/api/state"){
   try{
-   const state=await service.getState({force:req.url==="/api/diag"});
+   const state=await (stateInFlight??=service.getState({force:req.url==="/api/diag"}).finally(()=>{stateInFlight=null;}));
    const body=req.url==="/api/diag"?state.system:state;
    res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));
   }catch(error){res.writeHead(503,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify({status:"UNAVAILABLE",error:error.message??"DASHBOARD_READ_FAILED"}));}
@@ -30,7 +37,8 @@ const server=http.createServer(async(req,res)=>{
  res.writeHead(404,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify({error:"NOT_FOUND"}));
 });
 const host="127.0.0.1",port=config.runtime?.dashboard_port??3030;
-server.listen(port,host,()=>console.log(JSON.stringify({process:"dashboard",status:"RUNNING",url:"http://"+host+":"+port,mode:"PAPER_ONLY"})));
+const beat=workerLifecycle(()=>server.close(()=>process.exit(0)));
+server.listen(port,host,()=>{beat("RUNNING");console.log(JSON.stringify({process:"dashboard",status:"RUNNING",url:"http://"+host+":"+port,mode:"PAPER_ONLY"}));});
+const heartbeat=setInterval(()=>beat("RUNNING"),15000);heartbeat.unref();
 server.on("error",error=>{console.error(JSON.stringify({process:"dashboard",status:"ERROR",code:error.code??"DASHBOARD_ERROR",message:error.message}));process.exitCode=1;});
-process.once("SIGINT",()=>server.close(()=>process.exit(0)));
-process.once("SIGTERM",()=>server.close(()=>process.exit(0)));
+

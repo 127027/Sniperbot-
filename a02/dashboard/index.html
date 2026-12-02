@@ -47,6 +47,7 @@ details summary{cursor:pointer;color:#aabed2}a{color:#9bcaff}
  <div><h1>Sniperbot A02</h1><small>Lokales Kontroll-Dashboard · PAPER_ONLY</small></div>
  <div class="toolbar"><span id="updated" class="muted">Noch nicht geladen</span><button id="refresh">Aktualisieren</button></div>
 </header>
+<section class="card"><h2>24/7 Systemüberwachung</h2><div id="supervisorStatus" class="value">–</div><div id="supervisorData" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Prozess</th><th>Zustand</th><th>Phase / Fehler</th><th>PID</th><th>Letzter Fortschritt (s)</th><th>Neustarts</th><th>Wiederanlauf (s)</th></tr></thead><tbody id="supervisorRows"></tbody></table></div><div class="sub">Lokale Prozessüberwachung; keine direkte ChatGPT-Live-Verbindung. PAPER_ONLY.</div></section>
 <section class="hero"><h2>Research Control · V2</h2><div id="researchMeta" class="sub">Noch kein lokaler V2-Zustand geladen.</div>
 <div class="steps" id="researchSteps"></div><div id="researchReason" class="warning"></div>
 <div class="sub">Forschungsmodus: keine Kauf- oder Verkaufsfreigabe. Angezeigte Resultate stammen aus lokal gespeicherten Empfangsbestätigungen, nicht aus einer direkten Live-Verbindung zu den ChatGPT-Aufgaben.</div></section>
@@ -60,11 +61,11 @@ details summary{cursor:pointer;color:#aabed2}a{color:#9bcaff}
 <section class="card"><h2>Portfolio – PAPER_ONLY</h2><div class="grid"><div><small>Geplantes Testbudget</small><div class="value">500 €</div><small>Noch nicht im Ledger eingerichtet</small></div><div><small>Geplanter Einsatz je Coin</small><div class="value">50 €</div><small>Keine Orders freigegeben</small></div><div><small>Verfügbares Kapital / PnL</small><div class="value">–</div><small>Ledger noch nicht implementiert</small></div></div><div id="portfolioMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Menge</th><th>Einstieg USD</th><th>Status</th></tr></thead><tbody id="portfolioRows"></tbody></table></div></section>
 <section class="card"><h2>Provider / Datenabdeckung</h2><div id="providerMeta" class="sub">Noch keine Provider-Läufe.</div><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th><th>Empfangen</th><th>Akzeptiert</th><th>Discovery-Scope</th><th>Quota / Rest</th><th>Fehlende Felder</th><th>Probleme</th></tr></thead><tbody id="providerRows"></tbody></table></div></section>
 <section class="card"><h2>Kandidaten</h2><div class="toolbar"><input id="candidateSearch" type="search" placeholder="Chain oder Contract suchen" aria-label="Kandidaten suchen"><select id="candidateSort" aria-label="Sortierung"><option value="fresh">Neueste Messung</option><option value="liquidity">Liquidität absteigend</option></select><span id="candidateSummary" class="sub"></span></div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Preis USD</th><th>Liquidität USD</th><th>Buys 5m</th><th>Sells 5m</th><th>Unique Buyers</th><th>Unique Sellers</th><th>Messpunkte</th><th>Identität</th><th>Chain-Gesundheit</th><th>Holder-Fähigkeit</th></tr></thead><tbody id="candidateRows"></tbody></table></div></section>
-<section class="card"><h2>Lokale Chancenanalyse und Dot-1-Pilot</h2><div id="opportunityMeta" class="sub">–</div><div id="pilotMeta" class="sub">–</div></section>
+<section class="card"><h2>Lokale Chancenanalyse</h2><div id="opportunityMeta" class="sub">–</div><details><summary>Historischer V1-Pilot (nicht aktiv)</summary><div id="pilotMeta" class="sub">–</div></details></section>
 <section class="card"><details><summary>Alte kanonische Feeds / Scorecard (noch nicht mit V2 verbunden)</summary><div class="table-wrap"><table><thead><tr><th>Dot</th><th>Status</th><th>Run-ID</th><th>Cycle-ID</th><th>Erstellt</th><th>Gültig bis</th></tr></thead><tbody id="feedRows"></tbody></table></div><div id="scorecard" class="sub">Scorecard: –</div></details></section>
 <section class="card"><h2>Abgelehnte Signale / Probleme</h2><div id="rejections" class="empty">Keine Daten vorhanden.</div></section>
 <section class="card"><h2>Journal</h2><div id="journal" class="sub">–</div></section>
-<footer>Nur localhost · Keine Telemetrie · Keine Wallets · Keine Echtgeldtransaktionen · Aktualisierung alle 15 Sekunden</footer>
+<footer>Nur localhost · Keine Telemetrie · Keine Wallets · Keine Echtgeldtransaktionen · Prozessstatus alle 5 Sekunden · Marktdashboard alle 60 Sekunden</footer>
 <script>
 const $=id=>document.getElementById(id);
 function text(id,value){$(id).textContent=value??"–";}
@@ -113,7 +114,7 @@ let refreshing=false;
 async function refresh(){
  if(refreshing)return;refreshing=true;
  try{
-  const response=await fetch("/api/state",{cache:"no-store"});if(!response.ok)throw new Error("HTTP "+response.status);
+  const response=await fetch("/api/state",{cache:"no-store",signal:AbortSignal.timeout(45000)});if(!response.ok)throw new Error("HTTP "+response.status);
   const s=await response.json();
   text("updated","Aktualisiert: "+s.generated_at);
   text("collector",s.system.collector_status);text("lastScan","Letzter Scan: "+(s.system.last_scan??"–")+" · Statusalter: "+(s.system.collector_snapshot_age_seconds??"–")+" s");
@@ -143,7 +144,9 @@ async function refresh(){
   text("journal","Ereignisse: "+s.journal.event_count+" · Eindeutige Coins: "+s.journal.unique_assets+" · Letztes Ereignis: "+(s.journal.last_event_at??"–"));
  }catch(error){text("updated","Dashboard-Fehler: "+error.message+" · Vorherige Anzeige möglicherweise veraltet");}finally{refreshing=false;}
 }
-$("candidateSearch").addEventListener("input",renderCandidates);$("candidateSort").addEventListener("change",renderCandidates);$("refresh").addEventListener("click",refresh);refresh();setInterval(refresh,15000);
+let supervisorBusy=false;
+async function refreshSupervisor(){if(supervisorBusy)return;supervisorBusy=true;try{const response=await fetch("/api/supervisor",{cache:"no-store",signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error("HTTP "+response.status);const s=await response.json();text("supervisorStatus",s.status);const d=s.data??{};text("supervisorData","Collector: "+(d.collector?.status??"UNKNOWN")+" · Scan-Alter: "+(d.collector?.age_seconds??"–")+" s · Katalog-Publikation: "+(d.collector?.publication_status??"UNKNOWN")+" · Portfolio-Alter: "+(d.engine?.holdings_age_seconds??"–")+" s");renderRows("supervisorRows",(s.workers??[]).map(w=>({...w,phase:[w.phase,w.reason].filter(Boolean).join(" / ")})),["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}catch(e){text("supervisorStatus","UNAVAILABLE");text("supervisorData","Lokale Überwachung nicht erreichbar; vorherige Werte verworfen.");renderRows("supervisorRows",[],["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}finally{supervisorBusy=false;}}
+$("candidateSearch").addEventListener("input",renderCandidates);$("candidateSort").addEventListener("change",renderCandidates);$("refresh").addEventListener("click",()=>{refresh();refreshSupervisor();});refresh();refreshSupervisor();setInterval(refresh,60000);setInterval(refreshSupervisor,5000);
 </script>
 </body>
 </html>

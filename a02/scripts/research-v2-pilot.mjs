@@ -1,5 +1,6 @@
-// Explicit V2 diagnostic runner. Continuous polling only by explicit opt-in. Never starts from START.bat.
+// V2 runner. START.bat supervises --run --poll --continuous; diagnostic modes remain internal.
 import path from "node:path";
+import {workerLifecycle} from "../src/runtime/worker-lifecycle.mjs";
 import {readTargetedHistory} from "../src/runtime/targeted-history.mjs";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
@@ -31,11 +32,13 @@ const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapt
 const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
 const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
-while(Date.now()<deadline){
+let stop=false;const beat=workerLifecycle(()=>{stop=true;});
+while(!stop&&Date.now()<deadline){
+ beat("CHECKING");
  try{
   let initialJob;
   const saved=await readJson(coordinator.statePath,null);
-  if(continuous){const p=pollRestartPolicy(saved,Date.now());if(p==="WAIT"){await delay(10000);continue;}if(p==="NEXT")nextCycle=true;}
+  if(continuous){const p=pollRestartPolicy(saved,Date.now());if(p==="WAIT"){beat("CYCLE_BACKOFF");await delay(10000);continue;}if(p==="NEXT")nextCycle=true;}
   if(nextCycle||!saved){
    for(const tr of Object.values(channels))await tr.assertReady();
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
@@ -52,6 +55,7 @@ while(Date.now()<deadline){
   if(nextCycle)attemptedNextCycleId=initialJob?.cycle_id??null;
   const s=await coordinator.tick({initialJob,nextCycle});nextCycle=false;
   const line=JSON.stringify({phase:s.phase,dispatch_mode:dispatchMode,dot_id:s.job.dot_id,run_id:s.job.run_id,cycle_id:s.cycle_id,completed:s.completed.map(a=>({dot_id:a.result_ref.dot_id,run_status:a.run_status,report:a.report})),deferred_count:s.deferred_discoveries.length,enrichment:s.enrichment?{targets:s.enrichment.targets,updated:s.enrichment.updated}:null,reason:s.reason??null,errors:s.errors??null,trade_status:s.trade_status,final_receipt:s.final_receipt??null});
+  beat(s.phase,s.reason??null);
   if(line!==previous){console.log(line);previous=line;}
   if(throughDot3&&s.phase==="ROLE_NOT_CONNECTED"){
    const pass=s.job.dot_id==="dot-4"&&s.completed.map(a=>a.result_ref.dot_id).join(",")==="dot-1,dot-2,dot-3";
@@ -62,6 +66,7 @@ while(Date.now()<deadline){
    process.exitCode=throughDot3?1:(["COMPLETE","ROLE_NOT_CONNECTED"].includes(s.phase)?0:1);break;
   }
  }catch(e){
+  beat("RETRY_CHECK",e?.code??e?.message??"V2_PILOT_ERROR");
   // If --next already persisted its new cycle before a network error, resume
   // that same cycle instead of trying to archive it again.
   if(nextCycle&&attemptedNextCycleId){const saved=await readJson(coordinator.statePath,null);if(saved?.cycle_id===attemptedNextCycleId)nextCycle=false;}
