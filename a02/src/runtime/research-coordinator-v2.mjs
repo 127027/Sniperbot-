@@ -1,6 +1,7 @@
 // One bounded research cycle, durable state, no orders or automatic new cycle.
 // Explicitly configured role channels only. Production launcher stays unchanged.
 import path from "node:path";
+import {persistDiscoveryReceipt} from "./discovery-inbox.mjs";
 import {randomUUID} from "node:crypto";
 import {readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
 import {ROLES,validateResearchJobV2,validateResearchResultV2,buildNextResearchJobV2,jobPathV2,eventCommandV2,blobShaV2} from "../contracts/research-v2.mjs";
@@ -17,7 +18,7 @@ export class ResearchCoordinatorV2{
  constructor({dataDir,channels,clock=()=>Date.now(),uuid=randomUUID,enricher=null,riskCollector=null,dispatchMode="WORK"}={}){
   if(typeof dataDir!=="string"||!dataDir||!channels?.["dot-1"]||Object.keys(channels).some(r=>!ROLES.includes(r)))fail("V2_CONFIG_INVALID");
   if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
-  this.dispatchMode=dispatchMode;this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;this.riskCollector=riskCollector;
+  this.dataDir=dataDir;this.dispatchMode=dispatchMode;this.channels=channels;this.clock=clock;this.uuid=uuid;this.enricher=enricher;this.riskCollector=riskCollector;
   this.statePath=path.resolve(dataDir,"coordination",dispatchMode==="POLL"?"research-poll-v2-state.json":"research-v2-state.json");this.lockPath=path.resolve(dataDir,"locks","research-v2.lock");
  }
  async #save(s){const out={...s,updated_at:iso(this.clock())};await writeJsonAtomic(this.statePath,out);return out;}
@@ -125,6 +126,7 @@ export class ResearchCoordinatorV2{
     if(r.run_status==="FAILED")return this.#patch(s,{phase:"FAILED",reason:"ROLE_REPORTED_FAILED"});
     if(q.dot_id==="dot-5")return this.#patch(s,{phase:"COMPLETE",final_receipt:a});
     const createdAt=iso(this.clock()),next=buildNextResearchJobV2({requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,nextRunId:this.uuid(),createdAt,expiresAt:iso(at(createdAt)+(this.dispatchMode==="POLL"?5400000:900000))});
+    if(this.dispatchMode==="POLL"&&r.discoveries.length)await persistDiscoveryReceipt(this.dataDir,{requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,acceptedAt:a.accepted_at});
     // Persist deferred discoveries in the same atomic state update. No asset
     // enrichment yet; input stays explicit about missing local evidence.
     const queued=[...s.deferred_discoveries,...next.deferred_discoveries.map(c=>({candidate:c,discovered_by:q.dot_id,result_ref:a.result_ref}))];

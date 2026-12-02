@@ -284,3 +284,13 @@ test("coordinator rejects new discovery with alias rather than dispatching a bad
  ms=now+40000;channels["dot-2"].finish(s,"DISCOVERY_LEAD",40,[{asset_id:"solana:MintB",chain_id:"solana",contract_address:"MintB",pool_address:null,thesis:"fixture alias",research:[evidence("SUPPORTED",35)]}]);
  s=await c.tick();assert.equal(s.phase,"REJECTED");assert.ok(s.errors.includes("DISCOVERY_CHAIN_ID_NONCANONICAL"));assert.equal(channels["dot-3"].posts,0);assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
 }));
+
+test("poll coordinator persists every accepted discovery before creating next role job",()=>cycleFixture(async dir=>{
+ let ms=now,n=1;const channels=Object.fromEntries(ROLES.map(r=>[r,fakeV2(r)]));
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels,clock:()=>ms,uuid:()=>run(++n),dispatchMode:"POLL"});
+ let s=await c.tick({initialJob:{...job(),dispatch_mode:"POLL",expires_at:t(5400)}});ms=now+20000;channels["dot-1"].finish(s,"EARLY_MOMENTUM",20);
+ s=await c.tick();ms=now+21000;s=await c.tick();const id=s.job.run_id;
+ ms=now+40000;channels["dot-2"].finish(s,"DISCOVERY_LEAD",40,[{asset_id:chain+":MintB",chain_id:chain,contract_address:"MintB",pool_address:null,thesis:"fixture discovery",research:[{...evidence("SUPPORTED",35),source_kind:"CHATGPT_RESEARCH"}]}]);
+ s=await c.tick();assert.equal(s.phase,"PREPARED");assert.equal(s.job.dot_id,"dot-3");
+ const rec=await readJson(path.join(dir,"research-discovery","inbox",id+".json"));assert.equal(rec.accepted_at,t(40));assert.equal(JSON.parse(rec.result_file.content).discoveries[0].asset_id,chain+":MintB");assert.equal(rec.no_trade,true);
+}));
