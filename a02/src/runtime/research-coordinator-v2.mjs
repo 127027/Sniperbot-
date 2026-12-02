@@ -2,6 +2,7 @@
 // Explicitly configured role channels only. Production launcher stays unchanged.
 import path from "node:path";
 import {persistDiscoveryReceipt} from "./discovery-inbox.mjs";
+import {buildPaperDecisionReport} from "../core/paper-decision-report.mjs";
 import {randomUUID} from "node:crypto";
 import {readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
 import {ROLES,validateResearchJobV2,validateResearchResultV2,buildNextResearchJobV2,jobPathV2,eventCommandV2,blobShaV2} from "../contracts/research-v2.mjs";
@@ -29,6 +30,7 @@ export class ResearchCoordinatorV2{
  }
  async #verifyCompleted(s){
   // Verify immutable predecessors again, including actual comment receipts.
+  const verified=[];
   for(let i=0;i<s.completed.length;i++){
    const x=s.completed[i],tr=this.channels[x.result_ref.dot_id];if(!tr)fail("PREDECESSOR_CHANNEL_MISSING");
    const qf=await tr.readReference(x.request_ref,"request"),rf=await tr.readReference(x.result_ref,"result");
@@ -37,7 +39,9 @@ export class ResearchCoordinatorV2{
    if(x.event_receipt.input_commit!==qf.commit||x.event_receipt.input_blob!==qf.blob)fail("PREDECESSOR_RECEIPT_INVALID");
    await tr.verifyComment(x.event_receipt.source_comment_id,eventCommandV2(q.dot_id,q.run_id,qf.commit,qf.blob,this.dispatchMode));
    if(!validateResearchResultV2(q,r,x.event_receipt,at(x.accepted_at)).valid||r.run_status==="FAILED")fail("PREDECESSOR_RESULT_INVALID");
+   verified.push({job:q,result:r});
   }
+  return verified;
  }
  async tick({initialJob,nextCycle=false}={}){
   return withFileLock(this.lockPath,async()=>{
@@ -118,14 +122,17 @@ export class ResearchCoordinatorV2{
    }
    if(s.phase==="RESULT_READY"){
     const a=s.accepted;if(!a||!same(a.request_ref,rr))fail("ACCEPTED_STATE_INVALID");
-    await this.#verifyCompleted(s);
+    const verifiedPredecessors=await this.#verifyCompleted(s);
     const qf=await tr.readReference(rr,"request"),rf=await tr.readReference(a.result_ref,"result");
     await tr.verifyComment(a.event_receipt.source_comment_id,command);
     if(!fileOK(qf,q,"request")||qf.content!==content||!fileOK(rf,q,"result"))fail("ACCEPTED_READBACK_INVALID");
     let r;try{r=JSON.parse(rf.content);}catch{fail("ACCEPTED_JSON_INVALID");}
     if(!validateResearchResultV2(q,r,a.event_receipt,at(a.accepted_at)).valid||a.run_status!==r.run_status)fail("ACCEPTED_RESULT_INVALID");
     if(r.run_status==="FAILED")return this.#patch(s,{phase:"FAILED",reason:"ROLE_REPORTED_FAILED"});
-    if(q.dot_id==="dot-5")return this.#patch(s,{phase:"COMPLETE",final_receipt:a});
+    if(q.dot_id==="dot-5"){
+     const paper_decision=buildPaperDecisionReport({job:q,result:r,predecessors:verifiedPredecessors,nowMs:this.clock()});
+     return this.#patch(s,{phase:"COMPLETE",final_receipt:a,paper_decision});
+    }
     const createdAt=iso(this.clock()),next=buildNextResearchJobV2({requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,nextRunId:this.uuid(),createdAt,expiresAt:iso(at(createdAt)+(this.dispatchMode==="POLL"?5400000:900000))});
     if(this.dispatchMode==="POLL"&&r.discoveries.length)await persistDiscoveryReceipt(this.dataDir,{requestFile:qf,resultFile:rf,eventReceipt:a.event_receipt,acceptedAt:a.accepted_at});
     // Persist deferred discoveries in the same atomic state update. No asset

@@ -5,6 +5,7 @@ import {readJsonl} from "../storage/index.mjs";
 import {parseUtc,inspectClock} from "../core/index.mjs";
 import {validateCandidate} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
+import {paperDecisionStatus} from "../core/paper-decision-report.mjs";
 
 const DATA_PATHS={
  candidates:"catalog/candidates.json",
@@ -120,7 +121,7 @@ export class DashboardService{
   const processAge=x=>Number.isFinite(Date.parse(x?.generated_at))?Math.round((nowMs-Date.parse(x.generated_at))/1000):null;
   system.collector_snapshot_age_seconds=processAge(collectorStatus);
   system.engine_snapshot_age_seconds=processAge(engineStatus);
-  const state={pilot,research,generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
+  const state={pilot,research,paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
    runtime:{collector:collectorStatus,engine:engineStatus}};
   this.cache=state;this.cacheAt=nowMs;
   return JSON.parse(JSON.stringify(state));
