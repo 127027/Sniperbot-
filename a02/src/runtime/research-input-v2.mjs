@@ -19,7 +19,7 @@ function readPinned(f){
 function validPoint(p,c,pool,provider,now){
  return p&&validateMarketPoint(p).length===0&&p.chain_id===c.chain_id&&p.contract_address===c.contract_address&&p.pool_address===pool&&p.source_id===provider&&at(p.received_at)<=now;
 }
-export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
+export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory=new Map(),nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
  if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
  if(!sha(catalogFile?.commit))fail("PINNED_INPUT_INVALID");
  const catalog=readVerifiedCatalogFile(catalogFile),holdings=readPinned(holdingsFile);
@@ -39,7 +39,7 @@ export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,now
    if(quotes.length!==1){missing.push("FRESH_PROVIDER_QUOTE_MISSING:"+provider);continue;}
    const q=quotes[0].observation;
    if(!qualifiesForTargetedResearch(q.liquidity_usd)){missing.push("BELOW_PILOT_RESEARCH_LIQUIDITY:"+provider);continue;}
-   const points=[...(c.market_history??[]),q].filter(p=>validPoint(p,c,pool,provider,nowMs)&&at(p.observed_at)<=at(q.observed_at));
+   const points=[...(c.market_history??[]),...(localTargetedHistory.get(c.asset_id)??[]),q].filter(p=>validPoint(p,c,pool,provider,nowMs)&&at(p.observed_at)<=at(q.observed_at));
    // Dedup timestamps inside a single pool/provider; retain exact local quote.
    const ordered=[...new Map(points.map(p=>[p.observed_at,p])).values()].sort((a,b)=>at(a.observed_at)-at(b.observed_at)).slice(-5);
    series.push({provider_id:provider,source_kind:"LAPTOP_PROVIDER",points:ordered});

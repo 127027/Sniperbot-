@@ -1,4 +1,5 @@
 import path from "node:path";
+import {persistTargetedHistory} from "./targeted-history.mjs";
 import {ingestDiscoveryReceipts} from "./discovery-inbox.mjs";
 import {mkdir,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
@@ -256,8 +257,12 @@ export class MarketCollector{
      const rows=new Map(screen.rows.map(row=>[row.asset_id,row]));
      const targets=chosen.selected.map(id=>{const row=rows.get(id);return {asset_id:id,chain_id:row.chain_id,contract_address:row.contract_address,pool_address:row.pool_address};});
      const refreshed=await this.opportunityRefresher.refresh(targets);
+     // Research history is optional enrichment; a cache error must not hide a valid live refresh.
+     let retained;
+     try{retained=await persistTargetedHistory(this.dataDir,refreshed,targets,Date.parse(nowIso(this.clock)));}
+     catch(error){retained={status:"ERROR",reason:error?.code??error?.message??"TARGET_HISTORY_WRITE_FAILED"};}
      await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen});
-     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts};
+     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts,retained_history:retained};
     }catch(error){
      const failed={mode:"PAPER_ONLY",no_trade:true,status:"ERROR",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",reason:error?.code??"REFRESH_FAILED",candidates:[]};
      await writeJsonAtomic(livePath,failed);

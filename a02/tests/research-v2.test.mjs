@@ -294,3 +294,12 @@ test("poll coordinator persists every accepted discovery before creating next ro
  s=await c.tick();assert.equal(s.phase,"PREPARED");assert.equal(s.job.dot_id,"dot-3");
  const rec=await readJson(path.join(dir,"research-discovery","inbox",id+".json"));assert.equal(rec.accepted_at,t(40));assert.equal(JSON.parse(rec.result_file.content).discoveries[0].asset_id,chain+":MintB");assert.equal(rec.no_trade,true);
 }));
+
+test("initial builder includes retained local targeted observations without mixing pools or future information",()=>{
+ const f=initialFixture(),id=f.evidence.candidates[0].asset_id;
+ const cat=JSON.parse(f.catalogFile.content);cat.candidates[0].market_history=cat.candidates[0].market_history.filter(p=>p.observed_at===t(-180));f.catalogFile=pinned(cat);
+ const local=[point("dexscreener",-90),point("geckoterminal",-90),{...point("dexscreener",-80),pool_address:"OtherPool"},{...point("dexscreener",-5),received_at:t(1)}];
+ const b=buildInitialResearchJobV2({...f,localTargetedHistory:new Map([[id,local]])});
+ assert.equal(b.job.candidates[0].source_series.length,2);
+ assert.ok(b.job.candidates[0].source_series.every(s=>s.points.length===3&&s.points.every(p=>p.pool_address==="PoolA"&&Date.parse(p.received_at)<=now)));
+});

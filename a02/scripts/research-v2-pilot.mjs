@@ -1,5 +1,6 @@
 // Explicit V2 diagnostic runner. Continuous polling only by explicit opt-in. Never starts from START.bat.
 import path from "node:path";
+import {readTargetedHistory} from "../src/runtime/targeted-history.mjs";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {setTimeout as delay} from "node:timers/promises";
@@ -39,7 +40,14 @@ while(Date.now()<deadline){
    for(const tr of Object.values(channels))await tr.assertReady();
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
    const evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
-   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,dispatchMode}).job;
+   const localTargetedHistory=new Map(),nowMs=Date.now();
+   if(Array.isArray(evidence?.candidates)&&evidence.candidates.length<=3){
+    for(const c of evidence.candidates){
+     try{localTargetedHistory.set(c.asset_id,await readTargetedHistory(dataDir,c,nowMs));}
+     catch(error){console.warn(JSON.stringify({phase:"TARGET_HISTORY_UNAVAILABLE",asset_id:c?.asset_id??null,reason:error?.code??error?.message??"READ_FAILED"}));}
+    }
+   }
+   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory,dispatchMode,nowMs}).job;
   }
   if(nextCycle)attemptedNextCycleId=initialJob?.cycle_id??null;
   const s=await coordinator.tick({initialJob,nextCycle});nextCycle=false;
