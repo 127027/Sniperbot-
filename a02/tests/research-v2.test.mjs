@@ -243,3 +243,12 @@ test("poll transport cannot post a legacy Work command and vice versa",async()=>
  await assert.rejects(p.postComment(eventCommandV2("dot-1",run(1),hash,hash)),/EVENT_COMMAND_INVALID/);
  await assert.rejects(w.postComment(eventCommandV2("dot-1",run(1),hash,hash,"POLL")),/EVENT_COMMAND_INVALID/);
 });
+
+test("V2 initial job pins the real sharded manifest blob, not a synthetic flat catalog hash",async()=>{
+ const {partitionCatalog,expandCatalogFile,catalogBlob}=await import("../src/adapters/catalog-shards.mjs");
+ const o=initialFixture();
+ const c={...JSON.parse(o.catalogFile.content),generated_at:new Date(o.nowMs).toISOString()};
+ const plan=partitionCatalog(c),file=await expandCatalogFile({commit:o.catalogFile.commit,blob:catalogBlob(plan.manifestContent),content:plan.manifestContent},{load:async part=>plan.parts.find(x=>x.blob===part.blob).content});
+ const built=buildInitialResearchJobV2({...o,catalogFile:file});
+ assert.equal(built.job.catalog.blob,file.blob);assert.equal(built.job.catalog.total_candidates,c.candidates.length);
+});

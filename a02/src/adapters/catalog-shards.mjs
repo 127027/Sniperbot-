@@ -14,8 +14,8 @@ const compact=x=>JSON.stringify(x)+"\n";
 const fail=code=>{throw Error(code);};
 const sorted=rows=>[...rows].sort((a,b)=>a.asset_id.localeCompare(b.asset_id));
 const partPath=prefix=>"catalog/shards-v1/"+prefix+".json";
-function validCatalog(c){
- if(c?.schema_version!=="1.0.0"||c.mode!=="PAPER_ONLY"||!Array.isArray(c.candidates)||!Number.isFinite(Date.parse(c.generated_at)))fail("CATALOG_INVALID");
+function validCatalog(c,{legacy=false}={}){
+ if(c?.schema_version!=="1.0.0"||c.mode!=="PAPER_ONLY"||!Array.isArray(c.candidates)||(!legacy&&!Number.isFinite(Date.parse(c.generated_at))))fail("CATALOG_INVALID");
  const ids=new Set();
  for(const row of c.candidates){if(typeof row?.asset_id!=="string"||!row.asset_id||ids.has(row.asset_id))fail("CATALOG_DUPLICATE_OR_INVALID_ID");ids.add(row.asset_id);}
  return c;
@@ -43,7 +43,7 @@ export function partitionCatalog(catalog){
  return {manifest,manifestContent:compact(manifest),parts};
 }
 export function parseCatalogManifest(content){
- const m=JSON.parse(content);if(m?.format!==FORMAT)return null;
+ let m;try{m=JSON.parse(content);}catch{return null;}if(m?.format!==FORMAT)return null;
  if(!m.header||m.header.schema_version!=="1.0.0"||m.header.mode!=="PAPER_ONLY"||!Number.isFinite(Date.parse(m.header.generated_at))||Object.hasOwn(m.header,"candidates")||Object.hasOwn(m.header,"format")||!Array.isArray(m.parts)||!Number.isSafeInteger(m.total_candidates)||m.total_candidates<0)fail("CATALOG_MANIFEST_INVALID");
  let count=0;const prefixes=new Set();
  for(const p of m.parts){
@@ -89,7 +89,7 @@ export async function expandCatalogFile(file,{load,cache=new CatalogBlobCache()}
 }
 export function readVerifiedCatalogFile(file){
  if(!file||!SHA.test(file.blob??"")||typeof file.content!=="string")fail("PINNED_INPUT_INVALID");
- if(file.manifestContent===undefined){if(catalogBlob(file.content)!==file.blob)fail("PINNED_INPUT_INVALID");return validCatalog(JSON.parse(file.content));}
+ if(file.manifestContent===undefined){if(catalogBlob(file.content)!==file.blob)fail("PINNED_INPUT_INVALID");return validCatalog(JSON.parse(file.content),{legacy:true});}
  if(catalogBlob(file.manifestContent)!==file.blob)fail("PINNED_INPUT_INVALID");
  const m=parseCatalogManifest(file.manifestContent);if(!m)fail("CATALOG_MANIFEST_INVALID");
  const c=validCatalog(JSON.parse(file.content)),recomputed=partitionCatalog(c);

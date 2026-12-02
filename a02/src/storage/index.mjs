@@ -69,7 +69,7 @@ const chainDir=id=>String(id).toLowerCase().replace(/[^a-z0-9_-]/g,"_");
 export class ShardedIndex{
   constructor(root){this.root=root;this.manifestPath=path.join(root,"manifest.json");this.walPath=path.join(root,"index.wal.jsonl");this.lockPath=path.join(root,"index.lock");}
   shardPath(chainId,assetId){return path.join(this.root,"shards",chainDir(chainId),assetShard(assetId)+".json");}
-  async #manifest(){return readJson(this.manifestPath,MANIFEST);}
+  async #manifest(){return readJson(this.manifestPath,structuredClone(MANIFEST));}
   async #saveManifest(m){await writeJsonAtomic(this.manifestPath,{...m,updated_at:new Date().toISOString()});}
   async #apply(event,m){
     const file=this.shardPath(event.record.chain_id,event.asset_id);

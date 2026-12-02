@@ -178,3 +178,18 @@ test("collector preserves local evidence and reports failed publication without 
   assert.equal(out.opportunity_screen.live_refresh.status,"PARTIAL");assert.equal((await tr.readFile("catalog/candidates.json")).content,remoteBytes);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("collector recovers candidates from local index after a failed catalog write and restart",async()=>{
+ const dir=await temp();try{
+  const time="2026-11-30T10:00:00.000Z",tr=fakeTransport();
+  const write=tr.writeLocalFile.bind(tr);tr.writeLocalFile=async()=>{throw Object.assign(Error("GITHUB_API_ERROR:422"),{status:422});};
+  let active=true;
+  const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return active?[{chain_id:"solana:mainnet-beta",contract_address:"RecoveredMint",pool_address:"PoolA",observed_at:time,price_usd:1,liquidity_usd:50000}]:[];}};
+  const opts={providerRegistry:{list:()=>[provider]},transport:tr,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:05.000Z")};
+  const first=await new MarketCollector(opts).runOnce();assert.equal(first.publication_status,"FAILED");
+  assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates.length,0);
+  await rm(path.join(dir,"catalog","candidates.json"),{force:true});active=false;tr.writeLocalFile=write;
+  const second=await new MarketCollector(opts).runOnce();assert.equal(second.publication_status,"VERIFIED");assert.equal(second.local_catalog_recovered,true);
+  assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates[0].contract_address,"RecoveredMint");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

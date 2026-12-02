@@ -1,5 +1,5 @@
 import path from "node:path";
-import {mkdir} from "node:fs/promises";
+import {mkdir,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
 import {DiscoveryJournal,MarketHistoryStore,ShardedIndex,readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
@@ -11,6 +11,7 @@ const CATALOG_PATH="catalog/candidates.json";
 const HOLDINGS_PATH="portfolio/holdings.json";
 const DOT_PATHS=[["dot-1","signals/dot-1.json"],["dot-2","signals/dot-2.json"],["dot-3","signals/dot-3.json"],["dot-4","signals/dot-4.json"]];
 
+async function exists(file){try{await stat(file);return true;}catch(e){if(e.code==="ENOENT")return false;throw e;}}
 function nowIso(clock){
  const value=clock(),date=value instanceof Date?value:new Date(value);
  if(!Number.isFinite(date.getTime()))throw new TypeError("CLOCK_RETURNED_INVALID_DATE");
@@ -120,14 +121,14 @@ export class MarketCollector{
   const localPath=path.join(this.dataDir,"catalog","candidates.json");
   const local=await readJson(localPath,null);
   if(local){validateCatalog(local);for(const c of local.candidates)candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}
-  if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}this.recoveredIndex=true;}
+  if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}}
   const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
   const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
   // Archive the pre-migration snapshots locally once; old Git commits are retained.
   if(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
    const archivePath=path.join(this.dataDir,"catalog","migration","legacy-"+remote.blobSha+".json");
-   if(!(await readJson(archivePath,null)))await writeJsonAtomic(archivePath,catalog);
-   if(local){const localArchive=path.join(this.dataDir,"catalog","migration","pre-shard-local.json");if(!(await readJson(localArchive,null)))await writeJsonAtomic(localArchive,local);}
+   if(!(await exists(archivePath)))await writeJsonAtomic(archivePath,catalog);
+   if(local){const localArchive=path.join(this.dataDir,"catalog","migration","pre-shard-local.json");if(!(await exists(localArchive)))await writeJsonAtomic(localArchive,local);}
   }
   for(const [id,c] of candidates)candidates.set(id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900));
   let accepted=0,rejected=0,received=0,trackingUpdates=0;
@@ -211,12 +212,14 @@ export class MarketCollector{
    // Compact JSON preserves every field while reducing the API payload.
    const content=JSON.stringify(output)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
+   this.recoveredIndex=true;
    try{
     publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>typeof this.transport.writeCatalog==="function"?this.transport.writeCatalog(content,{message:"Update A02 candidate catalog shards from market collector",expectedBlobSha:remote.blobSha}):this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
    }catch(error){
     publicationError={code:error?.code??"CATALOG_PUBLICATION_FAILED",message:error?.message??"CATALOG_PUBLICATION_FAILED",http_status:error?.status??null,details:error?.details??null,content_bytes:Buffer.byteLength(content,"utf8")};
    }
   }
+  this.recoveredIndex=true;
   // Full local screen each collector pass, independent from Dot execution.
   // Preview only: no dispatch is recorded, no trading decision is made.
   let opportunityScreen;
