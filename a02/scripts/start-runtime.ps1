@@ -7,7 +7,7 @@ $awake = $false
 $exitCode = 1
 try {
     Write-Host 'SNIPERBOT A02 | EIN START | PAPER_ONLY' -ForegroundColor Cyan
-    $mutex = New-Object System.Threading.Mutex($false, 'Local\SniperbotA02-OneStart')
+    $mutex = [System.Threading.Mutex]::new($false, 'Local\SniperbotA02-OneStart')
     try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { throw 'A02 ist bereits gestartet. Keine zweite Instanz.' }
     $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|dot1-pilot|supervisor)\.mjs(?:$|[\s"])'
