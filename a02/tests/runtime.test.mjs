@@ -193,3 +193,24 @@ test("collector recovers candidates from local index after a failed catalog writ
   assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates[0].contract_address,"RecoveredMint");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("local market shadow is persisted before GitHub publication and survives upload failure without trade authority",async()=>{
+ const dir=await temp();try{
+  const time=Date.parse("2026-11-30T10:00:00.000Z"),t=s=>new Date(time+s*1000).toISOString();
+  const chain="eip155:1",address="0x000000000000000000000000000000000000000a",id=chain+":"+address;
+  const tr=fakeTransport();let verifiedBeforeWrite=false;
+  tr.writeLocalFile=async(p)=>{
+   assert.equal(p,"catalog/candidates.json");
+   const local=JSON.parse(await readScreenFile(path.join(dir,"opportunities","local-market-shadow.json"),"utf8"));
+   assert.equal(local.no_trade,true);assert.equal(local.trade_status,"BLOCKED_RESEARCH_PILOT");
+   assert.equal(local.counts.lead_assets,1);assert.equal(local.leads[0].asset_id,id);verifiedBeforeWrite=true;
+   throw Object.assign(Error("GITHUB_API_ERROR:422"),{code:"GITHUB_API_ERROR",status:422});
+  };
+  const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){
+   return [[-180,10,2,1],[-120,20,5,1.01],[-30,100,20,1.05]].map(([s,v,b,price])=>({chain_id:chain,contract_address:address,pool_address:"PoolA",observed_at:t(s),received_at:t(s+1),source_id:"fixture",price_usd:price,liquidity_usd:10000,volume_5m_usd:v,buys_5m:b,sells_5m:1}));
+  }};
+  const result=await new MarketCollector({providerRegistry:{list:()=>[provider]},transport:tr,dataDir:dir,clock:()=>new Date(time)}).runOnce();
+  assert.equal(verifiedBeforeWrite,true);assert.equal(result.publication_status,"FAILED");assert.equal(result.local_market_shadow.status,"OBSERVATION_ONLY");assert.equal(result.local_market_shadow.no_trade,true);
+  assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates.length,0);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
