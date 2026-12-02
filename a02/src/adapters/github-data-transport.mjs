@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {CATALOG_PATH,partitionCatalog,parseCatalogManifest,expandCatalogFile,changedCatalogParts,CatalogBlobCache,catalogBlob,verifyCatalogPart} from "./catalog-shards.mjs";
 
 export const CANONICAL_DATA_PATHS=Object.freeze([
   "catalog/candidates.json",
@@ -52,7 +53,8 @@ export class GitHubDataTransport{
     branch=DEFAULT_BRANCH,
     fetchImpl=globalThis.fetch,
     sleep=delay,
-    maxReadAttempts=3
+    maxReadAttempts=3,
+    catalogCacheDir=null
   }={}){
     if(typeof token!=="string"||!token.trim())throw new Error("A02_GITHUB_TOKEN_NOT_CONFIGURED");
     if(typeof fetchImpl!=="function")throw new Error("FETCH_NOT_AVAILABLE");
@@ -64,6 +66,7 @@ export class GitHubDataTransport{
     this.fetchImpl=fetchImpl;
     this.sleep=sleep;
     this.maxReadAttempts=Math.max(1,Math.min(5,maxReadAttempts));
+    this.catalogCache=new CatalogBlobCache(catalogCacheDir);
   }
 
   #assertCanonicalPath(path){
@@ -88,7 +91,7 @@ export class GitHubDataTransport{
       let response;
       try{
         response=await this.fetchImpl(url,{
-          method,headers,
+          method,headers,signal:AbortSignal.timeout(60000),redirect:"error",
           ...(body===undefined?{}:{body:JSON.stringify(body)})
         });
       }catch{
@@ -124,9 +127,8 @@ export class GitHubDataTransport{
     return ref.object.sha;
   }
 
-  async readFile(path){
-    this.#assertCanonicalPath(path);
-    const url=API_ROOT+"/repos/"+this.repository+"/contents/"+encodeRepoPath(path)+"?ref="+encodeURIComponent(this.branch);
+  async #readRaw(path,ref=this.branch){
+    const url=API_ROOT+"/repos/"+this.repository+"/contents/"+encodeRepoPath(path)+"?ref="+encodeURIComponent(ref);
     let data;
     try{data=await this.#request(url);}
     catch(error){
@@ -162,6 +164,62 @@ export class GitHubDataTransport{
       throw error;
     }
     return {path,content,blobSha:data.sha,contentSha256:sha256(content)};
+  }
+
+  async readFile(path){
+    this.#assertCanonicalPath(path);
+    const file=await this.#readRaw(path);
+    if(!file||path!==CATALOG_PATH)return file;
+    return expandCatalogFile(file,{cache:this.catalogCache,load:async part=>{
+      const raw=await this.#request(API_ROOT+"/repos/"+this.repository+"/git/blobs/"+part.blob);
+      if(raw?.sha!==part.blob||raw.encoding!=="base64"||typeof raw.content!=="string")throw Error("CATALOG_BLOB_RESPONSE_INVALID");
+      return Buffer.from(raw.content.replace(/\s/g,""),"base64").toString("utf8");
+    }});
+  }
+
+  // One non-force ref update publishes every changed shard and the manifest.
+  // A concurrent Dot commit causes a conflict, not an overwrite; the next
+  // collector pass can retry from the latest head using its durable snapshot.
+  async writeCatalog(content,{message,expectedBlobSha}={}){
+    if(typeof content!=="string"||typeof message!=="string"||!message.trim())throw Error("CATALOG_WRITE_INVALID");
+    const plan=partitionCatalog(JSON.parse(content)),root=API_ROOT+"/repos/"+this.repository;
+    const headBefore=await this.getBranchHead();
+    const existing=await this.#readRaw(CATALOG_PATH,headBefore);
+    if(!existing||existing.blobSha!==expectedBlobSha)throw Error("BLOB_SHA_CONFLICT");
+    const previous=parseCatalogManifest(existing.content);
+    const changed=changedCatalogParts(previous,plan);
+    const manifestBlob=catalogBlob(plan.manifestContent);
+    if(existing.blobSha===manifestBlob)return{path:CATALOG_PATH,headBefore,headAfter:headBefore,commitSha:headBefore,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:0,total_shards:plan.parts.length,uploaded_bytes:0};
+    const parent=await this.#request(root+"/git/commits/"+headBefore);
+    let tree=parent?.tree?.sha;
+    if(!/^[a-f0-9]{40}$/.test(tree??""))throw Error("CATALOG_BASE_TREE_INVALID");
+    const entries=[...changed.map(p=>({path:p.path,mode:"100644",type:"blob",content:p.content})),{path:CATALOG_PATH,mode:"100644",type:"blob",content:plan.manifestContent}];
+    // Tree requests stay well below the observed 42 MB content API failure.
+    let batch=[],bytes=0;
+    const flush=async()=>{if(!batch.length)return;const r=await this.#request(root+"/git/trees",{method:"POST",body:{base_tree:tree,tree:batch}});if(!/^[a-f0-9]{40}$/.test(r?.sha??""))throw Error("CATALOG_TREE_RECEIPT_INVALID");tree=r.sha;batch=[];bytes=0;};
+    for(const entry of entries){const size=Buffer.byteLength(JSON.stringify(entry));if(size>3*1024*1024)throw Error("CATALOG_TREE_ENTRY_TOO_LARGE");if(bytes+size>3*1024*1024)await flush();batch.push(entry);bytes+=size;}
+    await flush();
+    const commit=await this.#request(root+"/git/commits",{method:"POST",body:{message,tree,parents:[headBefore]}});
+    const commitSha=commit?.sha;
+    if(!/^[a-f0-9]{40}$/.test(commitSha??""))throw Error("CATALOG_COMMIT_RECEIPT_INVALID");
+    // Verify exact manifest and every changed blob in the staged commit
+    // before making it visible to the other processes.
+    const staged=await this.#readRaw(CATALOG_PATH,commitSha);
+    if(staged?.blobSha!==manifestBlob||staged.content!==plan.manifestContent)throw Error("CATALOG_MANIFEST_READBACK_FAILED");
+    for(let i=0;i<changed.length;i+=6)await Promise.all(changed.slice(i,i+6).map(async p=>{
+      const file=await this.#readRaw(p.path,commitSha);
+      if(file?.blobSha!==p.blob)throw Error("CATALOG_SHARD_READBACK_FAILED");
+      verifyCatalogPart(p,file.content);
+      await this.catalogCache.get(p,async()=>file.content);
+    }));
+    try{await this.#request(root+"/git/refs/heads/"+this.branch,{method:"PATCH",body:{sha:commitSha,force:false}});}
+    catch(error){
+      const observed=await this.#readRaw(CATALOG_PATH);
+      if(observed?.blobSha!==manifestBlob||observed.content!==plan.manifestContent)throw error;
+    }
+    const headAfter=await this.getBranchHead(),live=await this.#readRaw(CATALOG_PATH,headAfter);
+    if(live?.blobSha!==manifestBlob||live.content!==plan.manifestContent)throw Error("CATALOG_PUBLICATION_READBACK_FAILED");
+    return {path:CATALOG_PATH,headBefore,headAfter,commitSha,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:changed.length,total_shards:plan.parts.length,uploaded_bytes:Buffer.byteLength(plan.manifestContent)+changed.reduce((n,p)=>n+p.bytes,0)};
   }
 
   async writeLocalFile(path,content,{message,expectedBlobSha}={}){

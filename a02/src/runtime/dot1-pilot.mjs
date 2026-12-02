@@ -7,6 +7,7 @@ import {validateMarketPoint} from "../contracts/index.mjs";
 import {validateDot1Job,validateDot1Result,eventCommand} from "../contracts/dot1-job.mjs";
 import {gitBlobSha} from "../adapters/dot1-github-transport.mjs";
 import {catalogIdentity,legacyDot1Identity} from "../contracts/identity.mjs";
+import {readVerifiedCatalogFile} from "../adapters/catalog-shards.mjs";
 import {qualifiesForTargetedResearch} from "../core/research-capacity.mjs";
 const TERMINAL=new Set(["ACCEPTED_SUCCESS","ACCEPTED_PARTIAL","ACCEPTED_FAILED","REJECTED","EXPIRED"]);
 const at=x=>Date.parse(x);
@@ -16,8 +17,8 @@ const fail=code=>Object.assign(Error(code),{code});
 const validPoint=(p,c,now)=>p&&p.chain_id===c.chain_id&&p.contract_address===c.contract_address&&!validateMarketPoint(p).length&&typeof p.observed_at==="string"&&typeof p.received_at==="string"&&p.observed_at.endsWith("Z")&&p.received_at.endsWith("Z")&&at(p.received_at)<=now;
 const pointKey=p=>JSON.stringify([p.source_id,p.pool_address,p.observed_at]);
 export function buildDot1PilotJob({catalogFile,holdingsFile,evidence,nowMs=Date.now(),runId=randomUUID()}){
- if(!validSha(catalogFile?.commit)||!validSha(catalogFile?.blob)||gitBlobSha(catalogFile.content)!==catalogFile.blob||holdingsFile?.commit!==catalogFile.commit||!validSha(holdingsFile?.blob)||gitBlobSha(holdingsFile.content)!==holdingsFile.blob)throw fail("PINNED_INPUT_INVALID");
- const catalog=JSON.parse(catalogFile.content),hold=JSON.parse(holdingsFile.content);
+ if(!validSha(catalogFile?.commit)||!validSha(catalogFile?.blob)||holdingsFile?.commit!==catalogFile.commit||!validSha(holdingsFile?.blob)||gitBlobSha(holdingsFile.content)!==holdingsFile.blob)throw fail("PINNED_INPUT_INVALID");
+ const catalog=readVerifiedCatalogFile(catalogFile),hold=JSON.parse(holdingsFile.content);
  if(catalog.mode!=="PAPER_ONLY"||catalog.schema_version!=="1.0.0"||!Array.isArray(catalog.candidates)||hold.mode!=="PAPER_ONLY"||hold.schema_version!=="1.0.0"||!Array.isArray(hold.positions))throw fail("CATALOG_OR_HOLDINGS_INVALID");
  if(!Number.isFinite(at(hold.generated_at))||nowMs-at(hold.generated_at)<0||nowMs-at(hold.generated_at)>300000)throw fail("HOLDINGS_STALE");
  if(evidence?.schema_version!=="a02.targeted-market-evidence.v1"||evidence.mode!=="PAPER_ONLY"||evidence.no_trade!==true||evidence.dispatch_status!=="NOT_DISPATCHED"||!["SUCCESS","PARTIAL"].includes(evidence.status)||!Array.isArray(evidence.candidates)||evidence.candidates.length>3||!Number.isFinite(at(evidence.generated_at))||nowMs-at(evidence.generated_at)<0||nowMs-at(evidence.generated_at)>120000)throw fail("FRESH_LOCAL_EVIDENCE_REQUIRED");

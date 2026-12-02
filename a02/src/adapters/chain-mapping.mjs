@@ -1,6 +1,6 @@
 // Provider-specific mainnet slugs; evidence in docs/A02-P0-P1-HOLDER-COVERAGE.md.
 const DEXSCREENER=Object.freeze({
-  elysium:"eip155:99901",
+  elysium:"eip155:99901",robinhood:"eip155:4663",
   solana:"solana:mainnet-beta",ethereum:"eip155:1",eth:"eip155:1",bsc:"eip155:56",base:"eip155:8453",
   arbitrum:"eip155:42161",polygon:"eip155:137",optimism:"eip155:10",avalanche:"eip155:43114",avax:"eip155:43114",
   fantom:"eip155:250",linea:"eip155:59144",scroll:"eip155:534352",zksync:"eip155:324",mantle:"eip155:5000",
@@ -10,7 +10,7 @@ const DEXSCREENER=Object.freeze({
   near:"near:mainnet",starknet:"starknet:mainnet"
 });
 const GECKO=Object.freeze({
-  monad:"eip155:143",arc:"eip155:5042",
+  monad:"eip155:143",arc:"eip155:5042",robinhood:"eip155:4663",
   solana:"solana:mainnet-beta",eth:"eip155:1",ethereum:"eip155:1",bsc:"eip155:56",base:"eip155:8453",
   arbitrum:"eip155:42161",polygon_pos:"eip155:137",optimism:"eip155:10",avax:"eip155:43114",
   fantom:"eip155:250",ftm:"eip155:250",linea:"eip155:59144",scroll:"eip155:534352",zksync:"eip155:324",

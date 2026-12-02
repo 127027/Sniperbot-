@@ -23,7 +23,7 @@ providerRegistry.register(new GeckoTerminalProvider({rateLimiter,maxTracked:conf
 const chainRegistry=new ChainRegistry();
 chainRegistry.register(new HeliusSolanaAdapter({apiKey:process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,
  requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
-const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport(),dataDir,config,opportunityRefresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})});
+const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport({catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")}),dataDir,config,opportunityRefresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})});
 const interval=(config.runtime?.collector_interval_seconds??60)*1000;
 const timestamp=()=>new Date().toISOString();
 let stop=false;

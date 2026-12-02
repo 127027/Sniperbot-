@@ -1,6 +1,7 @@
 // Prepare the first V2 job from the existing local refresh and pinned catalog.
 // Pure function: no publication, no dispatch, no order.
 import {randomUUID} from "node:crypto";
+import {readVerifiedCatalogFile} from "../adapters/catalog-shards.mjs";
 import {validateResearchJobV2,blobShaV2} from "../contracts/research-v2.mjs";
 import {validateMarketPoint} from "../contracts/index.mjs";
 import {catalogIdentity,identityGaps} from "../contracts/identity.mjs";
@@ -20,7 +21,8 @@ function validPoint(p,c,pool,provider,now){
 }
 export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
  if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
- const catalog=readPinned(catalogFile),holdings=readPinned(holdingsFile);
+ if(!sha(catalogFile?.commit))fail("PINNED_INPUT_INVALID");
+ const catalog=readVerifiedCatalogFile(catalogFile),holdings=readPinned(holdingsFile);
  if(catalogFile.commit!==holdingsFile.commit||catalog.mode!=="PAPER_ONLY"||holdings.mode!=="PAPER_ONLY"||catalog.schema_version!=="1.0.0"||holdings.schema_version!=="1.0.0"||!Array.isArray(catalog.candidates)||!Array.isArray(holdings.positions))fail("CATALOG_OR_HOLDINGS_INVALID");
  if(!fresh(holdings.generated_at,nowMs,300000))fail("HOLDINGS_STALE");
  if(evidence?.schema_version!=="a02.targeted-market-evidence.v1"||evidence.mode!=="PAPER_ONLY"||evidence.no_trade!==true||evidence.dispatch_status!=="NOT_DISPATCHED"||!["SUCCESS","PARTIAL"].includes(evidence.status)||!fresh(evidence.generated_at,nowMs,120000)||!Array.isArray(evidence.candidates)||evidence.candidates.length>3)fail("LOCAL_EVIDENCE_STALE_OR_INVALID");

@@ -9,7 +9,7 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const config=JSON.parse(await readFile(path.resolve(here,"../../config/defaults.json"),"utf8"));
 const dataDir=path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data");
 const statusPath=path.join(dataDir,"status","engine.json");
-const engine=new PaperEngine({transport:new GitHubDataTransport(),dataDir,config});
+const engine=new PaperEngine({transport:new GitHubDataTransport({catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")}),dataDir,config});
 const interval=(config.runtime?.engine_interval_seconds??60)*1000;
 const timestamp=()=>new Date().toISOString();
 let stop=false;

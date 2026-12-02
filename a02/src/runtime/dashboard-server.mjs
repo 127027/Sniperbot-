@@ -10,7 +10,7 @@ const root=path.resolve(here,"../..");
 const config=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const html=await readFile(path.join(root,"dashboard/index.html"),"utf8");
 const service=new DashboardService({
- transport:new GitHubDataTransport(),
+ transport:new GitHubDataTransport({catalogCacheDir:path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data","cache","catalog-blobs")}),
  dataDir:path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data"),
  codeRoot:root,config
 });

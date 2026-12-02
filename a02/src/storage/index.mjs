@@ -2,6 +2,8 @@ import { mkdir, open, readFile, rename, unlink, readdir, stat } from "node:fs/pr
 import path from "node:path";
 import os from "node:os";
 import { randomUUID, createHash } from "node:crypto";
+import {createReadStream} from "node:fs";
+import {createInterface} from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { makeAssetId, assetShard, parseUtc } from "../core/index.mjs";
 
@@ -78,12 +80,37 @@ export class ShardedIndex{
     shard.last_sequence=Math.max(shard.last_sequence,event.sequence);
     await writeJsonAtomic(file,shard);m.last_sequence=Math.max(m.last_sequence,event.sequence);await this.#saveManifest(m);
   }
+  async #fingerprint(){
+    try{const s=await stat(this.walPath);return s.size+":"+s.mtimeMs;}catch(e){if(e.code==="ENOENT")return "missing";throw e;}
+  }
+  async #recoverLocked(){
+    const m=await this.#manifest(),fingerprint=await this.#fingerprint();
+    if(this.walFingerprint!==fingerprint||this.walSequence!==m.last_sequence){
+      if(fingerprint!=="missing"){
+        const stream=createReadStream(this.walPath,{encoding:"utf8"}),lines=createInterface({input:stream,crlfDelay:Infinity});
+        try{for await(const line of lines){if(!line.trim())continue;const event=JSON.parse(line);if(event.sequence>m.last_sequence)await this.#apply(event,m);}}
+        finally{lines.close();stream.destroy();}
+      }
+      this.walFingerprint=fingerprint;this.walSequence=m.last_sequence;
+    }
+    try{await stat(this.manifestPath);}catch(error){if(error.code==="ENOENT")await this.#saveManifest(m);else throw error;}
+    return m;
+  }
   async initialize(){
     await mkdir(path.join(this.root,"shards"),{recursive:true});
-    await withFileLock(this.lockPath,async()=>{
-      const m=await this.#manifest(),events=await readJsonl(this.walPath);
-      for(const event of events)if(event.sequence>m.last_sequence)await this.#apply(event,m);
-      try{await stat(this.manifestPath);}catch(error){if(error.code==="ENOENT")await this.#saveManifest(m);else throw error;}
+    await withFileLock(this.lockPath,()=>this.#recoverLocked());
+  }
+  async listRecords(){
+    await this.initialize();
+    return withFileLock(this.lockPath,async()=>{
+      await this.#recoverLocked();
+      const out=[];
+      for(const d of await readdir(path.join(this.root,"shards"),{withFileTypes:true})){
+        if(!d.isDirectory())continue;
+        const dir=path.join(this.root,"shards",d.name);
+        for(const name of await readdir(dir)){if(!/^[a-f0-9]{2}\.json$/.test(name))continue;const shard=await readJson(path.join(dir,name));if(!shard?.entries||Array.isArray(shard.entries))throw Error("INDEX_SHARD_INVALID");out.push(...Object.values(shard.entries));}
+      }
+      return out;
     });
   }
   async upsert(record){
@@ -91,11 +118,12 @@ export class ShardedIndex{
     parseUtc(record.first_discovered_at);parseUtc(record.last_seen_at);
     const assetId=record.asset_id??makeAssetId(record.chain_id,record.contract_address);
     if(assetId!==makeAssetId(record.chain_id,record.contract_address))throw new Error("asset_id mismatch");
-    await this.initialize();
+    await mkdir(path.join(this.root,"shards"),{recursive:true});
     return withFileLock(this.lockPath,async()=>{
-      const m=await this.#manifest(),sequence=m.last_sequence+1;
+      const m=await this.#recoverLocked(),sequence=m.last_sequence+1;
       const event={event_id:randomUUID(),sequence,event_type:"UPSERT",asset_id:assetId,record:{...record,asset_id:assetId}};
-      await appendJsonl(this.walPath,event);await this.#apply(event,m);
+      try{await appendJsonl(this.walPath,event);await this.#apply(event,m);this.walFingerprint=await this.#fingerprint();this.walSequence=m.last_sequence;}
+      catch(error){this.walFingerprint=null;this.walSequence=null;throw error;}
       return this.get(record.chain_id,record.contract_address);
     });
   }
@@ -119,7 +147,7 @@ export class ShardedIndex{
         for(const f of await readdir(dir))if(f.endsWith(".json"))await unlink(path.join(dir,f)).catch(()=>{});
       }
       for(const [file,s] of groups)await writeJsonAtomic(file,s);
-      await this.#saveManifest({...MANIFEST,last_sequence:last});
+      await this.#saveManifest({...MANIFEST,last_sequence:last});this.walFingerprint=null;this.walSequence=null;
       return{replayed_events:events.length,shards_written:groups.size,last_sequence:last};
     });
   }

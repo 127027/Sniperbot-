@@ -1,5 +1,6 @@
 // Staged V2 research transport, no canonical signal or portfolio writes.
 import {createHash} from "node:crypto";
+import {expandCatalogFile,CatalogBlobCache} from "./catalog-shards.mjs";
 import {ROLES,jobPathV2,parseEventV2,validateResearchJobV2} from "../contracts/research-v2.mjs";
 const ROOT="https://api.github.com/repos/127027/Sniperbot-";
 const SHA=/^[a-f0-9]{40}$/;
@@ -24,12 +25,12 @@ function decode(data,expected){
  return text;
 }
 export class ResearchGitHubTransportV2{
- constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber,dispatchMode="WORK"}={}){
+ constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber,dispatchMode="WORK",catalogCacheDir=null}={}){
   if(typeof token!=="string"||!token.trim())throw error("A02_GITHUB_TOKEN_NOT_CONFIGURED");
   if(typeof fetchImpl!=="function")throw error("FETCH_NOT_AVAILABLE");
   if(!ROLES.includes(role)||!Number.isSafeInteger(prNumber)||prNumber<1)throw error("V2_CHANNEL_REQUIRED");
   if(!["WORK","POLL"].includes(dispatchMode))throw error("DISPATCH_MODE_INVALID");
-  this.dispatchMode=dispatchMode;this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;
+  this.dispatchMode=dispatchMode;this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;this.catalogCache=new CatalogBlobCache(catalogCacheDir);
  }
  async #api(url,{method="GET",body}={}){
   let r;
@@ -61,7 +62,7 @@ export class ResearchGitHubTransportV2{
  async catalog(){
   const head=await this.head(),file=await this.#read("catalog/candidates.json",head);
   if(!file)throw error("CATALOG_MISSING");
-  return file;
+  return expandCatalogFile(file,{cache:this.catalogCache,load:async p=>{const raw=await this.#api(ROOT+"/git/blobs/"+p.blob);if(raw?.sha!==p.blob)throw error("GIT_BLOB_RECEIPT_INVALID");return decode(raw,p.blob);}});
  }
  async holdings(commit){
   const file=await this.#read("portfolio/holdings.json",commit);

@@ -17,3 +17,5 @@ test("incomplete holder evidence hard-blocks required holder capability",()=>{
  const r=evaluateTradeReadiness({chainHealth:"AVAILABLE",capabilities:{holders:"UNAVAILABLE",token_info:"SUPPORTED"},requiredCapabilities:["holders","token_info"]});
  assert.equal(r.eligible,false);assert.ok(r.reasons.includes("CAPABILITY_UNAVAILABLE:holders"));
 });
+
+test("Robinhood mainnet is supported by both provider maps, not testnet",()=>{assert.equal(mapDexScreenerChain("robinhood"),"eip155:4663");assert.equal(mapGeckoTerminalChain("robinhood"),"eip155:4663");assert.equal(mapDexScreenerChain("robinhood-testnet"),null);assert.equal(mapGeckoTerminalChain("robinhood-testnet"),null);});

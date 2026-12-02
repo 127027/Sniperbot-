@@ -1,5 +1,6 @@
 // Narrow GitHub transport for the Dot-1 PAPER_ONLY pilot. No signal writes.
 import {createHash} from "node:crypto";
+import {expandCatalogFile,CatalogBlobCache} from "./catalog-shards.mjs";
 import {requestPath,resultPath,parseEventCommand} from "../contracts/dot1-job.mjs";
 const ROOT="https://api.github.com/repos/127027/Sniperbot-";
 const SHA=/^[a-f0-9]{40}$/;
@@ -24,10 +25,10 @@ function decode(data,expected){
  return text;
 }
 export class Dot1GitHubTransport{
- constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch}={}){
+ constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,catalogCacheDir=null}={}){
   if(typeof token!=="string"||!token.trim())throw error("A02_GITHUB_TOKEN_NOT_CONFIGURED");
   if(typeof fetchImpl!=="function")throw error("FETCH_NOT_AVAILABLE");
-  this.token=token.trim();this.fetchImpl=fetchImpl;
+  this.token=token.trim();this.fetchImpl=fetchImpl;this.catalogCache=new CatalogBlobCache(catalogCacheDir);
  }
  async #api(url,{method="GET",body}={}){
   let r;
@@ -59,7 +60,7 @@ export class Dot1GitHubTransport{
  async catalog(){
   const head=await this.head(),file=await this.#read("catalog/candidates.json",head);
   if(!file)throw error("CATALOG_MISSING");
-  return file;
+  return expandCatalogFile(file,{cache:this.catalogCache,load:async p=>{const raw=await this.#api(ROOT+"/git/blobs/"+p.blob);if(raw?.sha!==p.blob)throw error("GIT_BLOB_RECEIPT_INVALID");return decode(raw,p.blob);}});
  }
  async holdings(commit){
   const file=await this.#read("portfolio/holdings.json",commit);

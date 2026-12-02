@@ -22,7 +22,7 @@ const poll=args.includes("--poll"),dispatchMode=poll?"POLL":"WORK";
 const config=JSON.parse(await readFile(path.join(root,poll?"config/research-poll-channels.json":"config/research-v2-channels.json"),"utf8"));
 if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!==(poll?"REQUIRES_NORMAL_CHAT_TASK_SETUP":"REQUIRES_WORK_TASK_SETUP")||JSON.stringify(config.channels)!==JSON.stringify(poll?{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108,"dot-5":109}:{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
 const throughDot3=args.includes("--through-dot3");
-const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber,dispatchMode})]));
+const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber,dispatchMode,catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")})]));
 const rateLimiter=new SourceRateLimiter({dataDir});
 const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};

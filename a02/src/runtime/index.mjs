@@ -22,6 +22,14 @@ function mergeHistory(existing,local){
   .sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)).slice(-100);
 }
 function mergeSources(existing,incoming){return uniqueBy([...(existing??[]),...(incoming??[])],s=>s.source_id+"|"+s.observed_at);}
+function mergeRecoveredCandidate(remote,local){
+ if(!remote)return local;if(!local)return remote;
+ if(remote.asset_id!==local.asset_id)throw Error("RECOVERY_IDENTITY_MISMATCH");
+ const latest=Date.parse(local.last_seen_at)>Date.parse(remote.last_seen_at)?local:remote;
+ const first=Date.parse(local.first_discovered_at)<Date.parse(remote.first_discovered_at)?local.first_discovered_at:remote.first_discovered_at;
+ const tracking={...remote.tracking};for(const [key,v] of Object.entries(local.tracking??{}))if(!tracking[key]||Date.parse(v.last_attempt_at)>Date.parse(tracking[key].last_attempt_at))tracking[key]=v;
+ return {...latest,first_discovered_at:first,market_history:mergeHistory(remote.market_history,local.market_history),sources:mergeSources(remote.sources,local.sources),...(Object.keys(tracking).length?{tracking}:{})};
+}
 function validateCatalog(catalog){
  if(!catalog||catalog.schema_version!=="1.0.0"||catalog.mode!=="PAPER_ONLY"||!Array.isArray(catalog.candidates))throw new Error("CANDIDATE_CATALOG_INVALID");
  for(const candidate of catalog.candidates){const errors=validateCandidate(candidate);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));}
@@ -65,6 +73,7 @@ export class MarketCollector{
   this.index=new ShardedIndex(path.join(this.dataDir,"index"));
   this.journal=new DiscoveryJournal(path.join(this.dataDir,"journal","discovery.jsonl"));
   this.history=new MarketHistoryStore(path.join(this.dataDir,"history"));
+  this.recoveredIndex=false;
  }
  async #status(value){await writeJsonAtomic(path.join(this.dataDir,"status","collector.json"),value);return value;}
  async initialize(){await mkdir(this.dataDir,{recursive:true});await this.index.initialize();await this.journal.load();}
@@ -105,7 +114,22 @@ export class MarketCollector{
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
   const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
   const catalog=JSON.parse(remote.content);validateCatalog(catalog);
-  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900)])),providerResults=[];
+  const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
+  // The old collector restarted from the last successful GitHub snapshot after
+  // every failed upload. Recover all still-local identities and observations.
+  const localPath=path.join(this.dataDir,"catalog","candidates.json");
+  const local=await readJson(localPath,null);
+  if(local){validateCatalog(local);for(const c of local.candidates)candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}
+  if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}this.recoveredIndex=true;}
+  const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
+  const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
+  // Archive the pre-migration snapshots locally once; old Git commits are retained.
+  if(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
+   const archivePath=path.join(this.dataDir,"catalog","migration","legacy-"+remote.blobSha+".json");
+   if(!(await readJson(archivePath,null)))await writeJsonAtomic(archivePath,catalog);
+   if(local){const localArchive=path.join(this.dataDir,"catalog","migration","pre-shard-local.json");if(!(await readJson(localArchive,null)))await writeJsonAtomic(localArchive,local);}
+  }
+  for(const [id,c] of candidates)candidates.set(id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900));
   let accepted=0,rejected=0,received=0,trackingUpdates=0;
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
@@ -182,13 +206,13 @@ export class MarketCollector{
    providerResults.push(result);
   }
   let publication=null,publicationError=null;
-  if(accepted||trackingUpdates){
+  if(accepted||trackingUpdates||recoveredDiff||(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
    // Compact JSON preserves every field while reducing the API payload.
    const content=JSON.stringify(output)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
    try{
-    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
+    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>typeof this.transport.writeCatalog==="function"?this.transport.writeCatalog(content,{message:"Update A02 candidate catalog shards from market collector",expectedBlobSha:remote.blobSha}):this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
    }catch(error){
     publicationError={code:error?.code??"CATALOG_PUBLICATION_FAILED",message:error?.message??"CATALOG_PUBLICATION_FAILED",http_status:error?.status??null,details:error?.details??null,content_bytes:Buffer.byteLength(content,"utf8")};
    }
@@ -255,7 +279,7 @@ export class MarketCollector{
   }
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
-   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,data_field_gaps:dataFieldGaps,
+   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
    opportunity_screen:opportunityScreen,publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
