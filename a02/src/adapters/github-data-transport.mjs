@@ -101,7 +101,16 @@ export class GitHubDataTransport{
         await this.sleep(retryDelay(response,attempt));
         continue;
       }
-      if(!response.ok)throw apiError(response.status);
+      if(!response.ok){
+        const error=apiError(response.status);
+        let payload=null;try{payload=await response.json();}catch{}
+        // Retain safe diagnostic metadata, not request contents or credentials.
+        const clean=v=>typeof v==="string"?v.split(this.token).join("[REDACTED]").replace(/[\r\n\t]/g," ").slice(0,240):null;
+        error.details={method,endpoint:new URL(url).pathname,request_bytes:body===undefined?0:Buffer.byteLength(JSON.stringify(body),"utf8"),
+          github_message:clean(payload?.message),
+          validation_errors:Array.isArray(payload?.errors)?payload.errors.slice(0,5).map(e=>({resource:clean(e?.resource),field:clean(e?.field),code:clean(e?.code),message:clean(e?.message)})):[]};
+        throw error;
+      }
       return response.json();
     }
     throw lastError??new Error("GITHUB_REQUEST_FAILED");

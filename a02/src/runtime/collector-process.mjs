@@ -34,7 +34,7 @@ async function persistFailure(error){
  const code=error?.code??"COLLECTOR_ERROR";
  const message=typeof error?.message==="string"?error.message:"COLLECTOR_FAILED";
  const state={process:"collector",status:"ERROR",mode:"PAPER_ONLY",generated_at:timestamp(),
-  last_error:{code,message},retry_in_seconds:Math.round(interval/1000)};
+  last_error:{code,message,http_status:error?.status??null,details:error?.details??null},retry_in_seconds:Math.round(interval/1000)};
  await writeJsonAtomic(statusPath,state);
  return state;
 }

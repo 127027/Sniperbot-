@@ -145,3 +145,15 @@ test("readFile rejects an invalid large-file blob response instead of accepting 
  }});
  await assert.rejects(client.readFile("catalog/candidates.json"),{code:"GITHUB_BLOB_RESPONSE_INVALID"});
 });
+
+test("HTTP 422 retains safe API diagnostics without leaking credentials or request contents",async()=>{
+ const client=new GitHubDataTransport({token:"secret-test-token",fetchImpl:async(url,options)=>{
+  if(url.endsWith("/git/ref/heads/r32-data"))return response(200,{object:{sha:"head"}});
+  if(options.method==="PUT")return response(422,{message:"Validation Failed secret-test-token",errors:[{resource:"Commit",field:"content",code:"invalid"}]});
+  return response(404,{message:"Not Found"});
+ }});
+ await assert.rejects(client.writeLocalFile("catalog/candidates.json","{}",{message:"publish"}),e=>{
+  assert.equal(e.status,422);assert.equal(e.details.method,"PUT");assert.match(e.details.endpoint,/catalog\/candidates.json$/);
+  assert.equal(e.details.github_message,"Validation Failed [REDACTED]");assert.equal(e.details.validation_errors[0].field,"content");assert.ok(e.details.request_bytes>0);return true;
+ });
+});

@@ -181,12 +181,17 @@ export class MarketCollector{
    }
    providerResults.push(result);
   }
-  let publication=null;
+  let publication=null,publicationError=null;
   if(accepted||trackingUpdates){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
-   const content=JSON.stringify(output,null,2)+String.fromCharCode(10);
+   // Compact JSON preserves every field while reducing the API payload.
+   const content=JSON.stringify(output)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
-   publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
+   try{
+    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
+   }catch(error){
+    publicationError={code:error?.code??"CATALOG_PUBLICATION_FAILED",message:error?.message??"CATALOG_PUBLICATION_FAILED",http_status:error?.status??null,details:error?.details??null,content_bytes:Buffer.byteLength(content,"utf8")};
+   }
   }
   // Full local screen each collector pass, independent from Dot execution.
   // Preview only: no dispatch is recorded, no trading decision is made.
@@ -211,7 +216,12 @@ export class MarketCollector{
      const rotation=await readJson(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:{}});
      if(rotation.schema_version!=="a02.refresh-rotation.v1"||!rotation.last_attempt||typeof rotation.last_attempt!=="object"||Array.isArray(rotation.last_attempt))throw Error("REFRESH_ROTATION_INVALID");
      const lastAttempt=Object.fromEntries(screen.rows.filter(row=>Number.isFinite(Date.parse(rotation.last_attempt[row.asset_id]))).map(row=>[row.asset_id,rotation.last_attempt[row.asset_id]]));
-     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt});
+     // If publication failed, only send fresh evidence for identities
+     // already present in the last readable GitHub catalog. Unpublished
+     // discoveries remain in the local snapshot/journal, not in Dot inputs.
+     const remoteIds=new Set(catalog.candidates.map(c=>c.asset_id));
+     const excluded=publicationError?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
+     const chosen=selectOpportunityBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt,excluded});
      for(const id of chosen.selected)lastAttempt[id]=nowIso(this.clock);
      await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt});
      const rows=new Map(screen.rows.map(row=>[row.asset_id,row]));
@@ -237,6 +247,7 @@ export class MarketCollector{
   if(accepted===0&&failed){const states=providerResults.filter(p=>errorStates.has(p.status)).map(p=>p.status);status=states.length&&states.every(x=>x===states[0])?states[0]:"UNAVAILABLE";}
   else if(accepted===0)status="NO_NEW_MARKET_DATA";
   else status=failed||partial||rejected?"PARTIAL":"SUCCESS";
+  if(publicationError)status=accepted>0?"PARTIAL":"ERROR";
   const gapMap=new Map();
   for(const p of providerResults){
    for(const [field,state] of Object.entries(p.data_fields??{}))if(state==="DATENFELD_FEHLT")gapMap.set(p.provider_id+":"+field,{provider_id:p.provider_id,field,status:state});
@@ -245,7 +256,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,data_field_gaps:dataFieldGaps,
-   opportunity_screen:opportunityScreen,publication_status:publication?"VERIFIED":"NOT_ATTEMPTED",source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   opportunity_screen:opportunityScreen,publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 

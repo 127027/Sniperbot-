@@ -158,3 +158,23 @@ test("targeted refresh is isolated from canonical writes and failure is visible"
   assert.equal(f.status,"ERROR");assert.equal(f.no_trade,true);assert.deepEqual(f.candidates,[]);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("collector preserves local evidence and reports failed publication without claiming verified GitHub write",async()=>{
+ const dir=await temp();try{
+  const time="2026-11-30T10:00:00.000Z";
+  const tr=fakeTransport();
+  const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){return[{chain_id:"solana:mainnet-beta",contract_address:"MintA",pool_address:"PoolA",observed_at:time,price_usd:1,liquidity_usd:50000,volume_5m_usd:1000,buys_5m:20,sells_5m:5}];}};
+  const opts={providerRegistry:{list:()=>[provider]},transport:tr,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:05.000Z")};
+  await new MarketCollector(opts).runOnce();
+  const old=JSON.parse((await tr.readFile("catalog/candidates.json")).content);
+  const remoteBytes=tr.writes[0].content;
+  assert.equal(remoteBytes,JSON.stringify(old)+"\n");
+  tr.writeLocalFile=async()=>{throw Object.assign(Error("GITHUB_API_ERROR:422"),{code:"GITHUB_API_ERROR",status:422,details:{method:"PUT"}});};
+  let targets=null;
+  const refresher={maxTargets:3,async refresh(t){targets=t;return{status:"PARTIAL",generated_at:time,counts:{},candidates:[]};}};
+  const out=await new MarketCollector({...opts,opportunityRefresher:refresher}).runOnce();
+  assert.equal(out.status,"PARTIAL");assert.equal(out.publication_status,"FAILED");assert.equal(out.last_error.http_status,422);assert.equal(out.last_error.details.method,"PUT");
+  assert.ok(Array.isArray(targets));assert.equal(targets[0].asset_id,"solana:mainnet-beta:MintA");
+  assert.equal(out.opportunity_screen.live_refresh.status,"PARTIAL");assert.equal((await tr.readFile("catalog/candidates.json")).content,remoteBytes);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
