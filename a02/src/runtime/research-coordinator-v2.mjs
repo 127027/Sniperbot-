@@ -110,7 +110,7 @@ export class ResearchCoordinatorV2{
     if(!fileOK(qf,q,"request")||qf.content!==content||!fileOK(pinned,q,"result")||pinned.blob!==f.blob||pinned.content!==f.content)fail("RESULT_READBACK_INVALID");
     let r;try{r=JSON.parse(pinned.content);}catch{return this.#patch(s,{phase:"REJECTED",reason:"RESULT_JSON_INVALID"});}
     const event_receipt={input_commit:rr.commit,input_blob:rr.blob,source_comment_id:s.comment_id},accepted_at=iso(this.clock());
-    const v=validateResearchResultV2(q,r,event_receipt,at(accepted_at));
+    const v=validateResearchResultV2(q,r,event_receipt,at(accepted_at),{requireCanonicalDiscovery:true});
     if(!v.valid)return this.#patch(s,{phase:"REJECTED",errors:v.errors});
     s=await this.#patch(s,{phase:"RESULT_READY",accepted:{request_ref:rr,result_ref:ref(pinned,q),event_receipt,accepted_at,run_status:r.run_status,report:r.self_report,...(s.enrichment?{enrichment:s.enrichment}:{})}});
    }

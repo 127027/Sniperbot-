@@ -261,3 +261,26 @@ test("risk quota prioritizes a fresh matching pool over alphabetical stale disco
  await new LocalRiskEvidenceV2({solanaAdapter:adapter,maxChecks:1,clock:()=>now+1000}).collect(q);
  assert.deepEqual(calls,["MintA","MintA"]);
 });
+
+test("live discovery admission rejects unqualified chain aliases but preserves historical receipts",()=>{
+ const q=next(result(job()),2,40).job;
+ const make=chain_id=>result(q,{assessment:"DISCOVERY_LEAD",discoveries:[{asset_id:chain_id+":MintB",chain_id,contract_address:"MintB",pool_address:null,thesis:"fixture identity",research:[evidence("SUPPORTED",50)]}],s:60});
+ for(const alias of ["solana","base","bsc","ethereum","eip155:base","eip155:08453","eip155:0"]){
+  const f=make(alias);
+  assert.equal(validateResearchResultV2(q,f.r,f.eventReceipt,now+61000).valid,true);
+  const strict=validateResearchResultV2(q,f.r,f.eventReceipt,now+61000,{requireCanonicalDiscovery:true});
+  assert.equal(strict.valid,false);assert.ok(strict.errors.includes("DISCOVERY_CHAIN_ID_NONCANONICAL"));
+ }
+ for(const canonical of ["solana:mainnet-beta","eip155:8453","eip155:4663","sui:mainnet","future-chain:mainnet"]){
+  const f=make(canonical);
+  assert.deepEqual(validateResearchResultV2(q,f.r,f.eventReceipt,now+61000,{requireCanonicalDiscovery:true}),{valid:true,errors:[]});
+ }
+});
+test("coordinator rejects new discovery with alias rather than dispatching a bad next job",()=>cycleFixture(async dir=>{
+ let ms=now,n=1;const channels=Object.fromEntries(ROLES.map(r=>[r,fakeV2(r)]));
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels,clock:()=>ms,uuid:()=>run(++n)});
+ let s=await c.tick({initialJob:job()});ms=now+20000;channels["dot-1"].finish(s,"EARLY_MOMENTUM",20);
+ s=await c.tick();ms=now+21000;s=await c.tick();assert.equal(s.job.dot_id,"dot-2");
+ ms=now+40000;channels["dot-2"].finish(s,"DISCOVERY_LEAD",40,[{asset_id:"solana:MintB",chain_id:"solana",contract_address:"MintB",pool_address:null,thesis:"fixture alias",research:[evidence("SUPPORTED",35)]}]);
+ s=await c.tick();assert.equal(s.phase,"REJECTED");assert.ok(s.errors.includes("DISCOVERY_CHAIN_ID_NONCANONICAL"));assert.equal(channels["dot-3"].posts,0);assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
+}));

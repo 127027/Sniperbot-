@@ -117,7 +117,7 @@ function riskOK(r){
  return keys(r,["holder_coverage","sellability","contract_rights","executable_quote"])&&Object.values(r).every(v=>["UNKNOWN","ADVERSE","REVIEW_REQUIRED"].includes(v));
 }
 const resKeys=["schema_version","mode","purpose","no_trade","dot_id","run_id","cycle_id","input_commit","input_blob","source_comment_id","generated_at","run_status","results","discoveries","self_report"];
-export function validateResearchResultV2(q,r,receipt,now=Date.now()){
+export function validateResearchResultV2(q,r,receipt,now=Date.now(),{requireCanonicalDiscovery=false}={}){
  const v=validateResearchJobV2(q);if(!v.valid)return v;
  if(!keys(r,resKeys))return report(["RESULT_FIELDS_INVALID"]);
  const e=[];
@@ -152,6 +152,10 @@ export function validateResearchResultV2(q,r,receipt,now=Date.now()){
  if(!["dot-2","dot-3"].includes(q.dot_id)&&r.discoveries.length)e.push("ROLE_DISCOVERY_FORBIDDEN");
  for(const d of r.discoveries){
   if(!keys(d,["asset_id","chain_id","contract_address","pool_address","thesis","research"])||!assetOK(d)||assets.has(d.asset_id)||newIds.has(d.asset_id)||!(d.pool_address===null||str(d.pool_address))||!str(d.thesis)||!Array.isArray(d.research)||d.research.length<1||d.research.length>3){e.push("DISCOVERY_INVALID");continue;}
+  // New live admissions must use a qualified chain namespace. Historical
+  // immutable V2 receipts remain readable; never reinterpret an old asset ID.
+  if(requireCanonicalDiscovery&&!/^[a-z0-9][a-z0-9_-]*:[a-z0-9][a-z0-9_-]*$/.test(d.chain_id))e.push("DISCOVERY_CHAIN_ID_NONCANONICAL");
+  if(requireCanonicalDiscovery&&d.chain_id.startsWith("eip155:")&&!/^eip155:[1-9][0-9]*$/.test(d.chain_id))e.push("DISCOVERY_CHAIN_ID_NONCANONICAL");
   newIds.add(d.asset_id);researchAttempts+=d.research.length;
   check(e,d.research.every(z=>checkEvidence(z,q,r))&&d.research.some(z=>z.status==="SUPPORTED")&&!d.research.some(z=>z.status==="CONFLICT"),"DISCOVERY_EVIDENCE_INVALID");
  }
