@@ -264,7 +264,7 @@ test("risk quota prioritizes a fresh matching pool over alphabetical stale disco
 
 test("live discovery admission rejects unqualified chain aliases but preserves historical receipts",()=>{
  const q=next(result(job()),2,40).job;
- const make=chain_id=>result(q,{assessment:"DISCOVERY_LEAD",discoveries:[{asset_id:chain_id+":MintB",chain_id,contract_address:"MintB",pool_address:null,thesis:"fixture identity",research:[evidence("SUPPORTED",50)]}],s:60});
+ const make=chain_id=>{const address=chain_id.startsWith("eip155:")?"0x000000000000000000000000000000000000000b":"MintB";return result(q,{assessment:"DISCOVERY_LEAD",discoveries:[{asset_id:chain_id+":"+address,chain_id,contract_address:address,pool_address:null,thesis:"fixture identity",research:[evidence("SUPPORTED",50)]}],s:60});};
  for(const alias of ["solana","base","bsc","ethereum","eip155:base","eip155:08453","eip155:0"]){
   const f=make(alias);
   assert.equal(validateResearchResultV2(q,f.r,f.eventReceipt,now+61000).valid,true);
