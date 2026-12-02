@@ -68,6 +68,7 @@ export class ResearchCoordinatorV2{
    if(s.phase==="ROLE_NOT_CONNECTED")s=await this.#patch(s,{phase:"PREPARED",reason:null});
    if(s.phase==="PREPARED"){
     await this.#verifyCompleted(s);await tr.assertReady();await tr.assertAncestor(q.catalog.commit);
+    if(this.dispatchMode==="POLL")await tr.verifyCatalogReference(q.catalog);
     if(this.enricher&&ROLES.indexOf(q.dot_id)>=2&&!s.enrichment){
      const enriched=await this.enricher.enrich(q);q=enriched.job;
      s=await this.#patch(s,{job:q,enrichment:enriched.report});

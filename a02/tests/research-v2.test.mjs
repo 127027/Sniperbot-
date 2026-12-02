@@ -87,7 +87,7 @@ async function cycleFixture(fn){
  try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}
 }
 function fakeV2(role){
- return {role,posts:0,files:new Map(),comment:null,output:null,async assertReady(){},async assertAncestor(){},
+ return {role,posts:0,files:new Map(),comment:null,output:null,async assertReady(){},async assertAncestor(){},async verifyCatalogReference(ref){return ref;},
  async publishRequest(runId,content){const q=JSON.parse(content),f={path:jobPathV2(role,runId),commit:hash,blob:blobShaV2(content),content};this.files.set(f.path,f);this.q=q;return f;},
  async verifyRequest(runId,commit,blob,content){const f=this.files.get(jobPathV2(role,runId));assert.equal(f.commit,commit);assert.equal(f.blob,blob);assert.equal(f.content,content);return f;},
  async readReference(ref,kind){const f=this.files.get(ref.path);assert.equal(ref.blob,f.blob);assert.equal(ref.commit,f.commit);return f;},
@@ -311,3 +311,11 @@ test("a conflicting retained timestamp cannot overwrite pinned observation",()=>
  const c=b.job.candidates[0],p=c.source_series.find(s=>s.provider_id==="dexscreener").points.find(p=>p.observed_at===t(-90));
  assert.equal(p.price_usd,1);assert.ok(c.missing_fields.includes("LOCAL_HISTORY_CONFLICT:dexscreener"));
 });
+
+ test("poll dispatch fails closed on laptop catalog verification before creating request",()=>cycleFixture(async dir=>{
+ const tr=fakeV2("dot-1");tr.verifyCatalogReference=async()=>{throw Error("CATALOG_REFERENCE_COUNT_MISMATCH");};
+ const c=new ResearchCoordinatorV2({dataDir:dir,channels:{"dot-1":tr},clock:()=>now,dispatchMode:"POLL"});
+ const q=buildInitialResearchJobV2({...initialFixture(),dispatchMode:"POLL"}).job;
+ await assert.rejects(c.tick({initialJob:q}),/CATALOG_REFERENCE_COUNT_MISMATCH/);
+ assert.equal(tr.posts,0);assert.equal(tr.files.size,0);
+ }));

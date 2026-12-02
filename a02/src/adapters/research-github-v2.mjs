@@ -1,6 +1,6 @@
 // Staged V2 research transport, no canonical signal or portfolio writes.
 import {createHash} from "node:crypto";
-import {expandCatalogFile,CatalogBlobCache} from "./catalog-shards.mjs";
+import {expandCatalogFile,CatalogBlobCache,parseCatalogManifest,readVerifiedCatalogFile} from "./catalog-shards.mjs";
 import {ROLES,jobPathV2,parseEventV2,validateResearchJobV2} from "../contracts/research-v2.mjs";
 const ROOT="https://api.github.com/repos/127027/Sniperbot-";
 const SHA=/^[a-f0-9]{40}$/;
@@ -68,6 +68,16 @@ export class ResearchGitHubTransportV2{
   const file=await this.#read("portfolio/holdings.json",commit);
   if(!file)throw error("HOLDINGS_MISSING");
   return file;
+ }
+ async verifyCatalogReference(ref){
+  if(!ref||!Number.isSafeInteger(ref.total_candidates)||ref.total_candidates<0)throw error("CATALOG_REFERENCE_INVALID");
+  await this.assertAncestor(ref.commit);
+  const f=await this.#read("catalog/candidates.json",ref.commit);
+  if(!f||f.blob!==ref.blob)throw error("CATALOG_REFERENCE_MISMATCH");
+  const m=parseCatalogManifest(f.content);
+  const count=m?m.total_candidates:readVerifiedCatalogFile(f).candidates.length;
+  if(count!==ref.total_candidates)throw error("CATALOG_REFERENCE_COUNT_MISMATCH");
+  return {commit:f.commit,blob:f.blob,total_candidates:count};
  }
  async publishRequest(runId,content){
   const path=jobPathV2(this.role,runId),blob=gitBlobSha(content);
