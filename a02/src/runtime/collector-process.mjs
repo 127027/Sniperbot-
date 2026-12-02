@@ -21,9 +21,15 @@ const providerRegistry=new MarketProviderRegistry();
 providerRegistry.register(new DexScreenerProvider({rateLimiter,maxTracked:config.runtime?.dexscreener_tracked_per_run??60}));
 providerRegistry.register(new GeckoTerminalProvider({rateLimiter,maxTracked:config.runtime?.geckoterminal_tracked_per_run??3}));
 const chainRegistry=new ChainRegistry();
+const totalTokenChecks=config.helius?.token_checks_per_hour??12;
+const reserve=config.helius?.research_reserved_token_checks_per_hour??4;
+if(!Number.isSafeInteger(totalTokenChecks)||totalTokenChecks<1||!Number.isSafeInteger(reserve)||reserve<0)throw Error("HELIUS_QUOTA_CONFIG_INVALID");
+// Same shared on-disk limiter key: collector cannot consume the reserved slots.
+const collectorTokenChecks=Math.max(0,totalTokenChecks-reserve);
+const collectorConfig={...config,runtime:{...config.runtime,chain_checks_per_run:collectorTokenChecks===0?0:config.runtime?.chain_checks_per_run??1}};
 chainRegistry.register(new HeliusSolanaAdapter({apiKey:process.env[config.helius?.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,
- requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:config.helius?.token_checks_per_hour??12,maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
-const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport({catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")}),dataDir,config,opportunityRefresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})});
+ requestsPerMinute:config.helius?.requests_per_minute??60,tokenChecksPerHour:Math.max(1,collectorTokenChecks),maxHolderPages:config.helius?.max_holder_pages??3,pageSize:config.helius?.holder_page_size??1000}));
+const collector=new MarketCollector({providerRegistry,chainRegistry,transport:new GitHubDataTransport({catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")}),dataDir,config:collectorConfig,opportunityRefresher:new TargetedMarketRefresh({rateLimiter,maxTargets:3})});
 const interval=(config.runtime?.collector_interval_seconds??60)*1000;
 const timestamp=()=>new Date().toISOString();
 let stop=false;

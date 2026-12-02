@@ -1,5 +1,7 @@
 // Bounded local evidence for research only; no positive safety verdict.
 import {makeAssetId} from "../core/index.mjs";
+import {opportunityPriority} from "../core/opportunity-priority.mjs";
+import {qualifiesForTargetedResearch} from "../core/research-capacity.mjs";
 const pct=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=100;
 const uint=x=>typeof x==="string"&&/^\d{1,100}$/.test(x);
 const iso=x=>new Date(x).toISOString();
@@ -17,7 +19,12 @@ export class LocalRiskEvidenceV2{
  }
  async collect(job){
   if(job?.dot_id!=="dot-4"||!Array.isArray(job.candidates)||job.candidates.length>12)throw Error("RISK_JOB_INVALID");
-  const ranked=[...job.candidates].sort((a,b)=>Number(job.open_asset_ids.includes(b.asset_id))-Number(job.open_asset_ids.includes(a.asset_id))||a.asset_id.localeCompare(b.asset_id));
+  const now=this.clock(),rank=c=>{
+   const market_history=c.source_series.flatMap(s=>s.points);
+   const usable=market_history.filter(p=>p.chain_id===c.chain_id&&p.contract_address===c.contract_address&&c.pool_address&&p.pool_address===c.pool_address&&fresh(p.observed_at,now)&&now-at(p.observed_at)<=120000&&at(p.received_at)<=now&&qualifiesForTargetedResearch(p.liquidity_usd));
+   return {c,open:job.open_asset_ids.includes(c.asset_id),fresh:usable.length>0,score:opportunityPriority({...c,market_history},now).score,liquidity:Math.max(0,...usable.map(p=>p.liquidity_usd))};
+  };
+  const ranked=job.candidates.map(rank).sort((a,b)=>Number(b.open)-Number(a.open)||Number(b.fresh)-Number(a.fresh)||b.score-a.score||b.liquidity-a.liquidity||a.c.asset_id.localeCompare(b.c.asset_id)).map(x=>x.c);
   let n=0;const items=[];
   for(const c of ranked){
    if(makeAssetId(c.chain_id,c.contract_address)!==c.asset_id)throw Error("RISK_ASSET_INVALID");

@@ -252,3 +252,12 @@ test("V2 initial job pins the real sharded manifest blob, not a synthetic flat c
  const built=buildInitialResearchJobV2({...o,catalogFile:file});
  assert.equal(built.job.catalog.blob,file.blob);assert.equal(built.job.catalog.total_candidates,c.candidates.length);
 });
+
+test("risk quota prioritizes a fresh matching pool over alphabetical stale discovery",async()=>{
+ const q=dot4Job(),good=q.candidates[0];
+ good.source_series=good.source_series.map(s=>({...s,points:s.points.map(p=>({...p,observed_at:t(0),received_at:t(0),liquidity_usd:50000}))}));
+ q.candidates.unshift({asset_id:"solana:mainnet-beta:AAA",chain_id:"solana:mainnet-beta",contract_address:"AAA",identity_status:"UNCONFIRMED",origin:"DOT2_DISCOVERY",pool_address:null,source_series:[],missing_fields:["LOCAL_MARKET_EVIDENCE_REQUIRED"]});
+ const calls=[],adapter={async getTokenInfo(m){calls.push(m);return {status:"UNAVAILABLE"};},async getHolders(m){calls.push(m);return {status:"UNAVAILABLE"};}};
+ await new LocalRiskEvidenceV2({solanaAdapter:adapter,maxChecks:1,clock:()=>now+1000}).collect(q);
+ assert.deepEqual(calls,["MintA","MintA"]);
+});
