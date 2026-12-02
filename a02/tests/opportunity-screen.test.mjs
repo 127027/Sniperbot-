@@ -59,3 +59,17 @@ test("catalog external verification preserved; technical verification not extern
  assert.equal(s.rows[0].identity_status,"EXTERNALLY_VERIFIED");assert.ok(!s.rows[0].gaps.includes("IDENTITY_UNCONFIRMED"));
  assert.ok(s.rows[1].gaps.includes("EXTERNAL_IDENTITY_UNCONFIRMED"));
 });
+
+test("a fresh one-point second provider does not erase a same-pool demand lead",()=>{
+ const a=lead("A");a.market_history.push(point("A",-5,1,1,1.05,"geckoterminal","pool-a"));
+ const s=screenOpportunityCatalog(cat(a),{nowMs:now});assert.equal(s.rows[0].lane,"DEMAND_LEAD");assert.equal(s.rows[0].priority_source_id,"dexscreener");assert.equal(s.rows[0].source_count,2);
+});
+test("stale or different-pool lead is not borrowed for current pool priority",()=>{
+ const a=lead("A");a.market_history.push(point("A",-5,1,1,1,"geckoterminal","pool-b"));
+ const b=c("B",[point("B",-500,10,2),point("B",-310,100,20,1.02),point("B",-5,1,1,1.02,"geckoterminal","pool-a")]);
+ const s=screenOpportunityCatalog(cat(a,b),{nowMs:now});assert.ok(s.rows.every(r=>r.lane!=="DEMAND_LEAD"));
+});
+test("zero-to-positive flags survive the screening report",()=>{
+ const a=c("Z",[point("Z",-180,0,0),point("Z",-90,0,0),point("Z",-5,200,20,1.02)]);
+ const r=screenOpportunityCatalog(cat(a),{nowMs:now}).rows[0];assert.equal(r.priority_features.volume_zero_to_positive,true);assert.equal(r.priority_features.buys_zero_to_positive,true);assert.equal(r.priority_features.volume_change_percent,null);
+});

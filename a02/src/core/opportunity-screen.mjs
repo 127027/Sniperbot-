@@ -35,7 +35,7 @@ export function screenOpportunityCatalog(catalog,{nowMs=Date.now(),freshSeconds=
  for(const c of catalog.candidates){
   if(!c||typeof c.asset_id!=="string"||seen.has(c.asset_id)||makeAssetId(c.chain_id,c.contract_address)!==c.asset_id)throw Error("SCREEN_IDENTITY_INVALID");
   seen.add(c.asset_id);const p=usable(c,nowMs),last=p.at(-1),age=last?(nowMs-Date.parse(last.observed_at))/1000:null;
-  const priority=opportunityPriority({...c,market_history:p},nowMs);
+  const priority=opportunityPriority({...c,market_history:p},nowMs,freshSeconds);
   const fresh=last!==undefined&&age>=0&&age<=freshSeconds;
   const series=last?.pool_address?sourceSeries(p,last.pool_address,nowMs,freshSeconds*1000):[];
   const freshSources=series.filter(s=>s.fresh);
@@ -63,7 +63,7 @@ export function screenOpportunityCatalog(catalog,{nowMs=Date.now(),freshSeconds=
     lane="EARLY_EXPLORATION";score=1;
    }else lane="ROTATION";
   }
-  const row={asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,lane,score,reason:priority.reason,latest_observed_at:last?.observed_at??null,age_seconds:age,pool_address:last?.pool_address??null,liquidity_usd:last?.liquidity_usd??null,identity_status:catalogIdentity(c.identity_status),source_count:freshSources.length,source_ids:freshSources.map(s=>s.source_id),point_count:sameSeries.length,first_discovered_at:c.first_discovered_at??null,gaps,priority_features:Object.fromEntries(Object.entries(priority).filter(([k])=>k.endsWith("_percent")))};
+  const row={asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,lane,score,reason:priority.reason,latest_observed_at:last?.observed_at??null,age_seconds:age,pool_address:last?.pool_address??null,liquidity_usd:last?.liquidity_usd??null,identity_status:catalogIdentity(c.identity_status),source_count:freshSources.length,source_ids:freshSources.map(s=>s.source_id),point_count:sameSeries.length,first_discovered_at:c.first_discovered_at??null,gaps,priority_source_id:priority.source_id??null,priority_features:Object.fromEntries(Object.entries(priority).filter(([k])=>k.endsWith("_percent")||k.endsWith("_zero_to_positive")))};
   rows.push(row);
   const chain=chains[c.chain_id]??={total:0,fresh:0,demand_leads:0,exploration_leads:0,refresh_required:0,thin_pool_watch:0};
   chain.total++;if(fresh)chain.fresh++;if(lane==="DEMAND_LEAD")chain.demand_leads++;if(lane==="EARLY_EXPLORATION")chain.exploration_leads++;if(lane==="REFRESH_REQUIRED")chain.refresh_required++;if(lane==="THIN_POOL_WATCH")chain.thin_pool_watch++;
