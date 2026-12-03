@@ -18,6 +18,9 @@ export class LocalPaperRuntime{
   if(typeof dataDir!=="string"||!evidence||!Number.isInteger(maxChecks)||maxChecks<1||maxChecks>10)throw Error("PAPER_RUNTIME_CONFIG_INVALID");
   this.dataDir=dataDir;this.evidence=evidence;this.clock=clock;this.maxChecks=maxChecks;
  }
+ async initialize(){
+  return withFileLock(path.join(this.dataDir,"locks","eur-paper-runtime.lock"),async()=>{const old=await readPaperState(this.dataDir);if(old)return old;const s={...freshState(),updated_at:iso(this.clock())};await writeJsonAtomic(paperStatePath(this.dataDir),s);return s;});
+ }
  async processVerifiedReport(report){
   if(report?.schema_version!=="a02.paper-decision-report.v1"||report.mode!=="PAPER_ONLY"||report.no_trade!==true||typeof report.cycle_id!=="string"||!report.cycle_id)throw Error("PAPER_REPORT_INVALID");
   return withFileLock(path.join(this.dataDir,"locks","eur-paper-runtime.lock"),async()=>{

@@ -33,6 +33,7 @@ const h=defaults.helius??{};
 const solanaAdapter=new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000});
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter,maxChecks:2});
 const paperRuntime=poll?new LocalPaperRuntime({dataDir,evidence:new PaperQuoteEvidence({rateLimiter,solanaAdapter}),maxChecks:2}):null;
+if(paperRuntime)await paperRuntime.initialize();
 const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,paperRuntime,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
 const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
