@@ -117,8 +117,14 @@ export class MarketCollector{
   await this.initialize();this.chainChecksThisRun=0;
   const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();this.chainQuotaEvents=[];
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
-  const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
-  const catalog=JSON.parse(remote.content);validateCatalog(catalog);
+  // A GitHub read failure must not stop local discovery or market sampling.
+  // Without a verified remote base, never publish or dispatch from this pass.
+  let remote=null,remoteReadError=null;
+  let catalog={schema_version:"1.0.0",generated_at:startedAt,mode:"PAPER_ONLY",candidates:[]};
+  try{
+   const file=await this.transport.readFile(CATALOG_PATH);if(!file)throw Error("CANDIDATE_CATALOG_MISSING");
+   const parsed=JSON.parse(file.content);validateCatalog(parsed);remote=file;catalog=parsed;
+  }catch(error){remoteReadError={code:error?.code??"CATALOG_READ_FAILED",message:error?.message??"CATALOG_READ_FAILED",http_status:error?.status??null};}
   const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
   // The old collector restarted from the last successful GitHub snapshot after
   // every failed upload. Recover all still-local identities and observations.
@@ -130,7 +136,7 @@ export class MarketCollector{
   const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
   const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
   // Archive the pre-migration snapshots locally once; old Git commits are retained.
-  if(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
+  if(remote&&typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
    const archivePath=path.join(this.dataDir,"catalog","migration","legacy-"+remote.blobSha+".json");
    if(!(await exists(archivePath)))await writeJsonAtomic(archivePath,catalog);
    if(local){const localArchive=path.join(this.dataDir,"catalog","migration","pre-shard-local.json");if(!(await exists(localArchive)))await writeJsonAtomic(localArchive,local);}
@@ -223,14 +229,14 @@ export class MarketCollector{
    localMarketShadow={status:"ERROR",generated_at:nowIso(this.clock),reason:error?.code??error?.message??"SHADOW_FAILED",no_trade:true};
    await writeJsonAtomic(shadowPath,{schema_version:"a02.local-market-shadow.v1",mode:"PAPER_ONLY",trade_status:"BLOCKED_RESEARCH_PILOT",...localMarketShadow,leads:[]}).catch(()=>{});
   }
-  let publication=null,publicationError=null;
-  if(accepted||trackingUpdates||recoveredDiff||(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
+  let publication=null,publicationError=remoteReadError;
+  if(accepted||trackingUpdates||recoveredDiff||(remote&&typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
    // Compact JSON preserves every field while reducing the API payload.
    const content=JSON.stringify(output)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
    this.recoveredIndex=true;
-   try{
+   if(remote)try{
     publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>typeof this.transport.writeCatalog==="function"?this.transport.writeCatalog(content,{message:"Update A02 candidate catalog shards from market collector",expectedBlobSha:remote.blobSha}):this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
    }catch(error){
     publicationError={code:error?.code??"CATALOG_PUBLICATION_FAILED",message:error?.message??"CATALOG_PUBLICATION_FAILED",http_status:error?.status??null,details:error?.details??null,content_bytes:Buffer.byteLength(content,"utf8")};
@@ -264,7 +270,7 @@ export class MarketCollector{
      // already present in the last readable GitHub catalog. Unpublished
      // discoveries remain in the local snapshot/journal, not in Dot inputs.
      const remoteIds=new Set(catalog.candidates.map(c=>c.asset_id));
-     const excluded=publicationError?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
+     const excluded=publicationError&&remote?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
      const chosen=selectResearchRefreshBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt,excluded,previousFocus:rotation.focus??[],nowMs:Date.parse(screen.generated_at)});
      for(const id of chosen.selected)lastAttempt[id]=nowIso(this.clock);
      await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt,focus:chosen.focus});
@@ -275,8 +281,8 @@ export class MarketCollector{
      let retained;
      try{retained=await persistTargetedHistory(this.dataDir,refreshed,targets,Date.parse(nowIso(this.clock)));}
      catch(error){retained={status:"ERROR",reason:error?.code??error?.message??"TARGET_HISTORY_WRITE_FAILED"};}
-     await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen});
-     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts,retained_history:retained};
+     await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen,...(!remote?{dispatch_status:"LOCAL_ONLY"}:{})});
+     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts,retained_history:retained,...(!remote?{dispatch_status:"LOCAL_ONLY"}:{})};
     }catch(error){
      const failed={mode:"PAPER_ONLY",no_trade:true,status:"ERROR",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",reason:error?.code??"REFRESH_FAILED",candidates:[]};
      await writeJsonAtomic(livePath,failed);
@@ -305,7 +311,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
-   discovery_intake:discoveryIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   discovery_intake:discoveryIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 
