@@ -23,7 +23,7 @@ function quoteOK(q,s,n){
  return match(q,s)&&q.source_kind==="LAPTOP_VERIFIED_QUOTE"&&q.status==="QUOTED_NOT_EXECUTED"&&q.signal_id===s.signal_id&&str(q.evidence_id)&&str(q.fx_evidence_id)&&recent(q.retrieved_at,n,EUR_PAPER_POLICY.max_quote_age_ms)&&at(q.retrieved_at)>=at(s.generated_at)&&raw(q.quantity_raw)&&int(q.net_exit_cents);
 }
 function riskOK(r,s,n){
- return match(r,s)&&r.source_kind==="LAPTOP_VERIFIED_RISK"&&r.signal_id===s.signal_id&&str(r.evidence_id)&&recent(r.checked_at,n,EUR_PAPER_POLICY.max_risk_age_ms)&&at(r.checked_at)>=at(s.generated_at)&&keys.every(k=>r[k]==="VERIFIED");
+ return match(r,s)&&r.source_kind==="LAPTOP_VERIFIED_RISK"&&r.signal_id===s.signal_id&&str(r.evidence_id)&&recent(r.checked_at,n,EUR_PAPER_POLICY.max_risk_age_ms)&&at(r.checked_at)>=at(s.generated_at)&&(keys.every(k=>r[k]==="VERIFIED")||r.scope==="CLASSIC_SPL_EXACT_POOL_QUOTE_ONLY"&&r.holder_coverage==="VERIFIED"&&r.contract_rights==="VERIFIED"&&r.sellability==="QUOTED_NOT_EXECUTED"&&r.executable_quote==="PAPER_ROUTE_QUOTED");
 }
 // This function is deliberately not called by the V2 pilot. Enabling it
 // requires independently implemented local proof adapters and runtime acceptance.
@@ -40,7 +40,7 @@ export function simulateVerifiedPaperSignal(ledger,{signal,quote,risk},nowMs=Dat
  if(signal.action==="BUY"){
   if(pos)return reject("ALREADY_OPEN");
   if(!Number.isInteger(signal.rank)||signal.rank<1||signal.rank>10)return reject("BUY_RANK_INVALID");
-  if(!riskOK(risk,signal,nowMs))return reject("VERIFIED_LOCAL_RISK_REQUIRED");
+  if(!riskOK(risk,signal,nowMs)||risk.scope&&risk.scope!==quote.scope)return reject("VERIFIED_LOCAL_RISK_REQUIRED");
   if(quote.entry_total_cents!==p.stake_cents||quote.net_exit_cents>p.stake_cents*2||Math.max(0,p.stake_cents-quote.net_exit_cents)*10000>p.stake_cents*p.max_roundtrip_cost_bps)return reject("ROUNDTRIP_COST_OR_BUDGET_INVALID");
   if(cash<p.stake_cents||positions.length>=p.max_positions)return reject("PORTFOLIO_LIMIT");
   if(ledger.events.filter(e=>e.action==="BUY"&&at(e.simulated_at)>nowMs-3600000).length>=p.max_entries_per_hour)return reject("HOURLY_ENTRY_LIMIT");
