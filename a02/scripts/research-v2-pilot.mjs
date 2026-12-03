@@ -14,6 +14,8 @@ import {TargetedMarketRefresh} from "../src/adapters/targeted-market-refresh.mjs
 import {SourceRateLimiter} from "../src/adapters/source-rate-limiter.mjs";
 import {HeliusSolanaAdapter} from "../src/adapters/helius-solana-adapter.mjs";
 import {LocalRiskEvidenceV2} from "../src/runtime/local-risk-v2.mjs";
+import {PaperQuoteEvidence} from "../src/adapters/paper-quote-evidence.mjs";
+import {LocalPaperRuntime,readPaperState} from "../src/runtime/local-paper-runtime.mjs";
 import {pollRestartPolicy} from "../src/runtime/poll-restart-policy.mjs";
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/research-v2-pilot.mjs --run [--through-dot3 | --poll] [--next | --continuous]\nPAPER_ONLY. Default legacy Work mode; --poll uses ordinary scheduled ChatGPT mailbox tasks on PRs 105–109, no Work webhook. One bounded cycle by default, no orders. --next archives a terminal/expired disconnected cycle. --poll --continuous repeats only after a terminal cycle, with at least 60 seconds backoff.");process.exit(0);}
@@ -28,8 +30,10 @@ const channels=Object.fromEntries(Object.entries(config.channels).filter(([role]
 const rateLimiter=new SourceRateLimiter({dataDir});
 const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};
-const riskCollector=new LocalRiskEvidenceV2({solanaAdapter:new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000}),maxChecks:2});
-const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,dispatchMode});
+const solanaAdapter=new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000});
+const riskCollector=new LocalRiskEvidenceV2({solanaAdapter,maxChecks:2});
+const paperRuntime=poll?new LocalPaperRuntime({dataDir,evidence:new PaperQuoteEvidence({rateLimiter,solanaAdapter}),maxChecks:2}):null;
+const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,paperRuntime,dispatchMode});
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
 const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
 let stop=false;const beat=workerLifecycle(()=>{stop=true;});
@@ -42,7 +46,13 @@ while(!stop&&Date.now()<deadline){
   if(nextCycle||!saved){
    for(const tr of Object.values(channels))await tr.assertReady();
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
-   const evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
+   let evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
+   const localPaper=paperRuntime?await readPaperState(dataDir):null,localPositions=localPaper?.ledger.positions??[];
+   if(localPositions.length&&evidence?.dispatch_status==="NOT_DISPATCHED"&&["SUCCESS","PARTIAL"].includes(evidence.status)){
+    const targets=localPositions.map(({asset_id,chain_id,contract_address,pool_address})=>({asset_id,chain_id,contract_address,pool_address}));
+    const refreshed=await new TargetedMarketRefresh({rateLimiter,maxTargets:10}).refresh(targets);
+    const ids=new Set(targets.map(x=>x.asset_id));evidence={...evidence,candidates:[...refreshed.candidates,...evidence.candidates.filter(x=>!ids.has(x.asset_id))].slice(0,10)};
+   }
    const localTargetedHistory=new Map(),nowMs=Date.now();
    if(Array.isArray(evidence?.candidates)&&evidence.candidates.length<=10){
     for(const c of evidence.candidates){
@@ -50,7 +60,7 @@ while(!stop&&Date.now()<deadline){
      catch(error){console.warn(JSON.stringify({phase:"TARGET_HISTORY_UNAVAILABLE",asset_id:c?.asset_id??null,reason:error?.code??error?.message??"READ_FAILED"}));}
     }
    }
-   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory,dispatchMode,nowMs}).job;
+   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory,localPaperAssetIds:localPositions.map(x=>x.asset_id),dispatchMode,nowMs}).job;
   }
   if(nextCycle)attemptedNextCycleId=initialJob?.cycle_id??null;
   const s=await coordinator.tick({initialJob,nextCycle});nextCycle=false;

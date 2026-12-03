@@ -5,6 +5,7 @@ import {readJsonl} from "../storage/index.mjs";
 import {parseUtc,inspectClock} from "../core/index.mjs";
 import {validateCandidate} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
+import {paperDashboard} from "./local-paper-runtime.mjs";
 import {paperDecisionStatus} from "../core/paper-decision-report.mjs";
 
 const DATA_PATHS={
@@ -88,7 +89,7 @@ export class DashboardService{
   const rejected=[];
   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
   for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
-  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState]=await Promise.all([
+  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState,localPaperState]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),
    readJsonl(path.join(this.dataDir,"journal","discovery.jsonl")).catch(()=>[]),
@@ -96,7 +97,8 @@ export class DashboardService{
    this.#codeVersion(),
    this.#localJson("coordination/dot1-pilot.json"),
    this.#localJson("coordination/research-v2-state.json"),
-   this.#localJson("coordination/research-poll-v2-state.json")
+   this.#localJson("coordination/research-poll-v2-state.json"),
+   this.#localJson("portfolio/eur-paper-runtime.json")
   ]);
   const researchState=pollResearchState??legacyResearchState;
   const system={
@@ -121,7 +123,7 @@ export class DashboardService{
   const processAge=x=>Number.isFinite(Date.parse(x?.generated_at))?Math.round((nowMs-Date.parse(x.generated_at))/1000):null;
   system.collector_snapshot_age_seconds=processAge(collectorStatus);
   system.engine_snapshot_age_seconds=processAge(engineStatus);
-  const state={pilot,research,paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
+  const state={pilot,research,local_paper:paperDashboard(localPaperState,nowMs),paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
    runtime:{collector:collectorStatus,engine:engineStatus}};
   this.cache=state;this.cacheAt=nowMs;
   return JSON.parse(JSON.stringify(state));

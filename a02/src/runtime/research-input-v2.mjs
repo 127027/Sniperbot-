@@ -19,7 +19,7 @@ function readPinned(f){
 function validPoint(p,c,pool,provider,now){
  return p&&validateMarketPoint(p).length===0&&p.chain_id===c.chain_id&&p.contract_address===c.contract_address&&p.pool_address===pool&&p.source_id===provider&&at(p.received_at)<=now;
 }
-export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory=new Map(),nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
+export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory=new Map(),localPaperAssetIds=[],nowMs=Date.now(),runId=randomUUID(),cycleId=randomUUID(),dispatchMode="WORK"}){
  if(!["WORK","POLL"].includes(dispatchMode))fail("DISPATCH_MODE_INVALID");
  if(!sha(catalogFile?.commit))fail("PINNED_INPUT_INVALID");
  const catalog=readVerifiedCatalogFile(catalogFile),holdings=readPinned(holdingsFile);
@@ -60,7 +60,8 @@ export function buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,loc
   candidates.push({asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,identity_status:catalogIdentity(c.identity_status),origin:"LAPTOP",pool_address:pool,source_series:series,missing_fields:[...new Set(missing)]});
  }
  if(!candidates.length)fail("NO_FRESH_MATCHED_CANDIDATES");
- const open=[];
+ if(!Array.isArray(localPaperAssetIds)||localPaperAssetIds.length>10||localPaperAssetIds.some(x=>typeof x!=="string"||!x))fail("LOCAL_PAPER_HOLDINGS_INVALID");
+ const open=[...localPaperAssetIds];
  for(const p of holdings.positions){
   if(!p||!["OPEN","CLOSED"].includes(p.status))fail("HOLDING_INVALID");
   if(p.status==="OPEN")open.push(makeAssetId(p.chain_id,p.contract_address));
