@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {writeJsonAtomic} from "../storage/index.mjs";
 import {GitHubDataTransport} from "../adapters/github-data-transport.mjs";
+import {recordHourlyPaperStatus} from "./paper-hourly.mjs";
 import {PaperEngine} from "./index.mjs";
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +34,7 @@ console.log(JSON.stringify({process:"engine",status:"STARTING",mode:"PAPER_ONLY"
 while(!stop){
  beat("CHECKING");
  try{
+  try{await recordHourlyPaperStatus(dataDir);}catch(error){console.warn(JSON.stringify({process:"paper-hourly",status:"ERROR",reason:error?.code??"HOURLY_WRITE_FAILED"}));}
   const result=await engine.runOnce();
   console.log(JSON.stringify(result));
   beat(result.status??"PASS",result.last_error?.code??result.reason??null);

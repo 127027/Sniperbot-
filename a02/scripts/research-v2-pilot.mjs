@@ -48,7 +48,7 @@ while(!stop&&Date.now()<deadline){
    const catalogFile=await channels["dot-1"].catalog(),holdingsFile=await channels["dot-1"].holdings(catalogFile.commit);
    let evidence=await readJson(path.join(dataDir,"opportunities","live-evidence.json"),null);
    const localPaper=paperRuntime?await readPaperState(dataDir):null,localPositions=localPaper?.ledger.positions??[];
-   if(localPositions.length&&evidence?.dispatch_status==="NOT_DISPATCHED"&&["SUCCESS","PARTIAL"].includes(evidence.status)){
+   if(localPositions.length&&evidence?.dispatch_status==="NOT_DISPATCHED"&&["SUCCESS","PARTIAL"].includes(evidence.status)&&Array.isArray(evidence.candidates)){
     const targets=localPositions.map(({asset_id,chain_id,contract_address,pool_address})=>({asset_id,chain_id,contract_address,pool_address}));
     const refreshed=await new TargetedMarketRefresh({rateLimiter,maxTargets:10}).refresh(targets);
     const ids=new Set(targets.map(x=>x.asset_id));evidence={...evidence,candidates:[...refreshed.candidates,...evidence.candidates.filter(x=>!ids.has(x.asset_id))].slice(0,10)};
