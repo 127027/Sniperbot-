@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {blobShaV2,validateResearchJobV2,validateResearchResultV2} from "../src/contracts/research-v2.mjs";
 
-const prompt=await readFile(new URL("../prompts/dot-1-poll-v2-p14.md",import.meta.url),"utf8");
+const prompt=(await readFile(new URL("../prompts/dot-1-poll-v2-p14.md",import.meta.url),"utf8")).replace(/\r\n/g,"\n");
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 function block(name){const start="<!-- P14_"+name+"_BEGIN -->\n",end="\n<!-- P14_"+name+"_END -->";const parts=prompt.split(start);assert.equal(parts.length,2);const raw=parts[1].split(end)[0];assert.ok(raw.startsWith("\x60\x60\x60js\n")&&raw.endsWith("\n\x60\x60\x60"));return raw.slice(6,-4);}
 const input=new AsyncFunction("tools","text","Date",block("INPUT"));
