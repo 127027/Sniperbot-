@@ -329,14 +329,13 @@ export class PaperEngine{
  }
  async runOnce(){
   await this.initialize();const now=nowIso(this.clock),nowMs=Date.parse(now);
-  const [catalogFile,holdingsFile]=await Promise.all([this.transport.readFile(CATALOG_PATH),this.transport.readFile(HOLDINGS_PATH)]);
-  if(!catalogFile||!holdingsFile)return this.#status({process:"engine",status:"BLOCKED",reason:!catalogFile?"CANDIDATE_CATALOG_MISSING":"HOLDINGS_MISSING",generated_at:now});
-  const catalog=JSON.parse(catalogFile.content),holdings=JSON.parse(holdingsFile.content);
-  validateCatalog(catalog);validateHoldings(holdings);
+  // Holdings is a small, independent prerequisite for new research jobs.
+  // Never wait on full catalog expansion or obsolete Dot feeds to renew it.
+  const holdingsFile=await this.transport.readFile(HOLDINGS_PATH);
+  if(!holdingsFile)return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_MISSING",generated_at:now});
+  const holdings=JSON.parse(holdingsFile.content);validateHoldings(holdings);
   const holdingsAgeMs=nowMs-parseUtc(holdings.generated_at,"holdings.generated_at");
   if(inspectClock(holdings.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_TIMESTAMP_IN_FUTURE",generated_at:now,holdings_generated_at:holdings.generated_at,holdings_age_seconds:holdingsAgeMs/1000});
-  const holdingsHash=sha256(holdingsFile.content);
-  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash,holdings.generated_at)));
   const interval=(this.config.runtime?.holdings_publish_interval_seconds??this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.runtime?.holdings_max_age_seconds??this.config.holdings_max_age_seconds??300;
   let publication=null,publishedContent=null;
   if(holdingsAgeMs>=interval){
@@ -345,18 +344,21 @@ export class PaperEngine{
    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(HOLDINGS_PATH,content,{message:"Refresh A02 PAPER_ONLY holdings snapshot",expectedBlobSha:holdingsFile.blobSha}));
    publishedContent=content;
   }
-  // A heartbeat changes the holdings hash. Re-check Dot 4 against the newly
-  // published snapshot so an old feed is not still reported as fresh.
-  if(publication&&publishedContent){
-   feeds[3]=await this.#readFeed("dot-4","signals/dot-4.json",nowMs,sha256(publishedContent),now);
-  }
-  let scorecard;try{scorecard=inspectScorecard({file:await this.transport.readFile("reports/dot-5-scorecard.json"),feeds,nowMs});}catch(error){scorecard={status:"ERROR",verification_status:"NOT_VERIFIED",actionable:false,issues:[error.code??"READ_FAILED"]};}
+  // Persist the verified heartbeat before optional legacy monitoring, so
+  // slow catalog expansion cannot hide a successful renewal.
   const effectiveAge=publication?0:holdingsAgeMs;
-  return this.#status({process:"engine",status:"MONITORING_ONLY",generated_at:now,mode:"PAPER_ONLY",candidate_count:catalog.candidates.length,
-   open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,
-   holdings:{generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})},
+  const holdingsStatus={generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})};
+  const baseStatus={process:"engine",generated_at:now,mode:"PAPER_ONLY",open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,holdings:holdingsStatus,decision_mapping_status:"NOT_CONFIGURED",decisions_created:0};
+  await this.#status({...baseStatus,status:"LEGACY_MONITOR_PENDING",catalog_status:"NOT_CHECKED"});
+  let catalog=null,catalogReason=null;
+  try{const f=await this.transport.readFile(CATALOG_PATH);if(!f)catalogReason="CANDIDATE_CATALOG_MISSING";else{const c=JSON.parse(f.content);validateCatalog(c);catalog=c;}}catch(e){catalogReason=e?.code??"CATALOG_READ_OR_VALIDATION_FAILED";}
+  if(!catalog)return this.#status({...baseStatus,status:"BLOCKED",reason:catalogReason,catalog_status:"UNAVAILABLE",candidate_count:null,dot_feeds:[],scorecard:{status:"NOT_CHECKED",actionable:false},fresh_dot_feeds:0});
+  // Bind all legacy feed checks to the effective verified holdings snapshot.
+  const holdingsHash=sha256(publishedContent??holdingsFile.content);
+  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash,holdingsStatus.generated_at)));
+  let scorecard;try{scorecard=inspectScorecard({file:await this.transport.readFile("reports/dot-5-scorecard.json"),feeds,nowMs});}catch(error){scorecard={status:"ERROR",verification_status:"NOT_VERIFIED",actionable:false,issues:[error.code??"READ_FAILED"]};}
+  return this.#status({...baseStatus,status:"MONITORING_ONLY",catalog_status:"VERIFIED",candidate_count:catalog.candidates.length,
    dot_feeds:feeds,scorecard,fresh_dot_feeds:feeds.filter(f=>f.freshness_status==="FRESH").length,
-   decision_mapping_status:"NOT_CONFIGURED",decisions_created:0,
-   note:"No BUY/SELL actions are processed until the approved Dot-to-paper-action mapping is implemented and tested."});
+   note:"Legacy monitoring only. V2 paper simulation is performed by the separate verified research coordinator."});
  }
 }
