@@ -7,7 +7,7 @@ import {fileURLToPath} from "node:url";
 import {setTimeout as delay} from "node:timers/promises";
 import {ResearchGitHubTransportV2} from "../src/adapters/research-github-v2.mjs";
 import {ResearchCoordinatorV2} from "../src/runtime/research-coordinator-v2.mjs";
-import {buildInitialResearchJobV2} from "../src/runtime/research-input-v2.mjs";
+import {prepareInitialResearchJob} from "../src/runtime/initial-evidence-recovery.mjs";
 import {readJson} from "../src/storage/index.mjs";
 import {ResearchEnricherV2} from "../src/runtime/research-enrichment-v2.mjs";
 import {TargetedMarketRefresh} from "../src/adapters/targeted-market-refresh.mjs";
@@ -71,7 +71,7 @@ while(!stop&&Date.now()<deadline){
     }
    }
    await reportProgress("VALIDATE_DOT1_INPUT");
-   initialJob=buildInitialResearchJobV2({catalogFile,holdingsFile,evidence,localTargetedHistory,localPaperAssetIds:localPositions.map(x=>x.asset_id),dispatchMode,nowMs}).job;
+   initialJob=(await prepareInitialResearchJob({input:{catalogFile,holdingsFile,evidence,localTargetedHistory,localPaperAssetIds:localPositions.map(x=>x.asset_id),dispatchMode},localPositions,loadScreen:()=>readJson(path.join(dataDir,"opportunities","screen.json"),null),refresher:poll?new TargetedMarketRefresh({rateLimiter,maxTargets:3}):null,onStage:stage=>reportProgress(stage)})).job;
   }
   if(nextCycle)attemptedNextCycleId=initialJob?.cycle_id??null;
   await reportProgress("COORDINATOR_TICK",{dot_id:initialJob?.dot_id??saved?.job?.dot_id,cycle_id:initialJob?.cycle_id??saved?.cycle_id,run_id:initialJob?.run_id??saved?.job?.run_id});
