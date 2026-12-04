@@ -249,3 +249,14 @@ test("collector treats an invalid remote catalog as unavailable without overwrit
   const result=await c.runOnce();assert.equal(called,1);assert.equal(writes,0);assert.equal(result.catalog_read_status,"FAILED");assert.equal(result.publication_status,"FAILED");assert.equal(result.status,"ERROR");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("holdings heartbeat survives missing or failed catalog; no obsolete feed read before renewal",async()=>{
+ for(const failure of ["MISSING","ERROR"]){
+  const dir=await temp();try{
+   const t=fakeTransport(catalog(),holdings("2026-11-30T09:00:00.000Z")),read=t.readFile.bind(t),calls=[];
+   t.readFile=async p=>{calls.push(p);if(p==="catalog/candidates.json"){assert.equal(t.writes.length,1);const status=JSON.parse(await (await import("node:fs/promises")).readFile(path.join(dir,"status","engine.json"),"utf8"));assert.equal(status.holdings.publication_status,"VERIFIED");assert.equal(status.status,"LEGACY_MONITOR_PENDING");if(failure==="ERROR")throw Object.assign(Error("fixture"),{code:"GITHUB_API_ERROR"});return null;}return read(p);};
+   const e=new PaperEngine({transport:t,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z")});
+   const result=await e.runOnce();assert.equal(result.status,"BLOCKED");assert.equal(result.reason,failure==="ERROR"?"GITHUB_API_ERROR":"CANDIDATE_CATALOG_MISSING");assert.equal(result.holdings.publication_status,"VERIFIED");assert.equal(result.candidate_count,null);assert.equal(result.decisions_created,0);assert.deepEqual(calls,["portfolio/holdings.json","catalog/candidates.json"]);assert.equal(JSON.parse(t.writes[0].content).generated_at,"2026-11-30T10:00:00.000Z");
+  }finally{await rm(dir,{recursive:true,force:true});}
+ }
+});
