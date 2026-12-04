@@ -324,7 +324,7 @@ import {prepareInitialResearchJob,selectInitialRecoveryTargets} from "../src/run
 function recoveryScreen(f){const c=f.evidence.candidates[0];return {schema_version:"a02.opportunity-screen.v1",mode:"PAPER_ONLY",no_trade:true,generated_at:t(-5),rows:[{asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,pool_address:c.pool_address,lane:"DEMAND_LEAD",score:90,latest_observed_at:t(-5)}]};}
 test("stale initial evidence can be recovered with one bounded fresh provider refresh, never timestamp rewriting",async()=>{
  const f=initialFixture(),screen=recoveryScreen(f),original=structuredClone(f.evidence);f.evidence.generated_at=t(-121);let calls=0,stages=[];
- const result=await prepareInitialResearchJob({input:f,loadScreen:async()=>screen,refresher:{async refresh(targets){calls++;assert.equal(targets.length,1);assert.equal(targets[0].asset_id:f.evidence.candidates[0].asset_id);assert.equal(targets[0].pool_address,"PoolA");return original;}},clock:()=>now,onStage:async x=>stages.push(x)});
+ const result=await prepareInitialResearchJob({input:f,loadScreen:async()=>screen,refresher:{async refresh(targets){calls++;assert.equal(targets.length,1);assert.equal(targets[0].asset_id,f.evidence.candidates[0].asset_id);assert.equal(targets[0].pool_address,"PoolA");return original;}},clock:()=>now,onStage:async x=>stages.push(x)});
  assert.equal(calls,1);assert.equal(result.job.candidates.length,1);assert.deepEqual(stages,["REFRESH_INITIAL_EVIDENCE","VALIDATE_REFRESHED_DOT1_INPUT"]);assert.equal(f.evidence.generated_at,t(-121));
 });
 test("no recovery for stale holdings or unpinned and old targets; old quotes remain rejected",async()=>{
