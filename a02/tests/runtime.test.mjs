@@ -214,3 +214,49 @@ test("local market shadow is persisted before GitHub publication and survives up
   assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates.length,0);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+
+test("collector continues real local sampling during catalog read outage and never dispatches unbound evidence",async()=>{
+ const dir=await temp();try{
+  let now="2026-11-30T10:00:05.000Z",active=true,outage=true,calls=0,writes=0,seen=[];
+  const tr=fakeTransport(),read=tr.readFile.bind(tr),write=tr.writeLocalFile.bind(tr);
+  tr.readFile=async p=>{if(outage&&p==="catalog/candidates.json")throw Object.assign(Error("fixture GitHub outage"),{code:"GITHUB_API_ERROR",status:503});return read(p);};
+  tr.writeLocalFile=async(...args)=>{writes++;return write(...args);};
+  const provider={providerId:"fixture-market",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){calls++;return active?[{chain_id:"solana:mainnet-beta",contract_address:"MintA",source_id:"fixture-market",pool_address:"PoolA",observed_at:now,price_usd:1,liquidity_usd:50000,volume_5m_usd:1000,buys_5m:20,sells_5m:5}]:[];}};
+  const refresher={maxTargets:3,async refresh(targets){seen=targets;return{schema_version:"a02.targeted-market-evidence.v1",mode:"PAPER_ONLY",no_trade:true,dispatch_status:"NOT_DISPATCHED",status:"PARTIAL",generated_at:now,counts:{},candidates:[]};}};
+  const opts={providerRegistry:{list:()=>[provider]},transport:tr,dataDir:dir,clock:()=>new Date(now),opportunityRefresher:refresher};
+  const first=await new MarketCollector(opts).runOnce();
+  assert.equal(first.status,"PARTIAL");assert.equal(first.catalog_read_status,"FAILED");assert.equal(first.publication_status,"FAILED");assert.equal(first.last_error.http_status,503);
+  assert.equal(first.snapshots_accepted,1);assert.equal(calls,1);assert.equal(writes,0);assert.equal(seen[0].asset_id,"solana:mainnet-beta:MintA");
+  const local=JSON.parse(await readScreenFile(path.join(dir,"catalog","candidates.json"),"utf8"));
+  assert.equal(local.candidates.length,1);assert.equal(local.mode,"PAPER_ONLY");
+  const live=JSON.parse(await readScreenFile(path.join(dir,"opportunities","live-evidence.json"),"utf8"));
+  assert.equal(live.dispatch_status,"LOCAL_ONLY");assert.equal(live.no_trade,true);
+  outage=false;active=false;now="2026-11-30T10:01:05.000Z";
+  const second=await new MarketCollector(opts).runOnce();
+  assert.equal(second.catalog_read_status,"VERIFIED");assert.equal(second.publication_status,"VERIFIED");assert.equal(calls,2);assert.equal(writes,1);
+  assert.equal(JSON.parse((await tr.readFile("catalog/candidates.json")).content).candidates[0].asset_id,"solana:mainnet-beta:MintA");
+  assert.notEqual(JSON.parse(await readScreenFile(path.join(dir,"opportunities","live-evidence.json"),"utf8")).dispatch_status,"LOCAL_ONLY");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("collector treats an invalid remote catalog as unavailable without overwriting it",async()=>{
+ const dir=await temp();try{
+  let called=0,writes=0;
+  const provider={providerId:"fixture",async getHealth(){return{status:"AVAILABLE"};},async getMarketSnapshots(){called++;return[];}};
+  const transport={async readFile(){return{content:'{"mode":"LIVE","candidates":[]}',blobSha:"invalid"};},async writeLocalFile(){writes++;throw Error("unexpected write");}};
+  const c=new MarketCollector({providerRegistry:{list:()=>[provider]},transport,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:05.000Z")});
+  const result=await c.runOnce();assert.equal(called,1);assert.equal(writes,0);assert.equal(result.catalog_read_status,"FAILED");assert.equal(result.publication_status,"FAILED");assert.equal(result.status,"ERROR");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("holdings heartbeat survives missing or failed catalog; no obsolete feed read before renewal",async()=>{
+ for(const failure of ["MISSING","ERROR"]){
+  const dir=await temp();try{
+   const t=fakeTransport(catalog(),holdings("2026-11-30T09:00:00.000Z")),read=t.readFile.bind(t),calls=[];
+   t.readFile=async p=>{calls.push(p);if(p==="catalog/candidates.json"){assert.equal(t.writes.length,1);const status=JSON.parse(await (await import("node:fs/promises")).readFile(path.join(dir,"status","engine.json"),"utf8"));assert.equal(status.holdings.publication_status,"VERIFIED");assert.equal(status.status,"LEGACY_MONITOR_PENDING");if(failure==="ERROR")throw Object.assign(Error("fixture"),{code:"GITHUB_API_ERROR"});return null;}return read(p);};
+   const e=new PaperEngine({transport:t,dataDir:dir,clock:()=>new Date("2026-11-30T10:00:00.000Z")});
+   const result=await e.runOnce();assert.equal(result.status,"BLOCKED");assert.equal(result.reason,failure==="ERROR"?"GITHUB_API_ERROR":"CANDIDATE_CATALOG_MISSING");assert.equal(result.holdings.publication_status,"VERIFIED");assert.equal(result.candidate_count,null);assert.equal(result.decisions_created,0);assert.deepEqual(calls,["portfolio/holdings.json","catalog/candidates.json"]);assert.equal(JSON.parse(t.writes[0].content).generated_at,"2026-11-30T10:00:00.000Z");
+  }finally{await rm(dir,{recursive:true,force:true});}
+ }
+});

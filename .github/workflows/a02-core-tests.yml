@@ -60,3 +60,12 @@ jobs:
           Set-Location -LiteralPath $dest
           npm.cmd test
           if ($LASTEXITCODE -ne 0) { throw 'Windows extracted ZIP tests failed' }
+
+      - name: Upload tested night-pilot installation
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sniperbot-A02-Night-Pilot-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/A02-OneStart/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
