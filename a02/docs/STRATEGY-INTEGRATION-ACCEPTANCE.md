@@ -22,3 +22,7 @@ Ten equally weighted engineering milestones, each credited only after tests for 
 ## Current branch restrictions
 
 The common baseline contains both prior implementations. The new minute preview is a supervised local read-only process using the persisted catalog and existing EUR ledger. It cannot emit entries, exits or mutate the ledger. Only Solana current-pool observations are used; classification, risk and executable quote proof are intentionally absent in the preview. The current pool and source determine the series, with previous 5–7 min and 60–70 min anchors, receipt times and no future data. Observations measure request-start time, not exchange event time. Catalog publication delays and provider cadence can still limit coverage. The legacy serial coordinator is explicitly disconnected from paper booking in this integration branch, so it cannot bypass the unfinished unified authority. Existing installation and five active automation prompts are not modified. No installer is released for deployment.
+
+
+## Pool-event integration (partial milestone 3)
+The supervisor starts bounded PumpSwap program-log sessions, with a connection rate limit, capped transaction fallback, bounded durable lead queue, collector intake and independent UI status. Only tracking identities for supported WSOL/USDC pairs are imported; no price, classification or risk pass is inferred. Reconnect gaps, capped queues and unknown coverage are explicit. Backfill, multi-DEX coverage and measured autonomous live latency are still missing. Milestone 3 remains open.

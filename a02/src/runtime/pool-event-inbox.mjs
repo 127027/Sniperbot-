@@ -42,9 +42,19 @@ export async function ingestPoolLeads({dataDir,candidates,index,journal,now}){
  let state;
  try{state=await readPoolLeads(dataDir,n);}catch{report.errors.push("POOL_LEAD_STATE_INVALID");return report;}
  report.evicted_count=state.evicted_count;
- for(const e of state.leads){
+ // Latest bounded per-asset pool leads only. Older evicted metadata must
+ // not repeatedly re-enter the catalog at the expense of newer leads.
+ const chosen=new Set(),perAsset=new Map();
+ for(const e of [...state.leads].reverse()){
+  if(n-at(e.received_at)>TTL||!QUOTES.has(e.quote_mint)||QUOTES.has(e.base_mint))continue;
+  const k=e.base_mint+":"+e.pool_address;if(chosen.has(k))continue;
+  const count=perAsset.get(e.base_mint)??0;if(count>=16)continue;chosen.add(k);perAsset.set(e.base_mint,count+1);
+ }
+ const handled=new Set();
+ for(const e of [...state.leads].reverse()){
   if(n-at(e.received_at)>TTL){report.expired++;continue;}
   if(!QUOTES.has(e.quote_mint)||QUOTES.has(e.base_mint)){report.unsupported_quote++;continue;}
+  const k=e.base_mint+":"+e.pool_address;if(!chosen.has(k)||handled.has(k))continue;handled.add(k);
   const asset=makeAssetId(chain,e.base_mint);
   try{
    let c=candidates.get(asset)??await index.get(chain,e.base_mint);
@@ -55,10 +65,20 @@ export async function ingestPoolLeads({dataDir,candidates,index,journal,now}){
     const first=await journal.seedFirstDiscoveredAt(chain,e.base_mint,e.received_at);
     c=createCandidate({chain_id:chain,contract_address:e.base_mint,first_discovered_at:first,last_seen_at:e.received_at,identity_status:"UNCONFIRMED",chain_health:"UNAVAILABLE",capabilities:{market_data:"UNAVAILABLE",token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"},lifecycle_status:"DISCOVERED",sources:[]});
    }
-   const next={...c,pool_discoveries:[...(Array.isArray(c.pool_discoveries)?c.pool_discoveries:[]),lead].slice(-16)};
+   const next={...c,pool_discoveries:[...(Array.isArray(c.pool_discoveries)?c.pool_discoveries:[]),lead].sort((a,b)=>at(a.received_at)-at(b.received_at)).slice(-16)};
    await journal.record({chain_id:chain,contract_address:e.base_mint,observed_at:e.received_at,source_id:"pumpswap",event_type:"POOL_DISCOVERY_LEAD",details:{...lead,not_market_observation:true}});
    await index.upsert(next);candidates.set(asset,next);report.new_pools++;if(isNew)report.new_candidates++;
   }catch{report.errors.push("POOL_LEAD_INGEST_FAILED");}
  }
  return report;
+}
+
+export function inspectPoolEventStatus(status,leads,now=Date.now()){
+ const base={status:"UNAVAILABLE",scope:"PUMPSWAP_ONLY",coverage:"UNKNOWN",backfill:"NOT_IMPLEMENTED",generated_at:null,recent_leads:null,evicted_count:null,latest:[]};
+ if(!status||status.schema_version!=="a02.pool-event-status.v1"||status.mode!=="PAPER_ONLY"||status.no_trade!==true||!ts(status.generated_at)||at(status.generated_at)>now||!["CONNECTING","OBSERVING","PARTIAL","ERROR","STOPPED"].includes(status.status))return base;
+ const age=now-at(status.generated_at),recent=leads?.leads?.filter(e=>now-at(e.received_at)<=TTL)??null;
+ return {...base,status:age>180000?"STALE":status.status,generated_at:status.generated_at,reason:status.reason??null,reconnect_gap_ms:status.reconnect_gap_ms??null,notifications:status.notifications??null,create_events:status.create_events??null,recent_leads:recent?.length??null,evicted_count:leads?.evicted_count??null,latest:recent?.slice(-10).reverse().map(({pool_address,base_mint,received_at,evidence})=>({pool_address,base_mint,received_at,evidence}))??[]};
+}
+export async function readPoolEventStatus(dataDir,now=Date.now()){
+ try{return inspectPoolEventStatus(await readJson(path.join(dataDir,"status","pool-events.json"),null),await readPoolLeads(dataDir,now),now);}catch{return inspectPoolEventStatus(null,null,now);}
 }

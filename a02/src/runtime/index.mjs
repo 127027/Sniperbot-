@@ -34,7 +34,8 @@ function mergeRecoveredCandidate(remote,local){
  const latest=Date.parse(local.last_seen_at)>Date.parse(remote.last_seen_at)?local:remote;
  const first=Date.parse(local.first_discovered_at)<Date.parse(remote.first_discovered_at)?local.first_discovered_at:remote.first_discovered_at;
  const tracking={...remote.tracking};for(const [key,v] of Object.entries(local.tracking??{}))if(!tracking[key]||Date.parse(v.last_attempt_at)>Date.parse(tracking[key].last_attempt_at))tracking[key]=v;
- return {...latest,first_discovered_at:first,market_history:mergeHistory(remote.market_history,local.market_history),sources:mergeSources(remote.sources,local.sources),...(Object.keys(tracking).length?{tracking}:{})};
+ const poolDiscoveries=uniqueBy([...(remote.pool_discoveries??[]),...(local.pool_discoveries??[])],p=>p.pool_address).sort((a,b)=>Date.parse(a.received_at)-Date.parse(b.received_at)).slice(-16);
+ return {...latest,first_discovered_at:first,market_history:mergeHistory(remote.market_history,local.market_history),sources:mergeSources(remote.sources,local.sources),...(poolDiscoveries.length?{pool_discoveries:poolDiscoveries}:{}),...(Object.keys(tracking).length?{tracking}:{})};
 }
 function validateCatalog(catalog){
  if(!catalog||catalog.schema_version!=="1.0.0"||catalog.mode!=="PAPER_ONLY"||!Array.isArray(catalog.candidates))throw new Error("CANDIDATE_CATALOG_INVALID");
@@ -134,7 +135,7 @@ export class MarketCollector{
   if(local){validateCatalog(local);for(const c of local.candidates)candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}
   if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}}
   const discoveryIntake=await ingestDiscoveryReceipts({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:startedAt});
-  const poolLeadIntake=await ingestPoolLeads({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:startedAt});
+  const poolLeadIntake=await ingestPoolLeads({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:nowIso(this.clock)});
   const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
   const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
   // Archive the pre-migration snapshots locally once; old Git commits are retained.

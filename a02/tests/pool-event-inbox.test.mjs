@@ -34,3 +34,22 @@ test("confirmed pool lead is durable and idempotent; collector gets new identity
   const after=new Map();const z=await ingestPoolLeads({dataDir,candidates:after,index,journal,now:t(3600001)});assert.equal(z.expired,1);assert.equal(after.size,0);
  }finally{await rm(dataDir,{recursive:true,force:true});}
 });
+
+import {MarketCollector} from "../src/runtime/index.mjs";
+import {readJson,writeJsonAtomic} from "../src/storage/index.mjs";
+import {readPoolEventStatus} from "../src/runtime/pool-event-inbox.mjs";
+test("actual collector consumes a pool lead received during GitHub read, without fabricating a price",async()=>{
+ const dataDir=await mkdtemp(path.join(os.tmpdir(),"a02-pool-collector-"));try{
+  let tick=now,tracked=[],writes=0,cat={schema_version:"1.0.0",mode:"PAPER_ONLY",generated_at:t(0),candidates:[]};
+  const transport={async readFile(){tick+=2000;await persistPoolLead(dataDir,{...event,received_at:t(1000),parsed_at:t(1001)},tick);return {content:JSON.stringify(cat),blobSha:"fixture"};},async writeLocalFile(p,content){cat=JSON.parse(content);writes++;return {readbackVerified:true};}};
+  const provider={providerId:"fixture",async getHealth(){return {status:"AVAILABLE"};},async getMarketSnapshots(input){tracked=input.tracked_candidates;return [];}};
+  const collector=new MarketCollector({dataDir,transport,providerRegistry:{list:()=>[provider]},clock:()=>new Date(tick)});
+  const x=await collector.runOnce();
+  assert.equal(x.pool_event_intake.new_candidates,1);assert.equal(x.snapshots_accepted,0);assert.equal(writes,1);assert.equal(tracked[0].asset_id,chain+":"+mint);
+  const local=await readJson(path.join(dataDir,"catalog","candidates.json"));assert.equal(local.candidates[0].current_market,null);assert.equal(local.candidates[0].pool_discoveries[0].pool_address,pool);
+  const statusPath=path.join(dataDir,"status","pool-events.json");
+  await writeJsonAtomic(statusPath,{schema_version:"a02.pool-event-status.v1",mode:"PAPER_ONLY",no_trade:true,status:"OBSERVING",generated_at:t(2000),reconnect_gap_ms:1000,reason:"TIME_LIMIT"});
+  const view=await readPoolEventStatus(dataDir,tick);assert.equal(view.recent_leads,1);assert.equal(view.coverage,"UNKNOWN");assert.equal(view.backfill,"NOT_IMPLEMENTED");assert.equal(view.latest[0].pool_address,pool);
+  assert.equal((await readPoolEventStatus(dataDir,tick+180001)).status,"STALE");
+ }finally{await rm(dataDir,{recursive:true,force:true});}
+});
