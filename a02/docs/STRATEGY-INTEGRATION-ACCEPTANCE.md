@@ -30,3 +30,6 @@ The supervisor starts bounded PumpSwap program-log sessions, with a connection r
 
 ## Parallel V3 protocol (partial milestone 4)
 V3 has a separate command, paths, request/result schema versions and five independent zero-predecessor role requests from the same immutable input. The isolated coordinator persists each role separately, validates pinned result bytes and comment receipt, serializes only shared Git writes, and never blindly reposts uncertain comments. Five complete role-prompt drafts are present. They have not been activated. The normal Windows launcher still starts V2. V3 still needs an integrated runner, verified discovery/result aggregation and migration/cutover checks. Dot 5 is an independent input audit, not a five-result final authority. No V3 result authorizes a paper booking. Milestone 4 remains open.
+
+
+V3 now has an alternative supervisor runner, persisted active batch, verified local result aggregation and discovery intake, and independent dashboard status. V2 remains default; cutover requires an explicit local operator attestation matching all five exact prompt hashes and drained legacy state. No activation attestation has been created. The five active prompts still use V2. A real migration and autonomous live evidence remain outstanding.

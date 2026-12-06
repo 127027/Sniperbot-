@@ -92,3 +92,16 @@ test("V3 discovery imports through durable shared Collector inbox, never supplie
  const x=await ingestDiscoveryReceipts({dataDir,candidates,index,journal,now:t(0)});assert.equal(x.new_candidates,1);assert.equal(candidates.get(chain+":MintB").current_market,null);
  assert.equal((await c.tickRole(batch.cycle_id,"dot-2")).phase,"COMPLETE");assert.equal((await ingestDiscoveryReceipts({dataDir,candidates,index,journal,now:t(0)})).new_candidates,0);
 }));
+
+import {ParallelResearchRuntime,readParallelStatus} from "../src/runtime/parallel-research-runtime.mjs";
+import {selectWorkers} from "../src/runtime/supervisor.mjs";
+test("supervisor selects exactly one coordinator, V2 default and gated V3 shadow alternative",()=>{
+ const a=selectWorkers({runtime:{}}),b=selectWorkers({runtime:{research_protocol:"V3",integration_stage:"SHADOW_ONLY"}});
+ assert.equal(a.length,b.length);assert.equal(b.filter(w=>w.id==="coordinator").length,1);assert.equal(b.find(w=>w.id==="coordinator").script,"scripts/research-v3-pilot.mjs");assert.equal(a.find(w=>w.id==="coordinator").script,"scripts/research-v2-pilot.mjs");assert.throws(()=>selectWorkers({runtime:{research_protocol:"V3"}}),/CONFIG_INVALID/);
+});
+test("parallel runtime persists and resumes active batch, UI exposes partial results and V2 remains inactive",()=>temp(async dataDir=>{
+ let i=10,builds=0,tick=now;const tr=channel("dot-3"),c=new ParallelResearchCoordinator({dataDir,channels:{"dot-3":tr},clock:()=>tick,uuidFactory:()=>id(i++)}),opts={dataDir,coordinator:c,clock:()=>tick,buildInitial:async()=>{builds++;return initial();}};
+ const x=await new ParallelResearchRuntime(opts).tick();assert.equal(x.status,"OBSERVING");assert.equal(x.fresh_role_count,1);assert.equal(x.roles[2].phase,"COMPLETE");assert.equal(builds,1);
+ const y=await new ParallelResearchRuntime(opts).tick();assert.equal(y.cycle_id,x.cycle_id);assert.equal(builds,1);assert.equal(tr.posts,1);
+ assert.equal((await readParallelStatus(dataDir,"V2",tick)).status,"NOT_ACTIVATED");assert.equal((await readParallelStatus(dataDir,"V3",tick)).fresh_role_count,1);assert.equal((await readParallelStatus(dataDir,"V3",tick+180001)).status,"STALE");
+}));
