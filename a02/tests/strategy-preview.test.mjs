@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {buildStrategyPreview,inspectStrategyPreview,updateStrategyPreview,readStrategyPreview} from "../src/runtime/strategy-preview.mjs";
+import {writeJsonAtomic} from "../src/storage/index.mjs";
+import {LocalPaperRuntime} from "../src/runtime/local-paper-runtime.mjs";
+const now=Date.parse("2026-12-06T12:00:00Z"),t=x=>new Date(now-x).toISOString();
+const chain="solana:mainnet-beta",mint="9xQeWvG816bUx9EPfEzPzQ7P4ak1nvZq2bbZgffA3Lk",pool="11111111111111111111111111111111";
+const point=(age,price,buys,sells)=>({chain_id:chain,contract_address:mint,pool_address:pool,source_id:"dexscreener",observed_at:t(age),received_at:t(age-100),price_usd:price,liquidity_usd:100000,volume_5m_usd:50000,buys_5m:buys,sells_5m:sells,data_quality:{observation_time_basis:"REQUEST_STARTED_AT"}});
+function fixture(){const cur=point(1000,1.10,70,20),prior=point(361000,1,20,20),hour=point(3661000,0.8,20,20);return {schema_version:"1.0.0",mode:"PAPER_ONLY",generated_at:t(100),candidates:[{asset_id:chain+":"+mint,chain_id:chain,contract_address:mint,current_market:cur,market_history:[hour,prior,cur]}]};}
+const state={mode:"PAPER_ONLY",no_trade:true,ledger:{mode:"PAPER_ONLY",cash_cents:50000,positions:[],events:[]}};
+test("local catalog exact-pool same-provider causal windows invoke Codex ranking but never create BUY or bookings",()=>{
+ const f=fixture(),x=buildStrategyPreview(f,state,now);assert.equal(x.status,"OBSERVATION_ONLY");assert.equal(x.market_window_count,1);assert.equal(x.top10.length,1);assert.equal(x.top10[0].decision,"WATCH");assert.ok(x.top10[0].reasons.includes("CLASSIFICATION_UNVERIFIED"));assert.equal(x.paper_bookings,0);assert.equal(inspectStrategyPreview(x,now+121000).status,"STALE");
+});
+test("missing, mismatched and future anchor receipts or stale current point never synthesize momentum",()=>{
+ for(const modify of [f=>f.candidates[0].market_history[1].source_id="geckoterminal",f=>f.candidates[0].market_history[0].pool_address=mint,f=>f.candidates[0].market_history[1].received_at=t(0),f=>f.candidates[0].current_market.observed_at=t(91000),f=>f.candidates[0].market_history[1].data_quality.observation_time_basis="UNKNOWN"]){const f=fixture();modify(f);assert.equal(buildStrategyPreview(f,state,now).top10.length,0);}
+ assert.equal(buildStrategyPreview(fixture(),null,now).reason,"LOCAL_PAPER_LEDGER_UNAVAILABLE");
+});
+test("actual local runtime writes preview without GitHub or provider calls, preserves initialized ledger",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-"));try{await new LocalPaperRuntime({dataDir:dir,evidence:{}}).initialize();await writeJsonAtomic(path.join(dir,"catalog","candidates.json"),fixture());const x=await updateStrategyPreview(dir,now);assert.equal(x.top10.length,1);assert.deepEqual(await readStrategyPreview(dir,now),x);const invalid={...x,top10:[{...x.top10[0],decision:"ENTRY_SIGNAL"}]};assert.equal(inspectStrategyPreview(invalid,now).reason,"PREVIEW_INVALID");}finally{await rm(dir,{recursive:true,force:true});}
+});

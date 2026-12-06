@@ -13,7 +13,8 @@ export const WORKERS=Object.freeze([
  {id:"collector",script:"src/runtime/collector-process.mjs",args:[],timeoutMs:900000},
  {id:"engine",script:"src/runtime/engine-process.mjs",args:[],timeoutMs:600000},
  {id:"coordinator",script:"scripts/research-v2-pilot.mjs",args:["--run","--poll","--continuous"],timeoutMs:900000},
- {id:"dashboard",script:"src/runtime/dashboard-server.mjs",args:[],timeoutMs:120000}
+ {id:"dashboard",script:"src/runtime/dashboard-server.mjs",args:[],timeoutMs:120000},
+ {id:"strategy-preview",script:"src/runtime/strategy-preview-process.mjs",args:[],timeoutMs:120000}
 ]);
 const safe=x=>typeof x==="string"&&/^[A-Z0-9_:,.-]{1,160}$/.test(x)?x:null;
 export function restartDelay(failures){return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));}

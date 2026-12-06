@@ -10,7 +10,7 @@ try {
     $mutex = [System.Threading.Mutex]::new($false, 'Local\SniperbotA02-OneStart')
     try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { throw 'A02 ist bereits gestartet. Keine zweite Instanz.' }
-    $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|dot1-pilot|supervisor)\.mjs(?:$|[\s"])'
+    $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|dot1-pilot|strategy-preview-process|supervisor)\.mjs(?:$|[\s"])'
     $old = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -match $pattern })
     if ($old.Count -gt 0) {
         throw ('A02-Prozesse laufen bereits (PID ' + (($old | ForEach-Object {$_.ProcessId}) -join ', ') + '). Alte Instanz kontrolliert beenden. Kein automatisches Toeten fremder Prozesse.')
@@ -64,7 +64,7 @@ try {
         $awake = ([A02Awake]::SetThreadExecutionState([uint32]2147483649) -ne 0)
     } catch { $awake = $false }
     if (-not $awake) { Write-Host 'Hinweis: Standby-Schutz nicht verfuegbar. Windows-Energieoptionen pruefen.' -ForegroundColor Yellow }
-    Write-Host 'Vier Prozesse, ein Supervisor, ein Dashboard. Ctrl+C zum kontrollierten Beenden.' -ForegroundColor Green
+    Write-Host 'Fuenf Prozesse, ein Supervisor, ein Dashboard. Ctrl+C zum kontrollierten Beenden.' -ForegroundColor Green
     & $node.Source (Join-Path $root 'src/runtime/supervisor.mjs')
     $exitCode = $LASTEXITCODE
 } catch {
