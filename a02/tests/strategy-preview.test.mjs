@@ -4,7 +4,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {buildStrategyPreview,inspectStrategyPreview,updateStrategyPreview,readStrategyPreview} from "../src/runtime/strategy-preview.mjs";
-import {writeJsonAtomic} from "../src/storage/index.mjs";
+import {MarketHistoryStore,writeJsonAtomic} from "../src/storage/index.mjs";
 import {LocalPaperRuntime} from "../src/runtime/local-paper-runtime.mjs";
 const now=Date.parse("2026-12-06T12:00:00Z"),t=x=>new Date(now-x).toISOString();
 const chain="solana:mainnet-beta",mint="9xQeWvG816bUx9EPfEzPzQ7P4ak1nvZq2bbZgffA3Lk",pool="11111111111111111111111111111111";
@@ -51,3 +51,79 @@ test("collector writes real catalog shape across three causal samples; independe
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 async function readPaperStateForTest(dir){return readJson(path.join(dir,"portfolio","eur-paper-runtime.json"));}
+
+test("bounded live preview fills missing anchors from the collector journal for the current pool and provider",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-journal-"));
+ try{
+  const source=path.join(dir,"source"), output=path.join(dir,"test-output");
+  await new LocalPaperRuntime({dataDir:source,evidence:{}}).initialize();
+  const catalog=fixture(),[hour,prior,current]=catalog.candidates[0].market_history;
+  catalog.candidates[0].market_history=[current];
+  await writeJsonAtomic(path.join(source,"catalog","candidates.json"),catalog);
+  const journal=new MarketHistoryStore(path.join(source,"history"));
+  await journal.append({...hour,pool_address:mint});
+  await journal.append({...prior,source_id:"geckoterminal"});
+  await journal.append({...hour,observed_at:t(3660000),received_at:t(0)});
+  const incomplete=await updateStrategyPreview(output,now,{sourceDataDir:source});
+  assert.equal(incomplete.market_window_count,0);
+  assert.equal(incomplete.market_journal.assets_checked,1);
+  assert.equal(incomplete.market_journal.assets_recovered,0);
+  await journal.append(hour);
+  await journal.append(prior);
+  const before=await readPaperStateForTest(source);
+  const recovered=await updateStrategyPreview(output,now,{sourceDataDir:source});
+  assert.equal(recovered.market_journal.assets_recovered,1);
+  assert.equal(recovered.market_window_count,1);
+  assert.deepEqual(recovered.top10.map(row=>[row.pool,row.decision]),[[pool,"WATCH"]]);
+  assert.equal(recovered.paper_bookings,0);
+  assert.deepEqual(await readPaperStateForTest(source),before);
+  assert.equal(await readJson(path.join(source,"status","strategy-preview.json"),null),null);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("temporary CoinGecko classification stays pool-specific WATCH without local risk or route evidence",()=>{
+ const ref={schema_version:"a02.coingecko-current-meme-reference.v1",classification:"CURRENT_ONLY_COINGECKO_MEME_TOKEN",category:"meme-token",fetched_at:t(500),
+  sources:[{url:"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=meme-token&order=market_cap_desc&per_page=250&page=1&sparkline=false",requested_at:t(1500),fetched_at:t(1200)},
+   {url:"https://api.coingecko.com/api/v3/coins/list?include_platform=true",requested_at:t(1100),fetched_at:t(500)}],
+  entries:[{chain_id:chain,mint,name:"Exact name"}]};
+ const report=buildStrategyPreview(fixture(),state,now,{classificationEvidence:ref});
+ assert.deepEqual(report.classification,{reference_count:1,classified_candidate_count:1});
+ assert.equal(report.top10[0].name,"Exact name");
+ assert.equal(report.top10[0].classification_evidence.classification,"MEME_VERIFIED");
+ assert.equal(report.top10[0].decision,"WATCH");
+ assert.ok(report.top10[0].reasons.includes("RISK_EVIDENCE_MISSING"));
+ assert.equal(report.paper_bookings,0);
+ const different={...ref,entries:[{chain_id:chain,mint:pool,name:"Exact name"}]};
+ assert.equal(buildStrategyPreview(fixture(),state,now,{classificationEvidence:different}).top10[0].classification_evidence.classification,"UNKNOWN");
+ const future={...ref,fetched_at:t(-500)};
+ assert.equal(buildStrategyPreview(fixture(),state,now,{classificationEvidence:future}).classification.reference_count,0);
+});
+
+test("the preview uses an independently refreshed current mark only for the exact saved pool and request",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-targeted-"));
+ try{
+  await new LocalPaperRuntime({dataDir:dir,evidence:{}}).initialize();
+  const catalog=fixture(),[hour,prior,current]=catalog.candidates[0].market_history;
+  const candidate=catalog.candidates[0];
+  candidate.current_market=point(120000,1.05,40,20);
+  candidate.market_history=[hour,prior,candidate.current_market];
+  await writeJsonAtomic(path.join(dir,"catalog","candidates.json"),catalog);
+  const sourceUrl=`https://api.dexscreener.com/latest/dex/pairs/solana/${pool}`;
+  const targeted={schema_version:"a02.targeted-market-evidence.v1",mode:"PAPER_ONLY",no_trade:true,status:"PARTIAL",dispatch_status:"NOT_DISPATCHED",generated_at:t(100),
+   candidates:[{asset_id:candidate.asset_id,chain_id:chain,contract_address:mint,pool_address:pool,
+    attempts:[{provider_id:"dexscreener",status:"OBSERVED",request_url:sourceUrl+"/wrong",observation:{...current,source_url:sourceUrl}}]}]};
+  const targetPath=path.join(dir,"opportunities","live-evidence.json");
+  await writeJsonAtomic(targetPath,targeted);
+  const bad=await updateStrategyPreview(dir,now);
+  assert.equal(bad.targeted_updates_applied,0);
+  assert.equal(bad.top10.length,0);
+  targeted.candidates[0].attempts[0].request_url=sourceUrl;
+  await writeJsonAtomic(targetPath,targeted);
+  const good=await updateStrategyPreview(dir,now);
+  assert.equal(good.targeted_updates_applied,1);
+  assert.equal(good.market_window_count,1);
+  assert.equal(good.top10[0].decision,"WATCH");
+  assert.equal(good.paper_bookings,0);
+  assert.deepEqual(await readJson(path.join(dir,"catalog","candidates.json")),catalog);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
