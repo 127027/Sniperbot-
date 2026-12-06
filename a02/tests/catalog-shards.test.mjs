@@ -29,7 +29,7 @@ test("manifest and shard integrity failures fail closed",async()=>{
 });
 function server(initial){
  const commits=new Map(),trees=new Map(),blobs=new Map();
- let head=hash("initial"),seq=0,conflict=false;
+ let head=hash("initial"),seq=0,conflict=false,delayNextRef=0,oldHead=null,oldReads=0;
  const tree0=hash("tree0"),root="catalog/candidates.json";
  const putBlob=content=>{const sha=catalogBlob(content);blobs.set(sha,content);return sha;};
  trees.set(tree0,new Map([[root,putBlob(flat(initial))],["portfolio/holdings.json",putBlob('{"positions":[]}')]]));
@@ -52,7 +52,10 @@ function server(initial){
  async function fetchImpl(url,opt={}){
   const u=new URL(url),p=u.pathname.split("/repos/127027/Sniperbot-")[1],method=opt.method??"GET",body=opt.body?JSON.parse(opt.body):null;
   log.push({p,method,body});
-  if(p==="/git/ref/heads/r32-data")return response(200,{object:{sha:head}});
+  if(p==="/git/ref/heads/r32-data"){
+   if(oldReads>0){oldReads--;return response(200,{object:{sha:oldHead}});}
+   return response(200,{object:{sha:head}});
+  }
   if(p.startsWith("/contents/")){
    const ref=u.searchParams.get("ref"),c=commits.get(ref==="r32-data"?head:ref),file=p.slice(10),sha=trees.get(c?.tree)?.get(file);
    return sha?response(200,{type:"file",path:file,sha,encoding:"base64",content:Buffer.from(blobs.get(sha)).toString("base64")}):response(404,{message:"Not found"});
@@ -83,12 +86,14 @@ function server(initial){
    const race=races.shift();
    if(race){advance(race);return response(422,{message:race.message});}
    if(conflict||commits.get(body.sha).parents[0]!==head)return response(422,{message:"non-fast-forward"});
+   oldHead=head;oldReads=delayNextRef;delayNextRef=0;
    head=body.sha;return response(200,{object:{sha:head}});
   }
   throw Error("Unexpected "+method+" "+p);
  }
  return {fetchImpl,log,head:()=>head,failRef:()=>{conflict=true;},files:()=>trees.get(commits.get(head).tree),
   raceNext:(changes,{message="Update is not a fast forward",detached=false}={})=>races.push({changes,message,detached}),
+  delayReadback:count=>{delayNextRef=count;},
   parent:sha=>commits.get(sha).parents[0]};
 }
 test("atomic Git publication migrates legacy, preserves other files, writes only changed shards",async()=>{
@@ -106,8 +111,8 @@ test("atomic Git publication migrates legacy, preserves other files, writes only
  assert.equal(s.files().get("portfolio/holdings.json"),holding);
 });
 
-async function incrementalFixture(){
- const original=catalog(),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl});
+async function incrementalFixture(sleep){
+ const original=catalog(),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl,sleep});
  const old=await tr.readFile("catalog/candidates.json");
  const {blobSha}=await tr.writeCatalog(flat(original),{message:"initial manifest",expectedBlobSha:old.blobSha});
  const next=structuredClone(original);
@@ -115,6 +120,21 @@ async function incrementalFixture(){
  s.log.length=0;
  return {s,tr,original,next,blobSha};
 }
+
+test("an acknowledged catalog update rechecks delayed visibility without another write",async(t)=>{
+ for(const [delayedReads,verified] of [[1,true],[3,false]]){
+  await t.test("previous head reads: "+delayedReads,async()=>{
+   const waits=[],{s,tr,next,blobSha}=await incrementalFixture(ms=>{waits.push(ms);});
+   s.delayReadback(delayedReads);
+   const write=tr.writeCatalog(flat(next),{message:"delayed readback",expectedBlobSha:blobSha});
+   if(verified)assert.equal((await write).readbackVerified,true);
+   else await assert.rejects(write,/CATALOG_PUBLICATION_READBACK_FAILED/);
+   assert.deepEqual(waits,verified?[500]:[500,1500]);
+   assert.equal(s.log.filter(e=>e.method==="PATCH").length,1);
+   assert.equal(s.log.filter(e=>e.p==="/git/commits"&&e.method==="POST").length,1);
+  });
+ }
+});
 
 test("known concurrent Dot publication retries once on the current catalog tree without reuploading blobs",async()=>{
  const {s,tr,next,blobSha}=await incrementalFixture();

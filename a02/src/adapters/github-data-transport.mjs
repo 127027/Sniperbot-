@@ -256,7 +256,15 @@ export class GitHubDataTransport{
         catch(retryError){if(!matches(await this.#readRaw(CATALOG_PATH)))throw retryError;}
       }
     }
-    const headAfter=await this.getBranchHead(),live=await this.#readRaw(CATALOG_PATH,headAfter);
+    let headAfter=await this.getBranchHead(),live=await this.#readRaw(CATALOG_PATH,headAfter);
+    // The branch read can still expose the previous catalog immediately after
+    // an acknowledged update. Confirm its replacement using only pinned reads.
+    for(const waitMs of [500,1500]){
+      if(matches(live)||live&&(live.blobSha!==existing.blobSha||live.content!==existing.content))break;
+      await this.sleep(waitMs);
+      headAfter=await this.getBranchHead();
+      live=await this.#readRaw(CATALOG_PATH,headAfter);
+    }
     if(!matches(live))throw Error("CATALOG_PUBLICATION_READBACK_FAILED");
     return {path:CATALOG_PATH,headBefore,headAfter,commitSha,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:changed.length,total_shards:plan.parts.length,uploaded_bytes:Buffer.byteLength(plan.manifestContent)+changed.reduce((n,p)=>n+p.bytes,0),...(rebased?{rebased_after_ref_conflict:true}:{})};
   }
