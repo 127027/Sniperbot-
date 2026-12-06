@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { PaperQuoteEvidence } from "../src/adapters/paper-quote-evidence.mjs";
 import { LocalPaperRuntime, readPaperState } from "../src/runtime/local-paper-runtime.mjs";
-import { LocalStrategyRuntime } from "../src/runtime/local-strategy-runtime.mjs";
+import { LocalStrategyRuntime, publishStrategyStatus } from "../src/runtime/local-strategy-runtime.mjs";
 import { StrategyPaperProof } from "../src/runtime/strategy-paper-proof.mjs";
 
 const CHAIN = "solana:mainnet-beta";
@@ -18,6 +18,25 @@ const START = Date.parse("2026-12-05T19:55:05.000Z");
 const iso = ms => new Date(ms).toISOString();
 const IDENTITY = { chain_id: CHAIN, contract_address: MINT, pool_address: POOL, asset_id: `${CHAIN}:${MINT}` };
 const QUANTITY = "990000";
+
+test("a sustained status file sharing failure does not interrupt future paper reports", async () => {
+  const file = "strategy-paper.json", errors = [], reports = [];
+  let blocked = true;
+  const options = {
+    async writeStatus(target, value) {
+      assert.equal(target, file);
+      if (blocked) throw Object.assign(new Error("locked by another process"), { code: "EPERM" });
+      reports.push(value);
+    },
+    onError: code => errors.push(code),
+  };
+  assert.equal(await publishStrategyStatus(file, { status: "MONITORING" }, options), false);
+  assert.equal(await publishStrategyStatus(file, { status: "ERROR" }, options), false);
+  assert.deepEqual(errors, ["EPERM", "EPERM"]);
+  blocked = false;
+  assert.equal(await publishStrategyStatus(file, { status: "MONITORING" }, options), true);
+  assert.deepEqual(reports, [{ status: "MONITORING" }]);
+});
 
 function candidate({ classification = "MEME" } = {}) {
   const observedAt = START - 1000;

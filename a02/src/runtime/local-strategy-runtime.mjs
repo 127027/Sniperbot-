@@ -21,6 +21,16 @@ function safeReason(error) {
   return typeof reason === 'string' && /^[A-Z0-9_:.-]{1,120}$/.test(reason) ? reason : 'LOCAL_STRATEGY_EVIDENCE_UNAVAILABLE';
 }
 
+export async function publishStrategyStatus(file, status, {writeStatus = writeJsonAtomic, onError} = {}) {
+  try {
+    await writeStatus(file, status);
+    return true;
+  } catch (error) {
+    onError?.(safeReason(error));
+    return false;
+  }
+}
+
 function portfolioOf(ledger, now) {
   const holdings = ledger.positions.map(position => ({chain: position.chain_id, mint: position.contract_address,
     pool: position.pool_address, openedAt: Date.parse(position.opened_at), entryCents: position.entry_cost_cents,

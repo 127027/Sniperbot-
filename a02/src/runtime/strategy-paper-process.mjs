@@ -1,11 +1,11 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {readJson, withFileLock, writeJsonAtomic} from '../storage/index.mjs';
+import {readJson, withFileLock} from '../storage/index.mjs';
 import {PaperQuoteEvidence} from '../adapters/paper-quote-evidence.mjs';
 import {HeliusSolanaAdapter} from '../adapters/helius-solana-adapter.mjs';
 import {SourceRateLimiter} from '../adapters/source-rate-limiter.mjs';
-import {LocalStrategyRuntime} from './local-strategy-runtime.mjs';
+import {LocalStrategyRuntime, publishStrategyStatus} from './local-strategy-runtime.mjs';
 import {StrategyPaperProof} from './strategy-paper-proof.mjs';
 import {readStrategyCandidateInput} from './strategy-preview.mjs';
 import {createStrategyClassificationReader} from './strategy-classification.mjs';
@@ -35,6 +35,9 @@ const beat = workerLifecycle(() => stop.abort());
 const base = {schema: 'a02.local-strategy-status.v1', process: 'strategy-paper', integration_stage: 'PAPER_LOCAL', mode: 'PAPER_ONLY', no_trade: true};
 const safeReason = error => /^[A-Z0-9_:.-]{1,120}$/.test(error?.code ?? error?.message ?? '') ?
   (error.code ?? error.message) : 'PAPER_STRATEGY_CYCLE_FAILED';
+const publish = status => publishStrategyStatus(statusPath, status, {
+  onError: code => console.error(JSON.stringify({process: base.process, status: 'STATUS_WRITE_FAILED', code})),
+});
 
 await withFileLock(path.join(dataDir, 'locks', 'strategy-paper-worker.lock'), async () => {
   while (!stop.signal.aborted) {
@@ -46,14 +49,14 @@ await withFileLock(path.join(dataDir, 'locks', 'strategy-paper-worker.lock'), as
       if (stop.signal.aborted) break;
       const report = await strategy.runOnce({candidates: input.candidates, diagnostics: input.diagnostics});
       const status = {...report, ...base, input_status: input.status, input_reason: input.reason, pool_sampling: poolSampling, duration_ms: Date.now() - started};
-      await writeJsonAtomic(statusPath, status);
+      const published = await publish(status);
       console.log(JSON.stringify({process: base.process, status: status.status, input_status: input.status, input_reason: input.reason,
         candidates: status.asset_count, top10: status.top10.length, checked: status.checked, buys: status.buys, sells: status.sells,
         reasons: status.rejection_counts, pool_sampling: poolSampling, duration_ms: status.duration_ms}));
-      beat(input.status === 'READY' ? status.status : 'WAITING', input.reason);
+      beat(input.status === 'READY' ? status.status : 'WAITING', published ? input.reason : 'STATUS_WRITE_FAILED');
     } catch (error) {
       const reason = safeReason(error);
-      await writeJsonAtomic(statusPath, {...base, status: 'ERROR', reason, generated_at: new Date().toISOString()});
+      await publish({...base, status: 'ERROR', reason, generated_at: new Date().toISOString()});
       beat('ERROR', reason);
       console.error(JSON.stringify({process: base.process, status: 'ERROR', reason}));
     }
@@ -61,5 +64,5 @@ await withFileLock(path.join(dataDir, 'locks', 'strategy-paper-worker.lock'), as
       if (error.name !== 'AbortError') throw error;
     });
   }
-  await writeJsonAtomic(statusPath, {...base, status: 'STOPPED', generated_at: new Date().toISOString()});
+  await publish({...base, status: 'STOPPED', generated_at: new Date().toISOString()});
 });
