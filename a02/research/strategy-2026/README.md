@@ -1,14 +1,15 @@
 # A02 Memecoin-Strategie 2026
 
-Dieser Prüfstand dokumentiert die Schritte 1 bis 5 aus dem Projektplan. Die Auswertung arbeitet mit öffentlichen Marktbeobachtungen und Testdaten. Der Entscheidungsmodus ist `PAPER_ONLY`. [Projektplan](https://chatgpt.com/share/6b1422ab-fc9c-83eb-ab2f-a8b48f6859d0)
+Dieser Prüfstand dokumentiert die Schritte 1 bis 6 aus dem Projektplan. Die Auswertung arbeitet mit öffentlichen Marktbeobachtungen und Testdaten. Der Entscheidungsmodus ist `PAPER_ONLY`. [Projektplan](https://chatgpt.com/share/6b1422ab-fc9c-83eb-ab2f-a8b48f6859d0)
 
 | Schritt | Material | Stand |
 | --- | --- | --- |
 | 1–3 Marktdaten, Statistik und Frühindikatoren | [Quellen und Reproduktion](a02-year-analysis/README.txt), [Jahresbericht](evidence/A02_2026_JAHRESANALYSE.json) | 166.151 Beobachtungen und 25.077 DEX-Assets an fünf teilweise erfassten Tagen. 1.234 Roh-Episoden mit Preisverdopplung innerhalb einer Reihe für denselben Pool und Anbieter. 220 Episoden hatten zuvor ein beobachtbares WATCH-Signal. |
 | 4 Architektur und Live-Erkennung | [Pilot](a02-pumpswap-pilot/README.txt), [Livebericht](evidence/A02_PUMPSWAP_PILOT_LIVE.json) | Ein bestätigter neuer PumpSwap-Pool. 166 ms ab Empfang bis zur Quote-Entscheidung. Die Jupiter-Routenkennung stimmt nicht mit dem beobachteten Pool überein. Kein belegter Kauf- und Rückverkauf über denselben Pool. |
 | 5 Top-10-Strategie | [Rangliste](a02-top10/top10.mjs), [Einstieg](a02-top10/entry-signals.mjs), [Ausstieg](a02-top10/exit-signals.mjs), [Auswertung des realen PumpSwap-Treffers](evidence/pumpswap-observation-result.json), [P=NIS-Archivbeispiel](evidence/archive-observation-input.json) | Reproduzierbare PAPER_ONLY-Signale mit nachvollziehbaren Ablehnungsgründen. Für den realen Treffer blieb die Rangliste mangels Markthistorie, Risiko- und Quote-Belegen leer. |
+| 6 Historischer Test | [Prüfprotokoll und Reproduktion](a02-phase6/README.md), [Ergebnisse](evidence/phase6-backtest-report.json) | 136.087 Solana-Beobachtungen, 16 Marktfilter-Treffer, 0 vollständige historische Ausführungsbelege. Hypothetische Gebühren-, Slippage- und Ausstiegsszenarien mit dokumentierten Datenlücken. |
 
-Die Jahresauswertung zählt im beobachteten DEX-Ausschnitt. Die Zahl aller handelbaren Memecoins und die Profitabilität der Strategie bleiben offen. Schritt 6 sieht die historische Simulation mit Gebühren, Slippage, fehlender Liquidität und Verlusten vor. Die öffentliche Archivauswertung und die Liveprobe lassen sich unabhängig prüfen. [Solana-Transaktion des Live-Treffers](https://explorer.solana.com/tx/5za882G7dQhYWLWkGsUydgAr7ap5sFCro2eeofV6W7z9jFDVGnGLgiGtcjqpgxK8NC3uDjty1ZAC8nzUoaCKzi61) · [Jupiter-Quote-API](https://developers.jup.ag/docs/api-reference/swap/order)
+Die Jahresauswertung zählt im beobachteten DEX-Ausschnitt. Die Zahl aller handelbaren Memecoins und die Profitabilität der Strategie bleiben offen. Die Archivauswertung und die Liveprobe lassen sich unabhängig prüfen. [Solana-Transaktion des Live-Treffers](https://explorer.solana.com/tx/5za882G7dQhYWLWkGsUydgAr7ap5sFCro2eeofV6W7z9jFDVGnGLgiGtcjqpgxK8NC3uDjty1ZAC8nzUoaCKzi61) · [Jupiter-Quote-API](https://developers.jup.ag/docs/api-reference/swap/order)
 
 ## Prüfen
 

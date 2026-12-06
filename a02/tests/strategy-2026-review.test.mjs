@@ -12,6 +12,9 @@ import '../research/strategy-2026/a02-pumpswap-pilot/stream.test.mjs';
 import '../research/strategy-2026/a02-top10/entry-signals.test.mjs';
 import '../research/strategy-2026/a02-top10/exit-signals.test.mjs';
 import '../research/strategy-2026/a02-top10/top10.test.mjs';
+import '../research/strategy-2026/a02-phase6/archive-market.test.mjs';
+import '../research/strategy-2026/a02-phase6/execution-audit.test.mjs';
+import '../research/strategy-2026/a02-phase6/price-path.test.mjs';
 
 const research = path => new URL(`../research/strategy-2026/${path}`, import.meta.url);
 
@@ -35,4 +38,21 @@ test('Phase 5 reproduces the archived exact-pool P=NIS market decision', () => {
   assert.deepEqual(actual.signals, []);
   assert.ok(actual.excluded[0].reasons.includes('PRICE_MOMENTUM_BELOW_MINIMUM'));
   assert.ok(actual.excluded[0].reasons.includes('BUY_SHARE_BELOW_MINIMUM'));
+});
+
+test('Phase 6 reproduces the published historical result and keeps price estimates separate from execution proof', () => {
+  const command = fileURLToPath(research('a02-phase6/report-phase6.mjs'));
+  const market = fileURLToPath(research('evidence/phase6-market-screen.json'));
+  const marks = fileURLToPath(research('evidence/phase6-price-marks.json'));
+  const expected = JSON.parse(readFileSync(research('evidence/phase6-backtest-report.json'), 'utf8'));
+  const actual = JSON.parse(execFileSync(process.execPath, [command, market, marks], {encoding: 'utf8'}));
+  assert.deepEqual(actual, expected);
+  assert.equal(actual.historicalExecutionEvidence.checkedObservations, 16);
+  assert.equal(actual.historicalExecutionEvidence.quoteEstimates, 0);
+  assert.equal(actual.historicalExecutionEvidence.realizedPnlCents, null);
+  assert.equal(actual.historicalExecutionEvidence.paperBookings, 0);
+  const standard = actual.priceMarkSensitivity.scenarios.find(scenario => scenario.scenario.name === 'BASE_COST');
+  assert.equal(standard.exitMarks, 1);
+  assert.equal(standard.openPositions.length, 3);
+  assert.equal(standard.paperBookings, 0);
 });
