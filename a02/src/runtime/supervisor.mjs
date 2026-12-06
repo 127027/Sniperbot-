@@ -17,13 +17,21 @@ export const WORKERS=Object.freeze([
  {id:"strategy-preview",script:"src/runtime/strategy-preview-process.mjs",args:[],timeoutMs:120000},
  {id:"pool-events",script:"src/runtime/pool-event-process.mjs",args:[],timeoutMs:180000}
 ]);
-export function selectWorkers(config){const protocol=config?.runtime?.research_protocol??"V2";if(!["V2","V3"].includes(protocol)||protocol==="V3"&&config.runtime.integration_stage!=="SHADOW_ONLY")throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");return protocol==="V2"?WORKERS:WORKERS.map(w=>w.id==="coordinator"?{...w,script:"scripts/research-v3-pilot.mjs",args:[]}:w);}
+const PAPER_WORKER=Object.freeze({id:"strategy-paper",script:"src/runtime/strategy-paper-process.mjs",args:[],timeoutMs:240000});
+export function selectWorkers(config){
+ const stage=config?.runtime?.integration_stage??"SHADOW_ONLY";
+ const protocol=config?.runtime?.research_protocol??"V2";
+ if(!["SHADOW_ONLY","PAPER_LOCAL"].includes(stage)||stage==="PAPER_LOCAL"&&config?.mode!=="PAPER_ONLY")throw Error("INTEGRATION_STAGE_CONFIG_INVALID");
+ if(!["V2","V3"].includes(protocol)||protocol==="V3"&&config?.runtime?.integration_stage!=="SHADOW_ONLY")throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
+ if(stage==="PAPER_LOCAL")return WORKERS.map(w=>w.id==="strategy-preview"?PAPER_WORKER:w);
+ return protocol==="V2"?WORKERS:WORKERS.map(w=>w.id==="coordinator"?{...w,script:"scripts/research-v3-pilot.mjs",args:[]}:w);
+}
 const safe=x=>typeof x==="string"&&/^[A-Z0-9_:,.-]{1,160}$/.test(x)?x:null;
 export function restartDelay(failures){return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));}
 export function statusAge(value,now=Date.now()){const t=Date.parse(value);return Number.isFinite(t)&&t<=now?Math.floor((now-t)/1000):null;}
 export function redact(line,env=process.env){
  let s=String(line);
- for(const key of ["A02_GITHUB_TOKEN","R32_HELIUS_API_KEY"]){const v=env[key];if(v)s=s.split(v).join("[REDACTED]");}
+ for(const key of ["A02_GITHUB_TOKEN","R32_HELIUS_API_KEY","A02_JUPITER_API_KEY"]){const v=env[key];if(v)s=s.split(v).join("[REDACTED]");}
  return s.replace(/([?&](?:api[-_]?key|token|key)=)[^&\s"']+/gi,"$1[REDACTED]").replace(/Bearer\s+[^\s"']+/gi,"Bearer [REDACTED]").slice(0,4000);
 }
 export class Supervisor{
@@ -80,7 +88,7 @@ export class Supervisor{
  stop(){this.stopping=true;for(const r of this.records)this.stopWorker(r,"SUPERVISOR_STOP");}
  snapshot(){
   const now=this.clock(),workers=this.records.map(r=>({id:r.spec.id,state:r.state,phase:r.phase,reason:r.reason,pid:r.pid,restarts:r.restarts,last_progress_at:r.lastProgressAt,progress_age_seconds:r.child?Math.max(0,Math.floor((now-r.lastBeat)/1000)):null,retry_in_seconds:r.child||this.stopping?null:Math.max(0,Math.ceil((r.nextAt-now)/1000)),last_exit:r.lastExit}));
-  return {schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",trade_status:"BLOCKED_RESEARCH_PILOT",generated_at:new Date(this.wallClock()).toISOString(),status:this.stopping?(this.records.some(r=>r.child)?"STOPPING":"STOPPED"):workers.every(w=>w.state==="RUNNING"&&!["ERROR","RETRY_CHECK","BLOCKED","UNAVAILABLE"].includes(w.phase))?"RUNNING":"DEGRADED",workers};
+  return {schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",trade_status:workers.some(w=>w.id==="strategy-paper")?"LOCAL_PAPER_STRATEGY_ENABLED":"BLOCKED_RESEARCH_PILOT",generated_at:new Date(this.wallClock()).toISOString(),status:this.stopping?(this.records.some(r=>r.child)?"STOPPING":"STOPPED"):workers.every(w=>w.state==="RUNNING"&&!["ERROR","RETRY_CHECK","BLOCKED","UNAVAILABLE"].includes(w.phase))?"RUNNING":"DEGRADED",workers};
  }
 }
 export async function acquireSupervisorLock(port=3031){

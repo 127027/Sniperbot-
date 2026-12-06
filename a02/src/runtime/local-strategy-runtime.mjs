@@ -170,9 +170,13 @@ export class LocalStrategyRuntime {
 
     const current = await readPaperState(this.dataDir);
     const fills = receipts.filter(row => row.status === 'SIMULATED_FILL');
+    const rejectionCounts = {};
+    for (const row of watch.excluded) {
+      for (const reason of row.reasons) rejectionCounts[reason] = (rejectionCounts[reason] ?? 0) + 1;
+    }
     return {schema: 'a02.local-strategy-status.v1', process: 'strategy', mode: 'PAPER_ONLY', no_trade: true,
       generated_at: iso(this.clock()), status: fills.length ? 'PAPER_FILLS' : receipts.length ? 'CHECKED' : 'MONITORING',
-      top10: watch.top10, diagnostics, advisories, asset_count: candidates.length, shortlisted_memes: meme.top10.length,
+      top10: watch.top10, diagnostics, advisories, rejection_counts: rejectionCounts, asset_count: candidates.length, shortlisted_memes: meme.top10.length,
       checked: receipts.length, receipts, buys: fills.filter(row => row.action === 'BUY').length,
       sells: fills.filter(row => row.action === 'SELL').length, cash_cents: current.ledger.cash_cents,
       open_positions: current.ledger.positions.length, strategy_open_positions: current.ledger.positions.filter(owner).length};

@@ -22,6 +22,18 @@ const DOTS=[["dot-1",DATA_PATHS.dot1],["dot-2",DATA_PATHS.dot2],["dot-3",DATA_PA
 function isoNow(clock){const value=clock(),date=value instanceof Date?value:new Date(value);if(!Number.isFinite(date.getTime()))throw new TypeError("CLOCK_RETURNED_INVALID_DATE");return date.toISOString();}
 function sha256(value){return createHash("sha256").update(value,"utf8").digest("hex");}
 
+export async function readPaperStrategyStatus(dataDir, now=Date.now()){
+ const unavailable=status=>({status,mode:"PAPER_ONLY",top10:[],receipts:[]});
+ let report;
+ try{report=JSON.parse(await readFile(path.join(dataDir,"status","strategy-paper.json"),"utf8"));}
+ catch(error){return unavailable(error.code==="ENOENT"?"WAITING":"UNAVAILABLE");}
+ const at=Date.parse(report?.generated_at),age=now-at;
+ if(report?.schema!=="a02.local-strategy-status.v1"||report.mode!=="PAPER_ONLY"||report.no_trade!==true||report.integration_stage!=="PAPER_LOCAL"||
+  !["MONITORING","CHECKED","PAPER_FILLS","ERROR","STOPPED"].includes(report.status)||!Number.isFinite(age)||age<0)return unavailable("UNAVAILABLE");
+ if(age>120000&&report.status!=="STOPPED")return {...unavailable("STALE"),generated_at:report.generated_at};
+ return {...report,top10:Array.isArray(report.top10)?report.top10.slice(0,10):[],receipts:Array.isArray(report.receipts)?report.receipts.slice(0,3):[]};
+}
+
 export class DashboardService{
  constructor({transport,dataDir,codeRoot=process.cwd(),config={},clock=()=>new Date(),cacheMs=10000}={}){
   if(!transport||typeof transport.readFile!=="function"||typeof transport.getBranchHead!=="function")throw new TypeError("GITHUB_TRANSPORT_REQUIRED");
@@ -40,7 +52,7 @@ export class DashboardService{
   catch(error){if(error.code==="ENOENT")return null;return{local_read_error:error.message??"READ_FAILED"};}
  }
  async #codeVersion(){
-  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json","src/runtime/strategy-preview.mjs","src/runtime/strategy-preview-process.mjs","src/runtime/local-paper-runtime.mjs","research/strategy-2026/a02-top10/top10.mjs","research/strategy-2026/a02-top10/entry-signals.mjs","research/strategy-2026/a02-top10/exit-signals.mjs"];
+  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json","src/runtime/strategy-preview.mjs","src/runtime/strategy-preview-process.mjs","src/runtime/local-paper-runtime.mjs","src/runtime/strategy-paper-process.mjs","src/runtime/local-strategy-runtime.mjs","src/runtime/strategy-paper-proof.mjs","research/strategy-2026/a02-top10/top10.mjs","research/strategy-2026/a02-top10/entry-signals.mjs","research/strategy-2026/a02-top10/exit-signals.mjs"];
   const hash=createHash("sha256");
   for(const name of files){
    hash.update(name+"\0");

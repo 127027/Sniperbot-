@@ -19,9 +19,9 @@ Ten equally weighted engineering milestones, each credited only after tests for 
 | 9 End-to-end UI/reporting and packaging | Real current status for every worker/entry/exit/block; tested single START; release candidate only after prior milestones. |
 | 10 Validation and live acceptance | Historical evaluation without lookahead, explicit coverage limitations, measured autonomous paper buy then sell and 24h reliability. |
 
-## Current branch restrictions
+## Local PAPER_ONLY operation
 
-The common baseline contains both prior implementations. The new minute preview is a supervised local read-only process using the persisted catalog and existing EUR ledger. It cannot emit entries, exits or mutate the ledger. The preview uses Solana current-pool observations and can accept a newer completed targeted refresh when the chain, mint, pool, provider request and receipt agree. A bounded, read-only local journal lookup can supply missing 5–7 min and 60–70 min reference points from the same pool and provider. Observations measure request-start time, and provider cadence can still limit coverage. An optional CoinGecko reference joins the capped current meme category and the Solana platform addresses by their provider ID. Matches retain the source and receipt time. Assets outside this partial reference remain unknown. Risk and executable quote proof are still absent in the preview. The legacy serial coordinator is disconnected from paper booking in this integration branch. Existing installation and five active automation prompts are not modified. No installer is released for deployment.
+The normal Windows start uses `PAPER_LOCAL` and the existing V2 research channels. It starts one local strategy worker in place of the shadow preview and uses the existing EUR ledger under `.a02-data`. V2 remains read-only with respect to booking. Local entries require a currently classified Solana mint, causal observations from the same provider and pool, a verified Classic SPL risk check, and current exact-pool buy and reverse quotes. The workflow retains its 500 EUR starting balance, 50 EUR stake and limit of 10 open positions. The optional `SHADOW_ONLY` setting runs the read-only preview. The 5–7 min and 60–70 min anchors, provider cadence, CoinGecko category coverage and exact-pool route availability can limit live signals. A running process is technical uptime. Its ledger is the source for actual simulated buys, sells and realized profit or loss.
 
 
 ## Pool-event integration (partial milestone 3)
@@ -36,7 +36,7 @@ V3 now has an alternative supervisor runner, persisted active batch, verified lo
 
 ## Paper execution test
 
-The bounded test command uses the same candidate-input reader as the preview. It starts with a separate EUR test ledger and requires the original strategy gates, a verified local Classic SPL mint and holder proof, and a walletless quote for the specified pool and amount. A WSOL bridge is accepted for the local strategy if all funds use the exact token pool and the legs join without a split. The test persists only simulated ledger entries. Quote gaps keep positions open, including after the maximum holding period. The normal supervisor still starts the shadow preview.
+The bounded test command uses the same candidate reader and decision path as the local paper worker. It starts with a separate EUR test ledger and requires the same strategy gates, verified Classic SPL mint and holder proof, and walletless exact-pool quotes. A WSOL bridge is accepted if all funds use the exact token pool and the legs join without a split. Quote gaps keep positions open, including after the maximum holding period.
 
 ```sh
 node scripts/strategy-paper-test.mjs --source-data COLLECTOR_DIR --run CHECK_ID --cycles 1

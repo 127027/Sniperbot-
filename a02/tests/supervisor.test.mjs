@@ -8,7 +8,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
-import {Supervisor,WORKERS,restartDelay,redact,statusAge,acquireSupervisorLock} from "../src/runtime/supervisor.mjs";
+import {Supervisor,WORKERS,selectWorkers,restartDelay,redact,statusAge,acquireSupervisorLock} from "../src/runtime/supervisor.mjs";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),epoch=Date.parse("2026-12-02T22:00:00.000Z");
 class FakeChild extends EventEmitter{
@@ -27,6 +27,17 @@ test("one start launches exactly six processes including continuous POLL coordin
  const f=fixture();let s=f.supervisor.tick();assert.equal(f.calls.length,6);assert.deepEqual(WORKERS.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-preview","pool-events"]);assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
  assert.ok(f.calls.every(c=>c.opts.windowsHide&&c.opts.stdio.includes("ipc")&&c.opts.cwd===root));assert.equal(s.status,"DEGRADED");f.advance(5000);assert.equal(f.calls.length,6);
  f.calls.forEach(c=>c.child.beat());s=f.supervisor.snapshot();assert.equal(s.status,"RUNNING");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
+});
+test("PAPER_LOCAL replaces the read-only preview with one strategy worker and retains the V2 coordinator",()=>{
+ const config={mode:"PAPER_ONLY",runtime:{integration_stage:"PAPER_LOCAL",research_protocol:"V2"}};
+ const workers=selectWorkers(config),f=fixture(workers);
+ const status=f.supervisor.tick();
+ assert.deepEqual(workers.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-paper","pool-events"]);
+ assert.equal(f.calls[4].args[0],path.join(root,"src/runtime/strategy-paper-process.mjs"));
+ assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
+ assert.equal(status.trade_status,"LOCAL_PAPER_STRATEGY_ENABLED");
+ assert.throws(()=>selectWorkers({...config,mode:"LIVE"}),/INTEGRATION_STAGE_CONFIG_INVALID/);
+ assert.throws(()=>selectWorkers({...config,runtime:{...config.runtime,research_protocol:"V3"}}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
 });
 test("crashed child restarts only after backoff, leaves other workers untouched",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.exit(7);assert.equal(f.supervisor.snapshot().workers[2].state,"BACKOFF");

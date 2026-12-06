@@ -35,9 +35,9 @@ const solanaAdapter=new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter,maxChecks:2});
 const paperRuntime=poll?new LocalPaperRuntime({dataDir,evidence:new PaperQuoteEvidence({rateLimiter,solanaAdapter}),maxChecks:2}):null;
 if(paperRuntime)await paperRuntime.initialize();
-// Integration builds must not book from the legacy serial path while the new strategy authority is incomplete.
+// The local strategy worker is the sole entry and exit decision maker.
 const coordinator=new ResearchCoordinatorV2({dataDir,channels,enricher:new ResearchEnricherV2({refresher:new TargetedMarketRefresh({rateLimiter,maxTargets:defaults.runtime?.research_target_count??3})}),riskCollector,paperRuntime:null,dispatchMode});
-if(poll)console.log("INTEGRATION_SHADOW_ONLY: legacy paper execution disconnected; no simulation bookings authorized.");
+if(poll)console.log("PAPER_ONLY: V2 is a research coordinator. Only the local strategy worker can book simulations.");
 let nextCycle=args.includes("--next"),attemptedNextCycleId=null;
 const continuous=args.includes("--continuous"),deadline=continuous?Infinity:Date.now()+(poll?460:65)*60000;let previous="";
 let stop=false;const beat=workerLifecycle(()=>{stop=true;});

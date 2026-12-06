@@ -3,11 +3,25 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {DashboardService} from "../src/runtime/dashboard.mjs";
+import {DashboardService,readPaperStrategyStatus} from "../src/runtime/dashboard.mjs";
+import {writeJsonAtomic} from "../src/storage/index.mjs";
 
 async function temp(){return mkdtemp(path.join(os.tmpdir(),"a02-dashboard-"));}
 const holdings={schema_version:"1.0.0",generated_at:"2026-11-30T10:00:00.000Z",mode:"PAPER_ONLY",positions:[]};
 const catalog={schema_version:"1.0.0",generated_at:"2026-11-30T10:00:00.000Z",mode:"PAPER_ONLY",candidates:[]};
+test("dashboard only displays fresh production paper strategy checks",async()=>{
+ const dir=await temp();try{
+  const now=Date.parse("2026-12-06T15:00:00Z"),file=path.join(dir,"status","strategy-paper.json");
+  assert.equal((await readPaperStrategyStatus(dir,now)).status,"WAITING");
+  const visible={schema:"a02.local-strategy-status.v1",mode:"PAPER_ONLY",no_trade:true,integration_stage:"PAPER_LOCAL",
+   status:"CHECKED",generated_at:new Date(now-1).toISOString(),buys:0,sells:0,top10:[],receipts:[{status:"BLOCKED"}]};
+  await writeJsonAtomic(file,visible);
+  assert.deepEqual(await readPaperStrategyStatus(dir,now),visible);
+  assert.equal((await readPaperStrategyStatus(dir,now+120000)).status,"STALE");
+  await writeJsonAtomic(file,{...visible,integration_stage:"SHADOW_ONLY"});
+  assert.equal((await readPaperStrategyStatus(dir,now)).status,"UNAVAILABLE");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
 test("dashboard reports missing Dot feeds explicitly and never treats them as success",async()=>{
  const dir=await temp();try{
   const files={"catalog/candidates.json":catalog,"portfolio/holdings.json":holdings};
@@ -40,7 +54,6 @@ test("dashboard marks stale holdings and verifies Dot 4 holdings input hash",asy
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
-import {writeJsonAtomic} from "../src/storage/index.mjs";
 test("dashboard exposes local pilot receipt separately from absent canonical feeds",async()=>{
  const dir=await temp();try{
   const files={"catalog/candidates.json":catalog,"portfolio/holdings.json":holdings};
