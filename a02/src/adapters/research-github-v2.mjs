@@ -2,6 +2,7 @@
 import {createHash} from "node:crypto";
 import {expandCatalogFile,CatalogBlobCache,parseCatalogManifest,readVerifiedCatalogFile} from "./catalog-shards.mjs";
 import {ROLES,jobPathV2,parseEventV2,validateResearchJobV2} from "../contracts/research-v2.mjs";
+import {jobPathV3,parseEventV3,validateResearchJobV3} from "../contracts/research-v3.mjs";
 const ROOT="https://api.github.com/repos/127027/Sniperbot-";
 const SHA=/^[a-f0-9]{40}$/;
 const branch="r32-data";
@@ -25,11 +26,13 @@ function decode(data,expected){
  return text;
 }
 export class ResearchGitHubTransportV2{
- constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber,dispatchMode="WORK",catalogCacheDir=null}={}){
+ constructor({token=process.env.A02_GITHUB_TOKEN,fetchImpl=globalThis.fetch,role,prNumber,dispatchMode="WORK",catalogCacheDir=null,protocol="V2"}={}){
   if(typeof token!=="string"||!token.trim())throw error("A02_GITHUB_TOKEN_NOT_CONFIGURED");
   if(typeof fetchImpl!=="function")throw error("FETCH_NOT_AVAILABLE");
   if(!ROLES.includes(role)||!Number.isSafeInteger(prNumber)||prNumber<1)throw error("V2_CHANNEL_REQUIRED");
   if(!["WORK","POLL"].includes(dispatchMode))throw error("DISPATCH_MODE_INVALID");
+  if(!["V2","V3"].includes(protocol)||protocol==="V3"&&dispatchMode!=="POLL")throw error("RESEARCH_PROTOCOL_INVALID");
+  this.protocol=protocol;this.jobPath=protocol==="V3"?jobPathV3:jobPathV2;this.parseEvent=protocol==="V3"?parseEventV3:parseEventV2;this.validateJob=protocol==="V3"?validateResearchJobV3:validateResearchJobV2;
   this.dispatchMode=dispatchMode;this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;this.catalogCache=new CatalogBlobCache(catalogCacheDir);
  }
  async #api(url,{method="GET",body}={}){
@@ -80,15 +83,15 @@ export class ResearchGitHubTransportV2{
   return {commit:f.commit,blob:f.blob,total_candidates:count};
  }
  async publishRequest(runId,content){
-  const path=jobPathV2(this.role,runId),blob=gitBlobSha(content);
+  const path=this.jobPath(this.role,runId),blob=gitBlobSha(content);
   let q;try{q=JSON.parse(content);}catch{throw error("REQUEST_JSON_INVALID");}
-  if(!validateResearchJobV2(q).valid||q.dot_id!==this.role||q.run_id!==runId||(q.dispatch_mode??"WORK")!==this.dispatchMode)throw error("V2_REQUEST_INVALID");
+  if(!this.validateJob(q).valid||q.dot_id!==this.role||q.run_id!==runId||(q.dispatch_mode??"WORK")!==this.dispatchMode)throw error("V2_REQUEST_INVALID");
   let head=await this.head(),existing=await this.#read(path,head);
   if(existing){if(existing.blob!==blob||existing.content!==content)throw error("REQUEST_CONFLICT");return existing;}
   // Creation only, never send a replacement SHA. Recover ambiguous writes
   // by reading the current immutable head, never by blind overwrite.
   try{
-   const r=await this.#api(ROOT+"/contents/"+path,{method:"PUT",body:{message:"A02 PAPER_ONLY V2 research job "+runId,content:Buffer.from(content,"utf8").toString("base64"),branch}});
+   const r=await this.#api(ROOT+"/contents/"+path,{method:"PUT",body:{message:"A02 PAPER_ONLY "+this.protocol+" research job "+runId,content:Buffer.from(content,"utf8").toString("base64"),branch}});
    head=sha(r?.commit?.sha);
    if(r?.content?.sha!==blob)throw error("REQUEST_RECEIPT_MISMATCH");
   }catch(e){
@@ -107,7 +110,7 @@ export class ResearchGitHubTransportV2{
   if(cmp?.status!=="ahead"||cmp?.merge_base_commit?.sha!==commit)throw error("COMMIT_NOT_DATA_ANCESTOR");
  }
  async readReference(ref,kind){
-  if(!ref||!ROLES.includes(ref.dot_id)||ref.path!==jobPathV2(ref.dot_id,ref.run_id,kind))throw error("REFERENCE_PATH_INVALID");
+  if(!ref||!ROLES.includes(ref.dot_id)||ref.path!==this.jobPath(ref.dot_id,ref.run_id,kind))throw error("REFERENCE_PATH_INVALID");
   const head=await this.head();await this.assertAncestor(ref.commit,head);
   const f=await this.#read(ref.path,ref.commit),current=await this.#read(ref.path,head);
   if(!f||!current||f.blob!==ref.blob||current.blob!==ref.blob||f.content!==current.content)throw error("REFERENCE_READBACK_FAILED");
@@ -115,14 +118,14 @@ export class ResearchGitHubTransportV2{
  }
  async verifyRequest(runId,commit,blob,content){
   await this.assertAncestor(commit);
-  const f=await this.#read(jobPathV2(this.role,runId),commit);
+  const f=await this.#read(this.jobPath(this.role,runId),commit);
   if(!f||f.blob!==blob||f.content!==content)throw error("REQUEST_READBACK_FAILED");
   // Require the pinned request also to remain present on the data branch.
-  const current=await this.#read(jobPathV2(this.role,runId),await this.head());
+  const current=await this.#read(this.jobPath(this.role,runId),await this.head());
   if(!current||current.blob!==blob||current.content!==content)throw error("REQUEST_BRANCH_MISMATCH");
   return f;
  }
- #commandOK(body){const p=parseEventV2(body);return p?.dot_id===this.role&&(p.dispatch_mode??"WORK")===this.dispatchMode;}
+ #commandOK(body){const p=this.parseEvent(body);return p?.dot_id===this.role&&(p.dispatch_mode??"WORK")===this.dispatchMode;}
  #validComment(c,body){
   return Number.isSafeInteger(c?.id)&&c.id>0&&c.body===body&&c.user?.login===owner&&c.user?.type==="User"&&c.issue_url===ROOT+"/issues/"+this.prNumber&&typeof c.created_at==="string"&&c.created_at===c.updated_at;
  }
@@ -154,6 +157,6 @@ export class ResearchGitHubTransportV2{
   return this.verifyComment(c.id,body);
  }
  async result(runId){
-  return this.#read(jobPathV2(this.role,runId,"result"),await this.head());
+  return this.#read(this.jobPath(this.role,runId,"result"),await this.head());
  }
 }
