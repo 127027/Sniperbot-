@@ -319,3 +319,22 @@ test("a conflicting retained timestamp cannot overwrite pinned observation",()=>
  await assert.rejects(c.tick({initialJob:q}),/CATALOG_REFERENCE_COUNT_MISMATCH/);
  assert.equal(tr.posts,0);assert.equal(tr.files.size,0);
  }));
+
+import {prepareInitialResearchJob,selectInitialRecoveryTargets} from "../src/runtime/initial-evidence-recovery.mjs";
+function recoveryScreen(f){const c=f.evidence.candidates[0];return {schema_version:"a02.opportunity-screen.v1",mode:"PAPER_ONLY",no_trade:true,generated_at:t(-5),rows:[{asset_id:c.asset_id,chain_id:c.chain_id,contract_address:c.contract_address,pool_address:c.pool_address,lane:"DEMAND_LEAD",score:90,latest_observed_at:t(-5)}]};}
+test("stale initial evidence can be recovered with one bounded fresh provider refresh, never timestamp rewriting",async()=>{
+ const f=initialFixture(),screen=recoveryScreen(f),original=structuredClone(f.evidence);f.evidence.generated_at=t(-121);let calls=0,stages=[];
+ const result=await prepareInitialResearchJob({input:f,loadScreen:async()=>screen,refresher:{async refresh(targets){calls++;assert.equal(targets.length,1);assert.equal(targets[0].asset_id,f.evidence.candidates[0].asset_id);assert.equal(targets[0].pool_address,"PoolA");return original;}},clock:()=>now,onStage:async x=>stages.push(x)});
+ assert.equal(calls,1);assert.equal(result.job.candidates.length,1);assert.deepEqual(stages,["REFRESH_INITIAL_EVIDENCE","VALIDATE_REFRESHED_DOT1_INPUT"]);assert.equal(f.evidence.generated_at,t(-121));
+});
+test("no recovery for stale holdings or unpinned and old targets; old quotes remain rejected",async()=>{
+ const f=initialFixture(),screen=recoveryScreen(f);f.evidence.generated_at=t(-121);
+ let calls=0;const refresher={async refresh(){calls++;return f.evidence;}};
+ await assert.rejects(prepareInitialResearchJob({input:f,loadScreen:async()=>({...screen,generated_at:t(-301)}),refresher,clock:()=>now}),/NO_PINNED_RECOVERY_TARGETS/);
+ await assert.rejects(prepareInitialResearchJob({input:f,loadScreen:async()=>({...screen,rows:screen.rows.map(x=>({...x,asset_id:"solana:mainnet-beta:Unknown"}))}),refresher,clock:()=>now}),/NO_PINNED_RECOVERY_TARGETS/);
+ assert.equal(calls,0);
+ await assert.rejects(prepareInitialResearchJob({input:f,loadScreen:async()=>screen,refresher,clock:()=>now}),/LOCAL_EVIDENCE_STALE_OR_INVALID/);assert.equal(calls,1);
+ const stale={...f,holdingsFile:pinned({mode:"PAPER_ONLY",schema_version:"1.0.0",generated_at:t(-301),positions:[]})};
+ await assert.rejects(prepareInitialResearchJob({input:stale,loadScreen:async()=>screen,refresher,clock:()=>now}),/HOLDINGS_STALE/);assert.equal(calls,1);
+ const fresh=initialFixture();await prepareInitialResearchJob({input:fresh,loadScreen:async()=>screen,refresher,clock:()=>now});assert.equal(calls,1);
+});

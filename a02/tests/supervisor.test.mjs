@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {mkdtemp,writeFile,rm} from "node:fs/promises";
+import {mkdir,mkdtemp,writeFile,rm} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
-import {Supervisor,WORKERS,restartDelay,redact,statusAge,acquireSupervisorLock} from "../src/runtime/supervisor.mjs";
+import {Supervisor,WORKERS,selectWorkers,restartDelay,redact,statusAge,acquireSupervisorLock} from "../src/runtime/supervisor.mjs";
+import {requestSupervisorStop,takeSupervisorStop} from "../src/runtime/stop-request.mjs";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),epoch=Date.parse("2026-12-02T22:00:00.000Z");
 class FakeChild extends EventEmitter{
@@ -23,21 +24,48 @@ function fixture(workers=WORKERS){
  const supervisor=new Supervisor({root,workers,clock:()=>now,wallClock:()=>epoch+now,graceMs:1000,spawnImpl:(exe,args,opts)=>{const child=new FakeChild(100+calls.length);calls.push({exe,args,opts,child});return child;}});
  return {supervisor,calls,advance:n=>{now+=n;return supervisor.tick();}};
 }
-test("one start launches exactly four processes including continuous POLL coordinator",()=>{
- const f=fixture();let s=f.supervisor.tick();assert.equal(f.calls.length,4);assert.deepEqual(WORKERS.map(w=>w.id),["collector","engine","coordinator","dashboard"]);assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
- assert.ok(f.calls.every(c=>c.opts.windowsHide&&c.opts.stdio.includes("ipc")&&c.opts.cwd===root));assert.equal(s.status,"DEGRADED");f.advance(5000);assert.equal(f.calls.length,4);
+test("one start launches exactly six processes including continuous POLL coordinator",()=>{
+ const f=fixture();let s=f.supervisor.tick();assert.equal(f.calls.length,6);assert.deepEqual(WORKERS.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-preview","pool-events"]);assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
+ assert.ok(f.calls.every(c=>c.opts.windowsHide&&c.opts.stdio.includes("ipc")&&c.opts.cwd===root));assert.equal(s.status,"DEGRADED");f.advance(5000);assert.equal(f.calls.length,6);
  f.calls.forEach(c=>c.child.beat());s=f.supervisor.snapshot();assert.equal(s.status,"RUNNING");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
+});
+test("PAPER_LOCAL replaces the read-only preview with one strategy worker and retains the V2 coordinator",()=>{
+ const config={mode:"PAPER_ONLY",runtime:{integration_stage:"PAPER_LOCAL",research_protocol:"V2"}};
+ const workers=selectWorkers(config),f=fixture(workers);
+ const status=f.supervisor.tick();
+ assert.deepEqual(workers.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-paper","pool-events"]);
+ assert.equal(f.calls[4].args[0],path.join(root,"src/runtime/strategy-paper-process.mjs"));
+ assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
+ assert.equal(status.trade_status,"LOCAL_PAPER_STRATEGY_ENABLED");
+ assert.throws(()=>selectWorkers({...config,mode:"LIVE"}),/INTEGRATION_STAGE_CONFIG_INVALID/);
+ assert.throws(()=>selectWorkers({...config,runtime:{...config.runtime,research_protocol:"V3"}}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
 });
 test("crashed child restarts only after backoff, leaves other workers untouched",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.exit(7);assert.equal(f.supervisor.snapshot().workers[2].state,"BACKOFF");
- f.advance(4999);assert.equal(f.calls.length,4);f.advance(1);assert.equal(f.calls.length,5);assert.deepEqual(f.calls[4].args.slice(1),["--run","--poll","--continuous"]);f.calls[4].child.beat("WAITING");assert.equal(f.supervisor.snapshot().workers[2].restarts,1);
+ f.advance(4999);assert.equal(f.calls.length,6);f.advance(1);assert.equal(f.calls.length,7);assert.deepEqual(f.calls[6].args.slice(1),["--run","--poll","--continuous"]);f.calls[6].child.beat("WAITING");assert.equal(f.supervisor.snapshot().workers[2].restarts,1);
 });
 test("hang requests graceful shutdown, force kill after grace, never restarts until confirmed exit",()=>{
  const f=fixture([{id:"coordinator",script:"pilot.mjs",args:[],timeoutMs:100}]);f.supervisor.tick();const child=f.calls[0].child;child.beat("WAITING");f.advance(101);assert.equal(child.messages[0].type,"a02-shutdown");assert.equal(f.supervisor.snapshot().workers[0].state,"STOPPING");
  f.advance(999);assert.equal(child.kills.length,0);f.advance(1);assert.deepEqual(child.kills,["SIGKILL"]);f.advance(5000);assert.equal(f.calls.length,1);child.exit(null,"SIGKILL");f.advance(5000);assert.equal(f.calls.length,2);
 });
 test("manual stop never launches another worker",()=>{
- const f=fixture();f.supervisor.tick();f.supervisor.stop();assert.ok(f.calls.every(c=>c.child.messages.length===1));f.calls.forEach(c=>c.child.exit(0));f.advance(1000000);assert.equal(f.calls.length,4);assert.equal(f.supervisor.snapshot().status,"STOPPED");
+ const f=fixture();f.supervisor.tick();f.supervisor.stop();assert.ok(f.calls.every(c=>c.child.messages.length===1));f.calls.forEach(c=>c.child.exit(0));f.advance(1000000);assert.equal(f.calls.length,6);assert.equal(f.supervisor.snapshot().status,"STOPPED");
+});
+test("local stop requests are fresh, idempotent and bound to the running instance",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-stop-"));
+ const active="6abccd7f-01ad-4ca9-8e72-62c870775bd1";
+ const previous="ab51c3e3-a018-4959-b65d-b6d33f95208f";
+ const status={schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",status:"RUNNING",instance_id:active,generated_at:new Date(epoch).toISOString()};
+ try{
+  await mkdir(path.join(dir,"status"));
+  await assert.rejects(requestSupervisorStop(dir,{...status,instance_id:"../outside"},epoch),/INVALID_SUPERVISOR_INSTANCE/);
+  await assert.rejects(requestSupervisorStop(dir,status,epoch+30_001),/NO_CURRENT_SUPERVISOR/);
+  await requestSupervisorStop(dir,{...status,instance_id:previous},epoch);
+  assert.equal(await takeSupervisorStop(dir,active),false);
+  await Promise.all([requestSupervisorStop(dir,status,epoch),requestSupervisorStop(dir,status,epoch)]);
+  assert.equal(await takeSupervisorStop(dir,active),true);
+  assert.equal(await takeSupervisorStop(dir,active),false);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
 test("heartbeat error is degraded, never a successful market or BUY result",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.beat("RETRY_CHECK","GITHUB_ERROR");const s=f.supervisor.snapshot();assert.equal(s.status,"DEGRADED");assert.equal(s.workers[2].reason,"GITHUB_ERROR");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");

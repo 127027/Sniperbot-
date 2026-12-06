@@ -8,19 +8,31 @@ import {readFile,mkdir,writeFile,rename,unlink} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {setTimeout as delay} from "node:timers/promises";
 import {randomUUID} from "node:crypto";
+import {takeSupervisorStop} from "./stop-request.mjs";
 
 export const WORKERS=Object.freeze([
  {id:"collector",script:"src/runtime/collector-process.mjs",args:[],timeoutMs:900000},
  {id:"engine",script:"src/runtime/engine-process.mjs",args:[],timeoutMs:600000},
  {id:"coordinator",script:"scripts/research-v2-pilot.mjs",args:["--run","--poll","--continuous"],timeoutMs:900000},
- {id:"dashboard",script:"src/runtime/dashboard-server.mjs",args:[],timeoutMs:120000}
+ {id:"dashboard",script:"src/runtime/dashboard-server.mjs",args:[],timeoutMs:120000},
+ {id:"strategy-preview",script:"src/runtime/strategy-preview-process.mjs",args:[],timeoutMs:120000},
+ {id:"pool-events",script:"src/runtime/pool-event-process.mjs",args:[],timeoutMs:180000}
 ]);
+const PAPER_WORKER=Object.freeze({id:"strategy-paper",script:"src/runtime/strategy-paper-process.mjs",args:[],timeoutMs:240000});
+export function selectWorkers(config){
+ const stage=config?.runtime?.integration_stage??"SHADOW_ONLY";
+ const protocol=config?.runtime?.research_protocol??"V2";
+ if(!["SHADOW_ONLY","PAPER_LOCAL"].includes(stage)||stage==="PAPER_LOCAL"&&config?.mode!=="PAPER_ONLY")throw Error("INTEGRATION_STAGE_CONFIG_INVALID");
+ if(!["V2","V3"].includes(protocol)||protocol==="V3"&&config?.runtime?.integration_stage!=="SHADOW_ONLY")throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
+ if(stage==="PAPER_LOCAL")return WORKERS.map(w=>w.id==="strategy-preview"?PAPER_WORKER:w);
+ return protocol==="V2"?WORKERS:WORKERS.map(w=>w.id==="coordinator"?{...w,script:"scripts/research-v3-pilot.mjs",args:[]}:w);
+}
 const safe=x=>typeof x==="string"&&/^[A-Z0-9_:,.-]{1,160}$/.test(x)?x:null;
 export function restartDelay(failures){return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));}
 export function statusAge(value,now=Date.now()){const t=Date.parse(value);return Number.isFinite(t)&&t<=now?Math.floor((now-t)/1000):null;}
 export function redact(line,env=process.env){
  let s=String(line);
- for(const key of ["A02_GITHUB_TOKEN","R32_HELIUS_API_KEY"]){const v=env[key];if(v)s=s.split(v).join("[REDACTED]");}
+ for(const key of ["A02_GITHUB_TOKEN","R32_HELIUS_API_KEY","A02_JUPITER_API_KEY"]){const v=env[key];if(v)s=s.split(v).join("[REDACTED]");}
  return s.replace(/([?&](?:api[-_]?key|token|key)=)[^&\s"']+/gi,"$1[REDACTED]").replace(/Bearer\s+[^\s"']+/gi,"Bearer [REDACTED]").slice(0,4000);
 }
 export class Supervisor{
@@ -77,7 +89,7 @@ export class Supervisor{
  stop(){this.stopping=true;for(const r of this.records)this.stopWorker(r,"SUPERVISOR_STOP");}
  snapshot(){
   const now=this.clock(),workers=this.records.map(r=>({id:r.spec.id,state:r.state,phase:r.phase,reason:r.reason,pid:r.pid,restarts:r.restarts,last_progress_at:r.lastProgressAt,progress_age_seconds:r.child?Math.max(0,Math.floor((now-r.lastBeat)/1000)):null,retry_in_seconds:r.child||this.stopping?null:Math.max(0,Math.ceil((r.nextAt-now)/1000)),last_exit:r.lastExit}));
-  return {schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",trade_status:"BLOCKED_RESEARCH_PILOT",generated_at:new Date(this.wallClock()).toISOString(),status:this.stopping?(this.records.some(r=>r.child)?"STOPPING":"STOPPED"):workers.every(w=>w.state==="RUNNING"&&!["ERROR","RETRY_CHECK","BLOCKED","UNAVAILABLE"].includes(w.phase))?"RUNNING":"DEGRADED",workers};
+  return {schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",trade_status:workers.some(w=>w.id==="strategy-paper")?"LOCAL_PAPER_STRATEGY_ENABLED":"BLOCKED_RESEARCH_PILOT",generated_at:new Date(this.wallClock()).toISOString(),status:this.stopping?(this.records.some(r=>r.child)?"STOPPING":"STOPPED"):workers.every(w=>w.state==="RUNNING"&&!["ERROR","RETRY_CHECK","BLOCKED","UNAVAILABLE"].includes(w.phase))?"RUNNING":"DEGRADED",workers};
  }
 }
 export async function acquireSupervisorLock(port=3031){
@@ -109,14 +121,17 @@ async function main(){
  if(config.mode!=="PAPER_ONLY"||!process.env.A02_GITHUB_TOKEN?.trim())throw Error("PAPER_ONLY_OR_GITHUB_AUTH_REQUIRED");
  const dataDir=path.resolve(root,config.runtime?.data_directory??".a02-data");
  if(dataDir!==path.resolve(root,".a02-data"))throw Error("DATA_DIRECTORY_MISMATCH");
- const log=makeLogger(dataDir),sup=new Supervisor({root,log});
+ const log=makeLogger(dataDir),sup=new Supervisor({root,log,workers:selectWorkers(config)});
+ const instanceId=randomUUID();
  const release=await acquireSupervisorLock();
  const stop=()=>sup.stop();process.once("SIGINT",stop);process.once("SIGTERM",stop);
  let lastPrint="",opened=false;
- async function persist(s){try{const data=await localData(dataDir);const stale=data.collector.age_seconds===null||data.collector.age_seconds>600||data.engine.holdings_age_seconds===null||data.engine.holdings_age_seconds>300||["ERROR","FAILED","UNAVAILABLE"].includes(data.collector.status)||data.collector.publication_status==="FAILED"||["ERROR","BLOCKED"].includes(data.engine.status);await saveStatus(dataDir,{...s,status:s.status==="RUNNING"&&stale?"DEGRADED":s.status,data});}catch(e){console.error("SUPERVISOR_STATUS_WRITE_FAILED",safe(e?.code)??"ERROR");}}
+ async function persist(s){try{const data=await localData(dataDir);const stale=data.collector.age_seconds===null||data.collector.age_seconds>600||data.engine.holdings_age_seconds===null||data.engine.holdings_age_seconds>300||["ERROR","FAILED","UNAVAILABLE"].includes(data.collector.status)||data.collector.publication_status==="FAILED"||["ERROR","BLOCKED"].includes(data.engine.status);await saveStatus(dataDir,{...s,instance_id:instanceId,status:s.status==="RUNNING"&&stale?"DEGRADED":s.status,data});}catch(e){console.error("SUPERVISOR_STATUS_WRITE_FAILED",safe(e?.code)??"ERROR");}}
  try{
   console.log("A02 PAPER_ONLY: Supervisor aktiv. Ctrl+C zum Beenden. Dashboard http://127.0.0.1:"+(config.runtime?.dashboard_port??3030));
   while(!sup.stopping){
+   try{if(await takeSupervisorStop(dataDir,instanceId)){sup.stop();break;}}
+   catch(e){log("supervisor","STOP_REQUEST_READ_FAILED "+(safe(e?.code)??"ERROR"));}
    const s=sup.tick();await persist(s);
    if(!opened&&process.platform==="win32"&&s.workers.find(w=>w.id==="dashboard")?.state==="RUNNING"){
     opened=true;const browser=spawn("explorer.exe",["http://127.0.0.1:"+(config.runtime?.dashboard_port??3030)],{windowsHide:true,stdio:"ignore"});browser.once("error",()=>console.warn("DASHBOARD_BROWSER_OPEN_FAILED"));browser.unref();
@@ -128,6 +143,7 @@ async function main(){
  }finally{
   sup.stop();while(sup.records.some(r=>r.child)){await persist(sup.tick());await delay(1000);}
   await persist(sup.snapshot());await release();
+  await takeSupervisorStop(dataDir,instanceId).catch(()=>{});
  }
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

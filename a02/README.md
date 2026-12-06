@@ -7,16 +7,16 @@ Windows 10/11, PowerShell 5.1, Node.js >=22 mit npm, GitHub-CLI mit bestehendem 
 1. Alte A02-Instanz vollständig beenden. Auch alte Pilotfenster schließen. Alte Installation noch nicht löschen.
 2. ZIP in einen neuen Ordner entpacken. Den vollständigen alten **.a02-data**-Ordner aus dem alten a02-Verzeichnis in das neue a02-Verzeichnis kopieren, während alle alten Prozesse beendet sind. Lokale Daten, Konfiguration/Secrets sichern; keine Datenordner oder Tokens zu GitHub hochladen. Standardkonfiguration der neuen Version behalten; eigene notwendige Einstellungen gezielt übernehmen.
 3. Im neuen a02-Ordner ausschließlich **START.bat** doppelklicken. Kein weiterer Pilotstart. Bei fehlendem Poll-Zustand nicht NEU eingeben, wenn es sich um ein Upgrade handelt. Erst den bisherigen Zustand wiederherstellen.
-4. Ein Konsolenfenster überwacht Collector, Paper Engine, Poll-Koordinator und Dashboard. Ein Browserfenster öffnet http://127.0.0.1:3030/. Ctrl+C zum Beenden; warten, bis der Supervisor und alle vier Prozesse beendet sind.
+4. Das Dashboard öffnet unter http://127.0.0.1:3030/. Zum kontrollierten Beenden **STOP.cmd** doppelklicken oder **Strg+C** im sichtbaren Startfenster drücken. Vor dem nächsten Start warten, bis der Supervisor und seine Prozesse beendet sind.
 
-Beim ersten Start oder Änderung der installierten Dateien läuft npm test; danach verwendet der Starter den zu dieser Code-/Node-Version passenden lokalen PASS-Stempel. Tests nicht umgehen. Der Supervisor startet die vier Prozesse mit IPC, überwacht tatsächlichen Schleifenfortschritt, startet ausgefallene Prozesse nach Backoff neu und fordert bei Fortschritts-Timeout zunächst kontrolliertes Beenden an. Erst nach bestätigtem Exit erfolgt ein Neustart. Keine Doppelstarts: Windows-Mutex, Prüfung vorhandener A02-Node-Prozesse und lokaler exklusiver Port 3031. Logs unter .a02-data/logs, je Prozess zwei rotierende Dateien, bekannte Zugangsdaten ausgeblendet. Dashboard liest lokalen Supervisor-Status ohne zusätzliche GitHub-Abfrage; Prozess- und Datenzustand bleiben getrennt. Standby-Schutz während des aktiven Startfensters, keine Änderung der Windows-Energieeinstellungen; Deckel-/manueller Standby bleibt möglich.
+Beim ersten Start oder nach Änderungen prüft der Starter die installierte Version mit npm test. Der Supervisor überwacht den Fortschritt seiner sechs Prozesse und startet ausgefallene Prozesse nach einer Wartezeit neu. Windows-Mutex, Prozessprüfung und ein exklusiver lokaler Port verhindern Doppelstarts. Die Logs liegen in .a02-data/logs. Das Dashboard zeigt den lokalen Status auch bei einem langsamen GitHub-Abruf. Der Standby-Schutz gilt während der Laufzeit. Zuklappen oder manuell ausgelöster Standby kann den Betrieb unterbrechen.
 
 ## Was bleibt absichtlich unverändert
 
 - Codebranch und r32-data bleiben getrennt. Historie, Portfolio, WAL, Zustand, Locks und Secrets werden nicht gelöscht.
 - Die fünf vorhandenen normalen ChatGPT-Poll-Aufgaben müssen aktiv bleiben. Der Koordinator läuft kontinuierlich mit --run --poll --continuous; keine zusätzlichen Aufgaben, keine Work-Webhooks, keine direkte ChatGPT-Startschnittstelle.
 - Unveränderliche Aufträge und Ergebnisse, strikte Hash-/Zeit-/Risiko-Gates; kein blindes Repost bei unklarer Kommentar-Publikation.
-- PAPER_ONLY / RESEARCH_PILOT / no_trade=true. Ein vollständiger Research-Zyklus ist keine Paper-BUY-Freigabe. Positive Risiko-/Quote-Freigabe und EUR-Ledger fehlen. Keine erzwungenen Käufe.
+- Der V2-Research-Zyklus liefert Recherche. Die lokale Paper-Strategie entscheidet anhand von Markt-, Risiko- und Kursbelegen und führt das EUR-Papierkonto.
 - API-Quoten bleiben unverändert. Kein Versprechen stündlich vollständiger Zyklen.
 - Historische Pilotmodule und Diagnosetests bleiben intern erhalten, um bestehende Schnittstellen zu prüfen. Alte .bat-Einstiege und nicht mehr aktive Event-Prompts befinden sich in Git-Historie, nicht in diesem Startpaket.
 

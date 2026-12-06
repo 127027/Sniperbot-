@@ -1,0 +1,171 @@
+{
+  "schema": "a02.pumpswap-observation-pilot.v1",
+  "mode": "PAPER_ONLY",
+  "no_trade": true,
+  "paper_bookings": 0,
+  "quote_scope": "FIRST_VERIFIED_EVENT",
+  "tracked_reference": {
+    "name": "NIS",
+    "mint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+    "pool": "HDdRBMyVg8BXH8Zwz3EYLhsBfssS3RDncM16xa16bypB"
+  },
+  "stream": {
+    "status": "OBSERVED",
+    "reason": "NOTIFICATION_LIMIT",
+    "started_at": "2026-12-05T19:54:57.822Z",
+    "observed_until": "2026-12-05T19:55:20.006Z",
+    "finished_at": "2026-12-05T19:55:20.007Z",
+    "elapsed_ms": 22185,
+    "handshake_ms": 480,
+    "first_slot": 477902385,
+    "last_slot": 477902465,
+    "commitment": "confirmed",
+    "acknowledgements": [
+      {
+        "stream": "new_pools",
+        "at": "2026-12-05T19:54:58.344Z",
+        "from_start_ms": 522
+      },
+      {
+        "stream": "tracked_pool",
+        "at": "2026-12-05T19:54:58.347Z",
+        "from_start_ms": 525
+      }
+    ],
+    "coverage": "BOUNDED_WEBSOCKET_SAMPLE",
+    "stats": {
+      "notifications": 10000,
+      "successful": 6069,
+      "failed_transaction": 3927,
+      "duplicates": 4,
+      "invalid": 0,
+      "filtered": 6065,
+      "decoded_events": 1,
+      "create_events": 1,
+      "tracked_swaps": 0,
+      "observer_callback_errors": 0,
+      "cpi_reads": 2,
+      "cpi_unavailable": 1,
+      "cpi_failures": 1,
+      "cpi_reads_by_stream": {
+        "new_pools": 0,
+        "tracked_pool": 2
+      }
+    },
+    "events": [
+      {
+        "signature": "5za882G7dQhYWLWkGsUydgAr7ap5sFCro2eeofV6W7z9jFDVGnGLgiGtcjqpgxK8NC3uDjty1ZAC8nzUoaCKzi61",
+        "slot": 477902409,
+        "event_type": "CreatePoolEvent",
+        "pool_address": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+        "base_mint": "CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump",
+        "quote_mint": "So11111111111111111111111111111111111111112",
+        "event_timestamp_seconds": 1796500503,
+        "log_index": 128,
+        "event_source": "PROGRAM_DATA_LOG",
+        "stream": "new_pools",
+        "evidence": "SCOPED_PROGRAM_LOG",
+        "received_at": "2026-12-05T19:55:04.876Z",
+        "parsed_at": "2026-12-05T19:55:04.877Z",
+        "receive_to_parse_ms": 1,
+        "estimated_event_to_receive_ms": 1876
+      }
+    ]
+  },
+  "quote": {
+    "target": {
+      "pool": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+      "mint": "CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump"
+    },
+    "event": {
+      "signature": "5za882G7dQhYWLWkGsUydgAr7ap5sFCro2eeofV6W7z9jFDVGnGLgiGtcjqpgxK8NC3uDjty1ZAC8nzUoaCKzi61",
+      "slot": 477902409,
+      "event_type": "CreatePoolEvent",
+      "pool_address": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+      "base_mint": "CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump",
+      "quote_mint": "So11111111111111111111111111111111111111112",
+      "event_timestamp_seconds": 1796500503,
+      "log_index": 128,
+      "event_source": "PROGRAM_DATA_LOG",
+      "stream": "new_pools",
+      "evidence": "SCOPED_PROGRAM_LOG",
+      "received_at": "2026-12-05T19:55:04.876Z",
+      "parsed_at": "2026-12-05T19:55:04.877Z",
+      "receive_to_parse_ms": 1,
+      "estimated_event_to_receive_ms": 1876
+    },
+    "stake": {
+      "status": "EUR_REFERENCE",
+      "amountRaw": "53896990",
+      "eur_stake": 50,
+      "reserved_eur_fee": 0.1,
+      "usd_per_eur": 1.0801,
+      "rate_date": "2026-12-04",
+      "source": "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD",
+      "note": "Reference EUR/USD rate, modelled USDC/USD parity"
+    },
+    "quote": {
+      "scope": "WALLETLESS_QUOTE_ONLY",
+      "status": "BUY_BLOCKED",
+      "reason": "DIRECT_ROUTE_POOL_MISMATCH",
+      "mint": "CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump",
+      "pool": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+      "requested_usdc_raw": "53896990",
+      "reverse_token_raw": null,
+      "quoted_minimum_return_usdc_raw": null,
+      "quoted_minimum_delta_usdc_raw": null,
+      "request_count": 1,
+      "started_at": "2026-12-05T19:55:04.878Z",
+      "finished_at": "2026-12-05T19:55:05.036Z",
+      "elapsed_ms": 158,
+      "buy": {
+        "side": "BUY",
+        "requested_at": "2026-12-05T19:55:04.878Z",
+        "received_at": "2026-12-05T19:55:05.036Z",
+        "latency_ms": 158,
+        "source": "https://api.jup.ag/swap/v2/order?inputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&outputMint=CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump&amount=53896990&slippageBps=100&swapMode=ExactIn",
+        "input_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "output_mint": "CVe8Y5geicG6Ef63ZGmEyLHLSwguAfVgAsRw4ozppump",
+        "in_raw": "53896990",
+        "pool_address": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+        "status": "WRONG_POOL",
+        "reason": "DIRECT_ROUTE_POOL_MISMATCH",
+        "route_pools": [
+          "proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u"
+        ],
+        "quote_age_ms": null
+      },
+      "sell": null
+    },
+    "selected_at": "2026-12-05T19:55:04.878Z",
+    "quote_started_at": "2026-12-05T19:55:04.878Z",
+    "quote_finished_at": "2026-12-05T19:55:05.042Z",
+    "receive_to_quote_verdict_ms": 166,
+    "event_to_quote_verdict_estimate_ms": 2042,
+    "risk_check": "NOT_RUN_IN_OBSERVATION_PILOT",
+    "paper_booking": false
+  },
+  "post_run_account_check": {
+    "source": "https://api.mainnet.solana.com/",
+    "method": "getMultipleAccounts",
+    "commitment": "confirmed",
+    "slot": 477903371,
+    "accounts": [
+      {
+        "role": "OBSERVED_POOL",
+        "address": "FMWL1sGdKfx72qzkRHxiVocFGpwubyctkRdVkqQiD3xX",
+        "exists": true,
+        "owner": "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",
+        "data_prefix_hex": "f19a6d0411b16dbc"
+      },
+      {
+        "role": "QUOTE_ROUTE_KEY",
+        "address": "proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u",
+        "exists": true,
+        "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "data_prefix_hex": "02000000b27b5d90"
+      }
+    ],
+    "conclusion": "The Jupiter route key was not the observed PumpSwap pool account."
+  }
+}

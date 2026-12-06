@@ -1,3 +1,4 @@
+import {buildExplicitPaperSignals,currentExplicitSignals} from "./paper-signals-v2.mjs";
 // Reporting-only gate for already validated coordinator receipts. No paper orders or real trades.
 export function buildPaperDecisionReport({job,result,predecessors,nowMs=Date.now()}){
  const base={schema_version:"a02.paper-decision-report.v1",mode:"PAPER_ONLY",no_trade:true,scope:"BATCH_ONLY",global_market_coverage:"UNKNOWN",cycle_id:job?.cycle_id??null,generated_at:new Date(nowMs).toISOString(),buy_recommendations:[],watchlist:[],candidates:[],execution_status:"BLOCKED_RESEARCH_PILOT",planned_stake_eur:50,planned_budget_eur:500};
@@ -31,7 +32,7 @@ export function buildPaperDecisionReport({job,result,predecessors,nowMs=Date.now
  }
  watchlist.sort((a,b)=>a.rank-b.rank);
  const allRejected=rows.length>0&&rows.every(r=>r.status==="REJECTED");
- return {...base,status:allRejected?"NO_BUY":"INSUFFICIENT_DATA",reasons:allRejected?["ALL_REVIEWED_ASSETS_REJECTED"]:["BUY_GATE_NOT_READY","NO_POSITIVE_TRADE_AUTHORIZATION"],candidates:rows,watchlist:watchlist.slice(0,10)};
+ return {...base,status:allRejected?"NO_BUY":"INSUFFICIENT_DATA",reasons:allRejected?["ALL_REVIEWED_ASSETS_REJECTED"]:["BUY_GATE_NOT_READY","NO_POSITIVE_TRADE_AUTHORIZATION"],candidates:rows,watchlist:watchlist.slice(0,10),research_signals:buildExplicitPaperSignals({job,result,predecessors,nowMs})};
 }
 export function paperDecisionStatus(state,nowMs=Date.now()){
  const base={mode:"PAPER_ONLY",no_trade:true,scope:"BATCH_ONLY",cycle_id:state?.cycle_id??null,buy_recommendations:[],watchlist:[],reasons:[]};
@@ -40,5 +41,5 @@ export function paperDecisionStatus(state,nowMs=Date.now()){
  if(state.phase!=="COMPLETE")return {...base,status:"PENDING",reasons:[state.phase??"UNKNOWN_PHASE"]};
  const r=state.paper_decision;
  if(r?.schema_version!=="a02.paper-decision-report.v1"||r.cycle_id!==state.cycle_id||r.mode!=="PAPER_ONLY"||r.no_trade!==true||!["NO_BUY","INSUFFICIENT_DATA","SYSTEM_ERROR"].includes(r.status)||!Array.isArray(r.buy_recommendations)||r.buy_recommendations.length!==0)return {...base,status:"INSUFFICIENT_DATA",reasons:["VERIFIED_PAPER_DECISION_REPORT_MISSING"]};
- return r;
+ return {...r,research_signals:currentExplicitSignals(r.research_signals,nowMs)};
 }

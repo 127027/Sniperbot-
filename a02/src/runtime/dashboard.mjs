@@ -5,6 +5,8 @@ import {readJsonl} from "../storage/index.mjs";
 import {parseUtc,inspectClock} from "../core/index.mjs";
 import {validateCandidate} from "../contracts/index.mjs";
 import {inspectFeed,inspectScorecard} from "../contracts/feed-inspection.mjs";
+import {inspectCoordinatorProgress} from "./coordinator-progress.mjs";
+import {paperDashboard} from "./local-paper-runtime.mjs";
 import {paperDecisionStatus} from "../core/paper-decision-report.mjs";
 
 const DATA_PATHS={
@@ -19,6 +21,18 @@ const DATA_PATHS={
 const DOTS=[["dot-1",DATA_PATHS.dot1],["dot-2",DATA_PATHS.dot2],["dot-3",DATA_PATHS.dot3],["dot-4",DATA_PATHS.dot4]];
 function isoNow(clock){const value=clock(),date=value instanceof Date?value:new Date(value);if(!Number.isFinite(date.getTime()))throw new TypeError("CLOCK_RETURNED_INVALID_DATE");return date.toISOString();}
 function sha256(value){return createHash("sha256").update(value,"utf8").digest("hex");}
+
+export async function readPaperStrategyStatus(dataDir, now=Date.now()){
+ const unavailable=status=>({status,mode:"PAPER_ONLY",top10:[],receipts:[]});
+ let report;
+ try{report=JSON.parse(await readFile(path.join(dataDir,"status","strategy-paper.json"),"utf8"));}
+ catch(error){return unavailable(error.code==="ENOENT"?"WAITING":"UNAVAILABLE");}
+ const at=Date.parse(report?.generated_at),age=now-at;
+ if(report?.schema!=="a02.local-strategy-status.v1"||report.mode!=="PAPER_ONLY"||report.no_trade!==true||report.integration_stage!=="PAPER_LOCAL"||
+  !["MONITORING","CHECKED","PAPER_FILLS","ERROR","STOPPED"].includes(report.status)||!Number.isFinite(age)||age<0)return unavailable("UNAVAILABLE");
+ if(age>120000&&report.status!=="STOPPED")return {...unavailable("STALE"),generated_at:report.generated_at};
+ return {...report,top10:Array.isArray(report.top10)?report.top10.slice(0,10):[],receipts:Array.isArray(report.receipts)?report.receipts.slice(0,3):[]};
+}
 
 export class DashboardService{
  constructor({transport,dataDir,codeRoot=process.cwd(),config={},clock=()=>new Date(),cacheMs=10000}={}){
@@ -37,8 +51,18 @@ export class DashboardService{
   try{return JSON.parse(await readFile(path.join(this.dataDir,relative),"utf8"));}
   catch(error){if(error.code==="ENOENT")return null;return{local_read_error:error.message??"READ_FAILED"};}
  }
+ async getLocalPaperState(){
+  const [ledger,hourly]=await Promise.all([
+   this.#localJson("portfolio/eur-paper-runtime.json"),
+   this.#localJson("status/paper-hourly.json"),
+  ]);
+  return {
+   local_paper:paperDashboard(ledger),
+   paper_hourly:hourly?.schema_version==="a02.paper-hourly.v1"&&hourly.mode==="PAPER_ONLY"&&Array.isArray(hourly.rows)?hourly.rows.slice(-24).reverse():[],
+  };
+ }
  async #codeVersion(){
-  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json"];
+  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json","src/runtime/strategy-preview.mjs","src/runtime/strategy-preview-process.mjs","src/runtime/local-paper-runtime.mjs","src/runtime/strategy-paper-process.mjs","src/runtime/local-strategy-runtime.mjs","src/runtime/strategy-paper-proof.mjs","research/strategy-2026/a02-top10/top10.mjs","research/strategy-2026/a02-top10/entry-signals.mjs","research/strategy-2026/a02-top10/exit-signals.mjs"];
   const hash=createHash("sha256");
   for(const name of files){
    hash.update(name+"\0");
@@ -88,7 +112,7 @@ export class DashboardService{
   const rejected=[];
   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
   for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
-  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState]=await Promise.all([
+  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState,paperState,coordinatorProgress]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),
    readJsonl(path.join(this.dataDir,"journal","discovery.jsonl")).catch(()=>[]),
@@ -96,7 +120,9 @@ export class DashboardService{
    this.#codeVersion(),
    this.#localJson("coordination/dot1-pilot.json"),
    this.#localJson("coordination/research-v2-state.json"),
-   this.#localJson("coordination/research-poll-v2-state.json")
+   this.#localJson("coordination/research-poll-v2-state.json"),
+   this.getLocalPaperState(),
+   this.#localJson("status/coordinator.json")
   ]);
   const researchState=pollResearchState??legacyResearchState;
   const system={
@@ -121,7 +147,7 @@ export class DashboardService{
   const processAge=x=>Number.isFinite(Date.parse(x?.generated_at))?Math.round((nowMs-Date.parse(x.generated_at))/1000):null;
   system.collector_snapshot_age_seconds=processAge(collectorStatus);
   system.engine_snapshot_age_seconds=processAge(engineStatus);
-  const state={pilot,research,paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
+  const state={pilot,research,coordinator_progress:inspectCoordinatorProgress(coordinatorProgress,nowMs),...paperState,paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
    runtime:{collector:collectorStatus,engine:engineStatus}};
   this.cache=state;this.cacheAt=nowMs;
   return JSON.parse(JSON.stringify(state));

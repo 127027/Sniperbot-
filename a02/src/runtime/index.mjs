@@ -1,7 +1,9 @@
 import path from "node:path";
 import {buildLocalMarketShadow} from "../core/local-market-shadow.mjs";
 import {persistTargetedHistory} from "./targeted-history.mjs";
+import {writePaperPoolWatch} from "./paper-pool-sampler.mjs";
 import {ingestDiscoveryReceipts} from "./discovery-inbox.mjs";
+import {ingestPoolLeads} from "./pool-event-inbox.mjs";
 import {mkdir,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
@@ -23,7 +25,7 @@ function nowIso(clock){
 }
 function uniqueBy(items,keyFn){const map=new Map();for(const item of items??[])map.set(keyFn(item),item);return [...map.values()];}
 function mergeHistory(existing,local){
- return uniqueBy([...(existing??[]),...(local??[])],p=>p.source_id+"|"+p.observed_at)
+ return uniqueBy([...(existing??[]),...(local??[])],p=>JSON.stringify([p.source_id,p.pool_address??null,p.observed_at]))
   .sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)).slice(-100);
 }
 function mergeSources(existing,incoming){return uniqueBy([...(existing??[]),...(incoming??[])],s=>s.source_id+"|"+s.observed_at);}
@@ -33,7 +35,8 @@ function mergeRecoveredCandidate(remote,local){
  const latest=Date.parse(local.last_seen_at)>Date.parse(remote.last_seen_at)?local:remote;
  const first=Date.parse(local.first_discovered_at)<Date.parse(remote.first_discovered_at)?local.first_discovered_at:remote.first_discovered_at;
  const tracking={...remote.tracking};for(const [key,v] of Object.entries(local.tracking??{}))if(!tracking[key]||Date.parse(v.last_attempt_at)>Date.parse(tracking[key].last_attempt_at))tracking[key]=v;
- return {...latest,first_discovered_at:first,market_history:mergeHistory(remote.market_history,local.market_history),sources:mergeSources(remote.sources,local.sources),...(Object.keys(tracking).length?{tracking}:{})};
+ const poolDiscoveries=uniqueBy([...(remote.pool_discoveries??[]),...(local.pool_discoveries??[])],p=>p.pool_address).sort((a,b)=>Date.parse(a.received_at)-Date.parse(b.received_at)).slice(-16);
+ return {...latest,first_discovered_at:first,market_history:mergeHistory(remote.market_history,local.market_history),sources:mergeSources(remote.sources,local.sources),...(poolDiscoveries.length?{pool_discoveries:poolDiscoveries}:{}),...(Object.keys(tracking).length?{tracking}:{})};
 }
 function validateCatalog(catalog){
  if(!catalog||catalog.schema_version!=="1.0.0"||catalog.mode!=="PAPER_ONLY"||!Array.isArray(catalog.candidates))throw new Error("CANDIDATE_CATALOG_INVALID");
@@ -117,8 +120,14 @@ export class MarketCollector{
   await this.initialize();this.chainChecksThisRun=0;
   const startedAt=nowIso(this.clock),providers=this.providerRegistry.list();this.chainQuotaEvents=[];
   if(!providers.length)return this.#status({process:"collector",status:"UNAVAILABLE",reason:"NO_MARKET_DATA_PROVIDERS_REGISTERED",generated_at:startedAt,providers:[],snapshots_received:0,snapshots_accepted:0,publication_status:"NOT_ATTEMPTED"});
-  const remote=await this.transport.readFile(CATALOG_PATH);if(!remote)throw new Error("CANDIDATE_CATALOG_MISSING");
-  const catalog=JSON.parse(remote.content);validateCatalog(catalog);
+  // A GitHub read failure must not stop local discovery or market sampling.
+  // Without a verified remote base, never publish or dispatch from this pass.
+  let remote=null,remoteReadError=null;
+  let catalog={schema_version:"1.0.0",generated_at:startedAt,mode:"PAPER_ONLY",candidates:[]};
+  try{
+   const file=await this.transport.readFile(CATALOG_PATH);if(!file)throw Error("CANDIDATE_CATALOG_MISSING");
+   const parsed=JSON.parse(file.content);validateCatalog(parsed);remote=file;catalog=parsed;
+  }catch(error){remoteReadError={code:error?.code??"CATALOG_READ_FAILED",message:error?.message??"CATALOG_READ_FAILED",http_status:error?.status??null};}
   const candidates=new Map(catalog.candidates.map(c=>[c.asset_id,c])),providerResults=[];
   // The old collector restarted from the last successful GitHub snapshot after
   // every failed upload. Recover all still-local identities and observations.
@@ -127,10 +136,11 @@ export class MarketCollector{
   if(local){validateCatalog(local);for(const c of local.candidates)candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}
   if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}}
   const discoveryIntake=await ingestDiscoveryReceipts({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:startedAt});
+  const poolLeadIntake=await ingestPoolLeads({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:nowIso(this.clock)});
   const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
   const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
   // Archive the pre-migration snapshots locally once; old Git commits are retained.
-  if(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
+  if(remote&&typeof this.transport.writeCatalog==="function"&&!remote.manifestContent){
    const archivePath=path.join(this.dataDir,"catalog","migration","legacy-"+remote.blobSha+".json");
    if(!(await exists(archivePath)))await writeJsonAtomic(archivePath,catalog);
    if(local){const localArchive=path.join(this.dataDir,"catalog","migration","pre-shard-local.json");if(!(await exists(localArchive)))await writeJsonAtomic(localArchive,local);}
@@ -223,14 +233,19 @@ export class MarketCollector{
    localMarketShadow={status:"ERROR",generated_at:nowIso(this.clock),reason:error?.code??error?.message??"SHADOW_FAILED",no_trade:true};
    await writeJsonAtomic(shadowPath,{schema_version:"a02.local-market-shadow.v1",mode:"PAPER_ONLY",trade_status:"BLOCKED_RESEARCH_PILOT",...localMarketShadow,leads:[]}).catch(()=>{});
   }
-  let publication=null,publicationError=null;
-  if(accepted||trackingUpdates||recoveredDiff||(typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
+  let paperPoolWatch;
+  if(this.config.runtime?.integration_stage==="PAPER_LOCAL"){
+   try{paperPoolWatch={status:"READY",targets:await writePaperPoolWatch(this.dataDir,candidates.values(),Date.parse(nowIso(this.clock)))};}
+   catch{paperPoolWatch={status:"ERROR",reason:"PAPER_POOL_WATCH_WRITE_FAILED"};}
+  }
+  let publication=null,publicationError=remoteReadError;
+  if(accepted||trackingUpdates||recoveredDiff||(remote&&typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
    // Compact JSON preserves every field while reducing the API payload.
    const content=JSON.stringify(output)+String.fromCharCode(10);
    await writeJsonAtomic(path.join(this.dataDir,"catalog","candidates.json"),output);
    this.recoveredIndex=true;
-   try{
+   if(remote)try{
     publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>typeof this.transport.writeCatalog==="function"?this.transport.writeCatalog(content,{message:"Update A02 candidate catalog shards from market collector",expectedBlobSha:remote.blobSha}):this.transport.writeLocalFile(CATALOG_PATH,content,{message:"Update A02 candidate catalog from market collector",expectedBlobSha:remote.blobSha}));
    }catch(error){
     publicationError={code:error?.code??"CATALOG_PUBLICATION_FAILED",message:error?.message??"CATALOG_PUBLICATION_FAILED",http_status:error?.status??null,details:error?.details??null,content_bytes:Buffer.byteLength(content,"utf8")};
@@ -264,7 +279,7 @@ export class MarketCollector{
      // already present in the last readable GitHub catalog. Unpublished
      // discoveries remain in the local snapshot/journal, not in Dot inputs.
      const remoteIds=new Set(catalog.candidates.map(c=>c.asset_id));
-     const excluded=publicationError?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
+     const excluded=publicationError&&remote?screen.rows.filter(r=>!remoteIds.has(r.asset_id)).map(r=>r.asset_id):[];
      const chosen=selectResearchRefreshBatch(screen,{limit:this.opportunityRefresher.maxTargets,lastDispatched:lastAttempt,excluded,previousFocus:rotation.focus??[],nowMs:Date.parse(screen.generated_at)});
      for(const id of chosen.selected)lastAttempt[id]=nowIso(this.clock);
      await writeJsonAtomic(rotationPath,{schema_version:"a02.refresh-rotation.v1",last_attempt:lastAttempt,focus:chosen.focus});
@@ -275,8 +290,8 @@ export class MarketCollector{
      let retained;
      try{retained=await persistTargetedHistory(this.dataDir,refreshed,targets,Date.parse(nowIso(this.clock)));}
      catch(error){retained={status:"ERROR",reason:error?.code??error?.message??"TARGET_HISTORY_WRITE_FAILED"};}
-     await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen});
-     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts,retained_history:retained};
+     await writeJsonAtomic(livePath,{...refreshed,screen_generated_at:screen.generated_at,selection:chosen,...(!remote?{dispatch_status:"LOCAL_ONLY"}:{})});
+     opportunityScreen.live_refresh={status:refreshed.status,generated_at:refreshed.generated_at,counts:refreshed.counts,retained_history:retained,...(!remote?{dispatch_status:"LOCAL_ONLY"}:{})};
     }catch(error){
      const failed={mode:"PAPER_ONLY",no_trade:true,status:"ERROR",generated_at:nowIso(this.clock),dispatch_status:"NOT_DISPATCHED",reason:error?.code??"REFRESH_FAILED",candidates:[]};
      await writeJsonAtomic(livePath,failed);
@@ -305,7 +320,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
-   discovery_intake:discoveryIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   discovery_intake:discoveryIntake,pool_event_intake:poolLeadIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,...(paperPoolWatch?{paper_pool_watch:paperPoolWatch}:{}),catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 
@@ -323,14 +338,13 @@ export class PaperEngine{
  }
  async runOnce(){
   await this.initialize();const now=nowIso(this.clock),nowMs=Date.parse(now);
-  const [catalogFile,holdingsFile]=await Promise.all([this.transport.readFile(CATALOG_PATH),this.transport.readFile(HOLDINGS_PATH)]);
-  if(!catalogFile||!holdingsFile)return this.#status({process:"engine",status:"BLOCKED",reason:!catalogFile?"CANDIDATE_CATALOG_MISSING":"HOLDINGS_MISSING",generated_at:now});
-  const catalog=JSON.parse(catalogFile.content),holdings=JSON.parse(holdingsFile.content);
-  validateCatalog(catalog);validateHoldings(holdings);
+  // Holdings is a small, independent prerequisite for new research jobs.
+  // Never wait on full catalog expansion or obsolete Dot feeds to renew it.
+  const holdingsFile=await this.transport.readFile(HOLDINGS_PATH);
+  if(!holdingsFile)return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_MISSING",generated_at:now});
+  const holdings=JSON.parse(holdingsFile.content);validateHoldings(holdings);
   const holdingsAgeMs=nowMs-parseUtc(holdings.generated_at,"holdings.generated_at");
   if(inspectClock(holdings.generated_at,nowMs,(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")return this.#status({process:"engine",status:"BLOCKED",reason:"HOLDINGS_TIMESTAMP_IN_FUTURE",generated_at:now,holdings_generated_at:holdings.generated_at,holdings_age_seconds:holdingsAgeMs/1000});
-  const holdingsHash=sha256(holdingsFile.content);
-  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash,holdings.generated_at)));
   const interval=(this.config.runtime?.holdings_publish_interval_seconds??this.config.holdings_publish_interval_seconds??240)*1000,maxAge=this.config.runtime?.holdings_max_age_seconds??this.config.holdings_max_age_seconds??300;
   let publication=null,publishedContent=null;
   if(holdingsAgeMs>=interval){
@@ -339,18 +353,21 @@ export class PaperEngine{
    publication=await withFileLock(path.join(this.dataDir,"locks","github-write.lock"),()=>this.transport.writeLocalFile(HOLDINGS_PATH,content,{message:"Refresh A02 PAPER_ONLY holdings snapshot",expectedBlobSha:holdingsFile.blobSha}));
    publishedContent=content;
   }
-  // A heartbeat changes the holdings hash. Re-check Dot 4 against the newly
-  // published snapshot so an old feed is not still reported as fresh.
-  if(publication&&publishedContent){
-   feeds[3]=await this.#readFeed("dot-4","signals/dot-4.json",nowMs,sha256(publishedContent),now);
-  }
-  let scorecard;try{scorecard=inspectScorecard({file:await this.transport.readFile("reports/dot-5-scorecard.json"),feeds,nowMs});}catch(error){scorecard={status:"ERROR",verification_status:"NOT_VERIFIED",actionable:false,issues:[error.code??"READ_FAILED"]};}
+  // Persist the verified heartbeat before optional legacy monitoring, so
+  // slow catalog expansion cannot hide a successful renewal.
   const effectiveAge=publication?0:holdingsAgeMs;
-  return this.#status({process:"engine",status:"MONITORING_ONLY",generated_at:now,mode:"PAPER_ONLY",candidate_count:catalog.candidates.length,
-   open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,
-   holdings:{generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})},
+  const holdingsStatus={generated_at:publication?now:holdings.generated_at,age_seconds:Number((effectiveAge/1000).toFixed(3)),max_age_seconds:maxAge,fresh:effectiveAge>=0&&effectiveAge<=maxAge*1000,publication_status:publication?"VERIFIED":"NOT_DUE",...(publication?{publication}:{})};
+  const baseStatus={process:"engine",generated_at:now,mode:"PAPER_ONLY",open_positions:holdings.positions.filter(p=>p.status==="OPEN").length,holdings:holdingsStatus,decision_mapping_status:"NOT_CONFIGURED",decisions_created:0};
+  await this.#status({...baseStatus,status:"LEGACY_MONITOR_PENDING",catalog_status:"NOT_CHECKED"});
+  let catalog=null,catalogReason=null;
+  try{const f=await this.transport.readFile(CATALOG_PATH);if(!f)catalogReason="CANDIDATE_CATALOG_MISSING";else{const c=JSON.parse(f.content);validateCatalog(c);catalog=c;}}catch(e){catalogReason=e?.code??"CATALOG_READ_OR_VALIDATION_FAILED";}
+  if(!catalog)return this.#status({...baseStatus,status:"BLOCKED",reason:catalogReason,catalog_status:"UNAVAILABLE",candidate_count:null,dot_feeds:[],scorecard:{status:"NOT_CHECKED",actionable:false},fresh_dot_feeds:0});
+  // Bind all legacy feed checks to the effective verified holdings snapshot.
+  const holdingsHash=sha256(publishedContent??holdingsFile.content);
+  const feeds=await Promise.all(DOT_PATHS.map(([id,p])=>this.#readFeed(id,p,nowMs,holdingsHash,holdingsStatus.generated_at)));
+  let scorecard;try{scorecard=inspectScorecard({file:await this.transport.readFile("reports/dot-5-scorecard.json"),feeds,nowMs});}catch(error){scorecard={status:"ERROR",verification_status:"NOT_VERIFIED",actionable:false,issues:[error.code??"READ_FAILED"]};}
+  return this.#status({...baseStatus,status:"MONITORING_ONLY",catalog_status:"VERIFIED",candidate_count:catalog.candidates.length,
    dot_feeds:feeds,scorecard,fresh_dot_feeds:feeds.filter(f=>f.freshness_status==="FRESH").length,
-   decision_mapping_status:"NOT_CONFIGURED",decisions_created:0,
-   note:"No BUY/SELL actions are processed until the approved Dot-to-paper-action mapping is implemented and tested."});
+   note:"Legacy monitoring only. V2 paper simulation is performed by the separate verified research coordinator."});
  }
 }

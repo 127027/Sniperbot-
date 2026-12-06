@@ -11,14 +11,28 @@ export async function readJson(filePath,fallback){
   try{return JSON.parse(await readFile(filePath,"utf8"));}
   catch(error){if(error.code==="ENOENT"&&arguments.length>1)return fallback;throw error;}
 }
-export async function writeJsonAtomic(filePath,value,{openDirectory=open}={}){
+const WINDOWS_REPLACE_DELAYS=[20,40,80,160,320];
+async function renameAtomicFile(from,to,renameFile,platform){
+  for(let attempt=0;;attempt++){
+    try{await renameFile(from,to);return;}
+    catch(error){
+      const wait=WINDOWS_REPLACE_DELAYS[attempt];
+      if(platform!=="win32"||!["EPERM","EBUSY"].includes(error.code)||wait===undefined)throw error;
+      if(attempt===0&&!(await stat(to).then(info=>info.isFile(),()=>false)))throw error;
+      // Another Windows reader can briefly block replacement of an existing file.
+      // Leave both files alone and retry the same rename.
+      await delay(wait);
+    }
+  }
+}
+export async function writeJsonAtomic(filePath,value,{openDirectory=open,renameFile=rename,platform=process.platform}={}){
   const dir=path.dirname(filePath);await mkdir(dir,{recursive:true});
   const tmp=filePath+"."+process.pid+"."+randomUUID()+".tmp";
   const handle=await open(tmp,"wx");
   try{await handle.writeFile(JSON.stringify(value,null,2)+"\n","utf8");await handle.sync();}
   finally{await handle.close();}
   try{
-    await rename(tmp,filePath);
+    await renameAtomicFile(tmp,filePath,renameFile,platform);
     let dh;
     try{
       dh=await openDirectory(dir,"r");
@@ -192,7 +206,7 @@ export class MarketHistoryStore{
     if(!Number.isFinite(point.price_usd)||point.price_usd<=0)throw new TypeError("price_usd must be positive");
     const file=this.filePath(point.chain_id,point.contract_address,point.observed_at);
     const old=await readJsonl(file);
-    if(old.some(p=>p.source_id===point.source_id&&p.observed_at===point.observed_at))return{appended:false,reason:"DUPLICATE"};
+    if(old.some(p=>p.source_id===point.source_id&&(p.pool_address??null)===(point.pool_address??null)&&p.observed_at===point.observed_at))return{appended:false,reason:"DUPLICATE"};
     await appendJsonl(file,point);return{appended:true,path:file};
   }
   async readLast(chainId,address,limit=100){

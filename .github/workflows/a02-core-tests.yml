@@ -52,6 +52,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $dest
           $files = @(Get-ChildItem -LiteralPath $dest -Filter '*.bat' -File -Recurse)
           if ($files.Count -ne 1 -or $files[0].Name -ne 'START.bat') { throw 'Expected exactly one START.bat' }
+          if (-not (Test-Path -LiteralPath (Join-Path $dest 'STOP.cmd') -PathType Leaf)) { throw 'STOP.cmd missing from Windows package' }
           $tokens = $null
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $dest 'scripts/start-runtime.ps1'), [ref]$tokens, [ref]$errors)
@@ -60,3 +61,12 @@ jobs:
           Set-Location -LiteralPath $dest
           npm.cmd test
           if ($LASTEXITCODE -ne 0) { throw 'Windows extracted ZIP tests failed' }
+
+      - name: Upload tested night-pilot installation
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sniperbot-A02-Night-Pilot-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/A02-OneStart/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

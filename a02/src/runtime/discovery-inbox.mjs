@@ -5,6 +5,7 @@ import {readdir} from "node:fs/promises";
 import {readJson,writeJsonAtomic} from "../storage/index.mjs";
 import {createCandidate,makeAssetId,normalizeChainId,normalizeContractAddress} from "../core/index.mjs";
 import {blobShaV2,jobPathV2,validateResearchResultV2} from "../contracts/research-v2.mjs";
+import {jobPathV3,validateResearchResultV3} from "../contracts/research-v3.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const sha=/^[0-9a-f]{40}$/;
 const iso=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
@@ -17,8 +18,8 @@ function verify(record,id){
  const {request_file:qf,result_file:rf,event_receipt,accepted_at}=record??{};
  if(record?.schema_version!=="a02.discovery-receipt.v1"||record.mode!=="PAPER_ONLY"||record.no_trade!==true||!uuid.test(id)||!iso(accepted_at))throw Error("DISCOVERY_RECEIPT_INVALID");
  for(const f of [qf,rf])if(!f||!sha.test(f.commit)||!sha.test(f.blob)||typeof f.content!=="string"||blobShaV2(f.content)!==f.blob)throw Error("DISCOVERY_RECEIPT_BYTES_INVALID");
- const q=JSON.parse(qf.content),r=JSON.parse(rf.content);
- if(q.dispatch_mode!=="POLL"||!["dot-2","dot-3"].includes(q.dot_id)||q.run_id!==id||qf.path!==jobPathV2(q.dot_id,id,"request")||rf.path!==jobPathV2(q.dot_id,id,"result")||event_receipt?.input_commit!==qf.commit||event_receipt?.input_blob!==qf.blob||!validateResearchResultV2(q,r,event_receipt,Date.parse(accepted_at),{requireCanonicalDiscovery:true}).valid||r.run_status==="FAILED"||!r.discoveries.length)throw Error("DISCOVERY_RECEIPT_BINDING_INVALID");
+ const q=JSON.parse(qf.content),r=JSON.parse(rf.content),v3=q.schema_version==="a02.research.job.v3",jobPath=v3?jobPathV3:jobPathV2,validate=v3?validateResearchResultV3:validateResearchResultV2;
+ if(q.dispatch_mode!=="POLL"||!["dot-2","dot-3"].includes(q.dot_id)||q.run_id!==id||qf.path!==jobPath(q.dot_id,id,"request")||rf.path!==jobPath(q.dot_id,id,"result")||event_receipt?.input_commit!==qf.commit||event_receipt?.input_blob!==qf.blob||!validate(q,r,event_receipt,Date.parse(accepted_at),{requireCanonicalDiscovery:true}).valid||r.run_status==="FAILED"||!r.discoveries.length)throw Error("DISCOVERY_RECEIPT_BINDING_INVALID");
  return {q,r};
 }
 // Call only after coordinator's pinned bytes, ancestry and comment verification.
