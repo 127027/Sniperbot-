@@ -1,0 +1,24 @@
+# Integration acceptance — A02 (PAPER_ONLY)
+
+Scope: approved architecture from PR #111 + PR #112; https://chatgpt.com/share/6b1422ab-fc9c-83eb-ab2f-a8b48f6859d0. The full shared-chat text was not independently recovered for this implementation; verify against the owner-approved checklist. No real money, wallet, signing or swap execution. No new paid APIs or Work webhooks.
+
+## Progress accounting
+
+Ten equally weighted engineering milestones, each credited only after tests for its specific scope. This is a checklist completion percentage, not profit, market coverage, or production readiness.
+
+| Milestone | Acceptance |
+|---|---|
+| 1 Shared source baseline | Merge exact #111 and #112 trees, verify hashes and Linux/Windows CI. |
+| 2 Local market preview | Normal supervisor starts independent read-only Codex ranking using causal provider/pool windows; local UI endpoint exposes missing evidence and expiry. |
+| 3 Market coverage and event capture | Continuous supported event streams and provider quotas, deduplication, reconnect/backfill, measured latency and coverage. |
+| 4 Parallel research | Independent role requests/results; pinned identities and expiry; one failed role does not prevent other roles; update five active prompts only after contract tests and rollout. |
+| 5 Verified classification and risk | Authenticated address-specific classification, fresh local risk evidence, no invented PASS. |
+| 6 Quote evidence | Reconcile exact-route and exact-quantity Codex and previous runtime quote models, FX, cost assumptions and stale quote rejection. |
+| 7 Unified paper-entry authority | One persisted EUR ledger, no bypass via old Dot signal, 500 EUR/50 EUR/max 10; actual strategy entry rules. |
+| 8 Continuous exit and valuation | Fresh quantity-bound quotes, stop/trailing/max hold, persisted peak and no double fills or false exits. |
+| 9 End-to-end UI/reporting and packaging | Real current status for every worker/entry/exit/block; tested single START; release candidate only after prior milestones. |
+| 10 Validation and live acceptance | Historical evaluation without lookahead, explicit coverage limitations, measured autonomous paper buy then sell and 24h reliability. |
+
+## Current branch restrictions
+
+The common baseline contains both prior implementations. The new minute preview is a supervised local read-only process using the persisted catalog and existing EUR ledger. It cannot emit entries, exits or mutate the ledger. Only Solana current-pool observations are used; classification, risk and executable quote proof are intentionally absent in the preview. The current pool and source determine the series, with previous 5–7 min and 60–70 min anchors, receipt times and no future data. Observations measure request-start time, not exchange event time. Catalog publication delays and provider cadence can still limit coverage. The legacy serial coordinator is explicitly disconnected from paper booking in this integration branch, so it cannot bypass the unfinished unified authority. Existing installation and five active automation prompts are not modified. No installer is released for deployment.

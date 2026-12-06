@@ -48,16 +48,20 @@ export function buildStrategyPreview(catalog,state,now=Date.now()){
  }
  const portfolio={cashCents:l.cash_cents,entriesLastHour:l.events.filter(e=>e.action==="BUY"&&at(e.simulated_at)<=now&&at(e.simulated_at)>now-3600000).length,openPositions:l.positions.map(p=>({chain:p.chain_id,mint:p.contract_address,pool:p.pool_address,openedAt:at(p.opened_at),entryCents:p.entry_cost_cents,quantityRaw:p.quantity_raw,peakNetReturnBps:p.peak_net_return_bps??0}))};
  const review=evaluateTopTen({now,inputKind:"OBSERVATION",candidates,portfolio});
+ const inputs=new Map(candidates.map(c=>[JSON.stringify([c.chain,c.mint,c.pool]),c.market]));
+ const ranked=review.top10.map(row=>({...row,observed_at:iso(inputs.get(JSON.stringify([row.chain,row.mint,row.pool])).observedAt)}));
  if(review.signals.length||review.paperBookings||review.exits.some(x=>x.actionable))throw Error("PREVIEW_AUTHORITY_VIOLATION");
  for(const row of review.excluded)for(const reason of row.reasons)inc(reason);
- return {...empty(now,"OBSERVATION_ONLY",null),catalog_generated_at:catalog.generated_at,candidate_count:catalog.candidates.length,market_window_count:candidates.length,market_qualified_count:review.rankedAssetCount,top10:review.top10,exit_checks:review.exits,rejection_counts:gaps,limitations:["CLASSIFICATION_UNVERIFIED","NO_RISK_OR_EXECUTION_QUOTES","REQUEST_START_NOT_EXCHANGE_TIME","CURRENT_POOL_ONLY","SOLANA_ONLY"]};
+ return {...empty(now,"OBSERVATION_ONLY",null),catalog_generated_at:catalog.generated_at,candidate_count:catalog.candidates.length,market_window_count:candidates.length,market_qualified_count:review.rankedAssetCount,top10:ranked,exit_checks:review.exits,rejection_counts:gaps,limitations:["CLASSIFICATION_UNVERIFIED","NO_RISK_OR_EXECUTION_QUOTES","REQUEST_START_NOT_EXCHANGE_TIME","CURRENT_POOL_ONLY","SOLANA_ONLY"]};
 }
 export function inspectStrategyPreview(s,now=Date.now()){
  if(!s)return empty(now,"NOT_STARTED",null);
- if(s.schema_version!=="a02.strategy-runtime-preview.v1"||s.mode!=="PAPER_ONLY"||s.no_trade!==true||s.paper_bookings!==0||!Array.isArray(s.top10)||s.top10.length>10||s.top10.some(x=>x.decision!=="WATCH")||!Array.isArray(s.exit_checks)||s.exit_checks.some(x=>x.actionable!==false)||!["OBSERVATION_ONLY","WAITING","BLOCKED","ERROR","STOPPED"].includes(s.status)||!Number.isFinite(at(s.generated_at))||at(s.generated_at)>now)return empty(now,"BLOCKED","PREVIEW_INVALID");
+ if(s.schema_version!=="a02.strategy-runtime-preview.v1"||s.mode!=="PAPER_ONLY"||s.no_trade!==true||s.paper_bookings!==0||!Array.isArray(s.top10)||s.top10.length>10||s.top10.some(x=>x.decision!=="WATCH"||!Number.isFinite(at(x.observed_at))||at(x.observed_at)>at(s.generated_at))||!Array.isArray(s.exit_checks)||s.exit_checks.some(x=>x.actionable!==false)||!["OBSERVATION_ONLY","WAITING","BLOCKED","ERROR","STOPPED"].includes(s.status)||!Number.isFinite(at(s.generated_at))||at(s.generated_at)>now)return empty(now,"BLOCKED","PREVIEW_INVALID");
  if(!fresh(s.generated_at,now,120000))return {...empty(now,"STALE","PREVIEW_STALE"),last_generated_at:s.generated_at};
  // A fresh worker timestamp must not keep an old market observation ranked.
  if(s.status==="OBSERVATION_ONLY"&&!fresh(s.catalog_generated_at,now,300000))return {...empty(now,"STALE","CATALOG_STALE"),last_generated_at:s.generated_at};
+ const current=s.top10.filter(row=>fresh(row.observed_at,now,90000));
+ if(current.length!==s.top10.length)return {...s,status:"STALE_MARKET_ROWS",reason:"RANKED_MARKET_OBSERVATIONS_EXPIRED",top10:current,market_qualified_count:null};
  return s;
 }
 export async function updateStrategyPreview(dataDir,now=Date.now()){

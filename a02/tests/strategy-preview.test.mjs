@@ -21,3 +21,7 @@ test("missing, mismatched and future anchor receipts or stale current point neve
 test("actual local runtime writes preview without GitHub or provider calls, preserves initialized ledger",async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-"));try{await new LocalPaperRuntime({dataDir:dir,evidence:{}}).initialize();await writeJsonAtomic(path.join(dir,"catalog","candidates.json"),fixture());const x=await updateStrategyPreview(dir,now);assert.equal(x.top10.length,1);assert.deepEqual(await readStrategyPreview(dir,now),x);const invalid={...x,top10:[{...x.top10[0],decision:"ENTRY_SIGNAL"}]};assert.equal(inspectStrategyPreview(invalid,now).reason,"PREVIEW_INVALID");}finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("UI read expires individual market rows without refreshing the original observation timestamp",()=>{
+ const f=fixture(),x=buildStrategyPreview(f,state,now);assert.equal(x.top10[0].observed_at,t(1000));const after=inspectStrategyPreview(x,now+90000);assert.equal(after.status,"STALE_MARKET_ROWS");assert.deepEqual(after.top10,[]);assert.equal(after.market_qualified_count,null);
+});
