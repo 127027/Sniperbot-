@@ -8,6 +8,7 @@ import {readFile,mkdir,writeFile,rename,unlink} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {setTimeout as delay} from "node:timers/promises";
 import {randomUUID} from "node:crypto";
+import {takeSupervisorStop} from "./stop-request.mjs";
 
 export const WORKERS=Object.freeze([
  {id:"collector",script:"src/runtime/collector-process.mjs",args:[],timeoutMs:900000},
@@ -121,13 +122,16 @@ async function main(){
  const dataDir=path.resolve(root,config.runtime?.data_directory??".a02-data");
  if(dataDir!==path.resolve(root,".a02-data"))throw Error("DATA_DIRECTORY_MISMATCH");
  const log=makeLogger(dataDir),sup=new Supervisor({root,log,workers:selectWorkers(config)});
+ const instanceId=randomUUID();
  const release=await acquireSupervisorLock();
  const stop=()=>sup.stop();process.once("SIGINT",stop);process.once("SIGTERM",stop);
  let lastPrint="",opened=false;
- async function persist(s){try{const data=await localData(dataDir);const stale=data.collector.age_seconds===null||data.collector.age_seconds>600||data.engine.holdings_age_seconds===null||data.engine.holdings_age_seconds>300||["ERROR","FAILED","UNAVAILABLE"].includes(data.collector.status)||data.collector.publication_status==="FAILED"||["ERROR","BLOCKED"].includes(data.engine.status);await saveStatus(dataDir,{...s,status:s.status==="RUNNING"&&stale?"DEGRADED":s.status,data});}catch(e){console.error("SUPERVISOR_STATUS_WRITE_FAILED",safe(e?.code)??"ERROR");}}
+ async function persist(s){try{const data=await localData(dataDir);const stale=data.collector.age_seconds===null||data.collector.age_seconds>600||data.engine.holdings_age_seconds===null||data.engine.holdings_age_seconds>300||["ERROR","FAILED","UNAVAILABLE"].includes(data.collector.status)||data.collector.publication_status==="FAILED"||["ERROR","BLOCKED"].includes(data.engine.status);await saveStatus(dataDir,{...s,instance_id:instanceId,status:s.status==="RUNNING"&&stale?"DEGRADED":s.status,data});}catch(e){console.error("SUPERVISOR_STATUS_WRITE_FAILED",safe(e?.code)??"ERROR");}}
  try{
   console.log("A02 PAPER_ONLY: Supervisor aktiv. Ctrl+C zum Beenden. Dashboard http://127.0.0.1:"+(config.runtime?.dashboard_port??3030));
   while(!sup.stopping){
+   try{if(await takeSupervisorStop(dataDir,instanceId)){sup.stop();break;}}
+   catch(e){log("supervisor","STOP_REQUEST_READ_FAILED "+(safe(e?.code)??"ERROR"));}
    const s=sup.tick();await persist(s);
    if(!opened&&process.platform==="win32"&&s.workers.find(w=>w.id==="dashboard")?.state==="RUNNING"){
     opened=true;const browser=spawn("explorer.exe",["http://127.0.0.1:"+(config.runtime?.dashboard_port??3030)],{windowsHide:true,stdio:"ignore"});browser.once("error",()=>console.warn("DASHBOARD_BROWSER_OPEN_FAILED"));browser.unref();
@@ -139,6 +143,7 @@ async function main(){
  }finally{
   sup.stop();while(sup.records.some(r=>r.child)){await persist(sup.tick());await delay(1000);}
   await persist(sup.snapshot());await release();
+  await takeSupervisorStop(dataDir,instanceId).catch(()=>{});
  }
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

@@ -2,6 +2,7 @@ const SOLANA = "solana:mainnet-beta";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const WSOL = "So11111111111111111111111111111111111111112";
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u;
+const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/u;
 const RAW = /^[1-9][0-9]{0,19}$/u;
 const MAX_U64 = (1n << 64n) - 1n;
 const MAX_DATE_MS = 8_640_000_000_000_000;
@@ -21,6 +22,9 @@ export const ENTRY_POLICY = Object.freeze({
   minChange5mPct: 3,
   maxChange5mPct: 30,
   maxChange1hPct: 150,
+  earlyPoolMaxAgeMs: 3_600_000,
+  earlyPoolBaselineMaxAgeMs: 300_000,
+  maxChangeFromEarlyPoolBaselinePct: 150,
   maxQuotedRoundTripLossBps: 300,
 });
 
@@ -50,7 +54,21 @@ function riskReason(risk, candidate, now) {
   return now - risk.observedAt > ENTRY_POLICY.riskMaxAgeMs ? "RISK_STALE" : null;
 }
 
-function marketAssessment(market, now) {
+function validEarlyPoolWindow(market, candidate) {
+  const {earlyPool, previousObservedAt, previousReceivedAt, observedAt} = market;
+  const {mint, pool, createSignature, createSlot, createReceivedAt, createParsedAt, baselineObservedAt, baselineReceivedAt} = earlyPool ?? {};
+  return market.sourceId === "dexscreener" && mint === candidate.mint && pool === candidate.pool &&
+    typeof createSignature === "string" && SIGNATURE.test(createSignature) && Number.isSafeInteger(createSlot) && createSlot > 0 &&
+    [createReceivedAt, createParsedAt, baselineObservedAt, baselineReceivedAt, previousObservedAt, previousReceivedAt].every(timestamp) &&
+    createReceivedAt <= createParsedAt && createParsedAt <= baselineObservedAt &&
+    baselineObservedAt <= baselineReceivedAt && baselineObservedAt <= previousObservedAt &&
+    baselineReceivedAt <= observedAt && previousObservedAt <= previousReceivedAt && previousReceivedAt <= observedAt &&
+    baselineObservedAt - createReceivedAt <= ENTRY_POLICY.earlyPoolBaselineMaxAgeMs &&
+    observedAt - previousObservedAt >= 300_000 && observedAt - previousObservedAt <= 420_000 &&
+    observedAt - createReceivedAt < ENTRY_POLICY.earlyPoolMaxAgeMs;
+}
+
+function marketAssessment(market, candidate, now) {
   if (!market || typeof market !== "object") return { score: null, reasons: ["MARKET_EVIDENCE_MISSING"] };
   if (!timestamp(market.observedAt)) return { score: null, reasons: ["MARKET_TIME_INVALID"] };
   if (market.observedAt > now) return { score: null, reasons: ["MARKET_FROM_FUTURE"] };
@@ -61,9 +79,14 @@ function marketAssessment(market, now) {
   const {
     liquidityUsd, volume5mUsd, buys5m, sells5m, buysPrev5m, sellsPrev5m, change5mPct, change1hPct,
   } = market;
+  const early = market.earlyPool !== undefined;
+  if (early && (change1hPct !== undefined || !validEarlyPoolWindow(market, candidate))) {
+    return { score: null, reasons: ["EARLY_POOL_WINDOW_INVALID"] };
+  }
+  const longChange = early ? market.earlyPool.changeFromBaselinePct : change1hPct;
   if (!nonnegative(liquidityUsd) || !nonnegative(volume5mUsd) ||
       ![buys5m, sells5m, buysPrev5m, sellsPrev5m].every(count) ||
-      ![change5mPct, change1hPct].every(change => Number.isFinite(change) && change >= -100)) {
+      ![change5mPct, longChange].every(change => Number.isFinite(change) && change >= -100)) {
     return { score: null, reasons: ["MARKET_FIELDS_INVALID"] };
   }
   const currentTrades = buys5m + sells5m;
@@ -80,7 +103,8 @@ function marketAssessment(market, now) {
   if (buyShare < policy.minBuyShare) reasons.push("BUY_SHARE_BELOW_MINIMUM");
   if (activityRatio < policy.minActivityRatio) reasons.push("ACTIVITY_NOT_ACCELERATING");
   if (change5mPct < policy.minChange5mPct) reasons.push("PRICE_MOMENTUM_BELOW_MINIMUM");
-  if (change5mPct > policy.maxChange5mPct || change1hPct > policy.maxChange1hPct) {
+  const maxLongChange = early ? policy.maxChangeFromEarlyPoolBaselinePct : policy.maxChange1hPct;
+  if (change5mPct > policy.maxChange5mPct || longChange > maxLongChange) {
     reasons.push("PRICE_ALREADY_EXTENDED");
   }
 
@@ -213,11 +237,12 @@ export function evaluateEntry(input) {
     return { ...invalid, reasons: ["UNSUPPORTED_MARKET_IDENTITY"] };
   }
 
-  const market = marketAssessment(candidate.market, now);
+  const market = marketAssessment(candidate.market, candidate, now);
   const risk = riskReason(candidate.risk, candidate, now);
   const quote = quoteReason(candidate.roundTrip, candidate, now);
   const reasons = [risk, ...market.reasons, quote].filter(Boolean);
   const action = reasons.some(reason => BLOCKING_REASONS.has(reason)) ? "BLOCK" :
     reasons.length ? "WATCH" : "ENTRY_ELIGIBLE";
-  return { ...identity, score: market.score, marketQualified: market.reasons.length === 0, action, reasons };
+  return { ...identity, score: market.score, marketQualified: market.reasons.length === 0, action, reasons,
+    ...(candidate.market?.earlyPool ? {marketWindow: "EARLY_PUMPSWAP"} : {}) };
 }

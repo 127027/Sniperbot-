@@ -39,6 +39,25 @@ function extractDex(target,response,url){
  const x=target.pool_address===null?pickPool(response.data,match,p=>p?.pairAddress,p=>p?.liquidity?.usd,target.chain_id):uniqueMatch(response.data,p=>match(p)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
  return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,x.pairAddress)}:target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
 }
+const SOLANA="solana:mainnet-beta";
+const solanaAddress=x=>typeof x==="string"&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
+
+/** Repeated exact-pool sampling uses one shared-quota request, even with many targets. */
+export async function readDexScreenerExactPools(targets,{fetchImpl=globalThis.fetch,rateLimiter,clock=()=>new Date()}={}){
+ if(!Array.isArray(targets)||targets.length>24||targets.some(t=>t?.chain_id!==SOLANA||!solanaAddress(t.contract_address)||
+   !solanaAddress(t.pool_address)||t.pool_address===t.contract_address||t.asset_id!==makeAssetId(SOLANA,t.contract_address))||
+   new Set(targets.map(t=>t.asset_id)).size!==targets.length)throw Error("PAPER_POOL_TARGETS_INVALID");
+ if(!targets.length)return {points:[],misses:{}};
+ const url="https://api.dexscreener.com/tokens/v1/solana/"+targets.map(t=>t.contract_address).join(",");
+ const response=await requestJson({url,fetchImpl,rateLimiter,sourceId:"dexscreener:tokens",limitPerMinute:250,timeoutMs:10000,clock});
+ if(!Array.isArray(response.data))throw Object.assign(Error("EXACT_POOL_BATCH_INVALID"),{code:"INVALID_RESPONSE"});
+ const points=[],misses={};
+ for(const target of targets){
+  try{points.push(extractDex(target,response,url));}
+  catch(error){const reason=error?.code??"INVALID_RESPONSE";misses[reason]=(misses[reason]??0)+1;}
+ }
+ return {points,misses};
+}
 function extractGecko(target,response,url){
  const included=new Map((Array.isArray(response.data?.included)?response.data.included:[]).map(x=>[x?.id,x]));
  const match=p=>{

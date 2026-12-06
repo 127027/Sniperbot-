@@ -89,6 +89,51 @@ test("a fresh early signal and the actual Phase 4 schema pass for direct and exa
   }
 });
 
+test("the verified young pool window still requires fresh exact risk and both quotes", async () => {
+  const row = candidate(await roundTrip());
+  const {change1hPct, ...market} = row.market;
+  const earlyPool = {
+    mint: MINT,
+    pool: POOL,
+    createSignature: "5".repeat(64),
+    createSlot: 1,
+    createReceivedAt: NOW - 720_000,
+    createParsedAt: NOW - 719_000,
+    baselineObservedAt: NOW - 690_000,
+    baselineReceivedAt: NOW - 689_000,
+    changeFromBaselinePct: 35,
+  };
+  const early = {...market, sourceId: "dexscreener", previousObservedAt: NOW - 370_000, previousReceivedAt: NOW - 369_000, earlyPool};
+  assert.equal(assess({...row, market: early}).action, "ENTRY_ELIGIBLE");
+  assert.equal(assess({...row, market: early, risk: null}).action, "WATCH");
+  assert.equal(assess({...row, market: early, roundTrip: null}).action, "WATCH");
+  assert.ok(assess({...row, market: {...early, change1hPct}}).reasons.includes("EARLY_POOL_WINDOW_INVALID"));
+  for (const override of [
+    {pool: OTHER_POOL},
+    {mint: OTHER_POOL},
+    {createSignature: "unknown"},
+    {baselineReceivedAt: NOW},
+    {createReceivedAt: NOW - 3_900_000},
+  ]) {
+    const result = assess({...row, market: {...early, earlyPool: {...earlyPool, ...override}}});
+    assert.equal(result.marketQualified, false);
+    assert.ok(result.reasons.includes("EARLY_POOL_WINDOW_INVALID"));
+  }
+  for (const distance of [300_000, 420_000]) {
+    const previousObservedAt = early.observedAt - distance;
+    const result = assess({...row, market: {...early, previousObservedAt, previousReceivedAt: previousObservedAt + 1}});
+    assert.equal(result.action, "ENTRY_ELIGIBLE");
+  }
+  for (const distance of [299_999, 420_001]) {
+    const previousObservedAt = early.observedAt - distance;
+    const result = assess({...row, market: {...early, previousObservedAt, previousReceivedAt: previousObservedAt + 1}});
+    assert.ok(result.reasons.includes("EARLY_POOL_WINDOW_INVALID"));
+  }
+  const tooLate = assess({...row, market: {...early, earlyPool: {...earlyPool, changeFromBaselinePct: 151}}});
+  assert.equal(tooLate.action, "WATCH");
+  assert.ok(tooLate.reasons.includes("PRICE_ALREADY_EXTENDED"));
+});
+
 test("scores a weak or late market without permitting entry and requires a distinct prior window", async () => {
   const row = candidate(await roundTrip());
   const weak = assess({ ...row, market: { ...row.market, change5mPct: 0, buysPrev5m: 0, sellsPrev5m: 0 } });

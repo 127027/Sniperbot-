@@ -9,6 +9,7 @@ import {LocalStrategyRuntime} from './local-strategy-runtime.mjs';
 import {StrategyPaperProof} from './strategy-paper-proof.mjs';
 import {readStrategyCandidateInput} from './strategy-preview.mjs';
 import {createStrategyClassificationReader} from './strategy-classification.mjs';
+import {createPaperPoolSampler} from './paper-pool-sampler.mjs';
 import {workerLifecycle} from './worker-lifecycle.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -28,6 +29,7 @@ const solana = new HeliusSolanaAdapter({apiKey: process.env[helius.api_key_env ?
 const provider = new PaperQuoteEvidence({solanaAdapter: solana, rateLimiter: limiter, allowWsolBridge: true});
 const strategy = new LocalStrategyRuntime({dataDir, proofAdapter: new StrategyPaperProof({evidence: provider})});
 const classification = createStrategyClassificationReader({cachePath: path.join(dataDir, 'strategy', 'meme-reference.json')});
+const samplePools = createPaperPoolSampler({dataDir, rateLimiter: limiter});
 const stop = new AbortController();
 const beat = workerLifecycle(() => stop.abort());
 const base = {schema: 'a02.local-strategy-status.v1', process: 'strategy-paper', integration_stage: 'PAPER_LOCAL', mode: 'PAPER_ONLY', no_trade: true};
@@ -39,15 +41,15 @@ await withFileLock(path.join(dataDir, 'locks', 'strategy-paper-worker.lock'), as
     const started = Date.now();
     beat('CHECKING');
     try {
-      const classificationEvidence = await classification();
+      const [classificationEvidence, poolSampling] = await Promise.all([classification(), samplePools()]);
       const input = await readStrategyCandidateInput(dataDir, Date.now(), {classificationEvidence});
       if (stop.signal.aborted) break;
       const report = await strategy.runOnce({candidates: input.candidates, diagnostics: input.diagnostics});
-      const status = {...report, ...base, input_status: input.status, input_reason: input.reason, duration_ms: Date.now() - started};
+      const status = {...report, ...base, input_status: input.status, input_reason: input.reason, pool_sampling: poolSampling, duration_ms: Date.now() - started};
       await writeJsonAtomic(statusPath, status);
       console.log(JSON.stringify({process: base.process, status: status.status, input_status: input.status, input_reason: input.reason,
         candidates: status.asset_count, top10: status.top10.length, checked: status.checked, buys: status.buys, sells: status.sells,
-        reasons: status.rejection_counts, duration_ms: status.duration_ms}));
+        reasons: status.rejection_counts, pool_sampling: poolSampling, duration_ms: status.duration_ms}));
       beat(input.status === 'READY' ? status.status : 'WAITING', input.reason);
     } catch (error) {
       const reason = safeReason(error);

@@ -5,6 +5,38 @@ $mutex = $null
 $held = $false
 $awake = $false
 $exitCode = 1
+
+function Remove-AbandonedA02Lock([string]$file) {
+    if (-not [IO.File]::Exists($file)) { return }
+    $stream = $null
+    try {
+        $stream = [IO.File]::Open($file,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+        if ($stream.Length -lt 2 -or $stream.Length -gt 1024) { return }
+        $reader = [IO.StreamReader]::new($stream)
+        $owner = $reader.ReadToEnd() | ConvertFrom-Json
+        $ownerPid = 0
+        $created = [datetimeoffset]::MinValue
+        if ($owner.host -ine $env:COMPUTERNAME -or
+            -not [int]::TryParse([string]$owner.pid,[ref]$ownerPid) -or $ownerPid -le 0) { return }
+        if ($owner.created_at -is [datetime] -and $owner.created_at.Kind -eq [DateTimeKind]::Utc) {
+            $created = [datetimeoffset]$owner.created_at
+        } elseif ($owner.created_at -isnot [string] -or
+            -not [datetimeoffset]::TryParseExact($owner.created_at,"yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+                [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal,[ref]$created)) { return }
+        if (([datetimeoffset]::UtcNow - $created).TotalSeconds -lt 5) { return }
+        $process = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $ownerPid)
+        if ($process -and $process.CreationDate.ToUniversalTime() -le $created.UtcDateTime.AddSeconds(2)) { return }
+        $stream.Dispose()
+        $stream = $null
+        [IO.File]::Delete($file)
+        Write-Host ('Verwaiste A02-Sperre entfernt: ' + [IO.Path]::GetFileName($file))
+    } catch {
+        Write-Host ('A02-Sperre blieb bestehen: ' + [IO.Path]::GetFileName($file)) -ForegroundColor Yellow
+    } finally {
+        if ($stream) { $stream.Dispose() }
+    }
+}
+
 try {
     Write-Host 'SNIPERBOT A02 | EIN START | PAPER_ONLY' -ForegroundColor Cyan
     $mutex = [System.Threading.Mutex]::new($false, 'Local\SniperbotA02-OneStart')
@@ -36,8 +68,10 @@ try {
     }
     $status = Join-Path $data 'status'
     New-Item -ItemType Directory -Force -Path $status | Out-Null
+    Remove-AbandonedA02Lock (Join-Path $data 'index/index.lock')
+    Remove-AbandonedA02Lock (Join-Path $data 'locks/strategy-paper-worker.lock')
     $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'scripts'),(Join-Path $root 'tests'),(Join-Path $root 'config'),(Join-Path $root 'schemas'),(Join-Path $root 'dashboard'),(Join-Path $root 'research'),(Join-Path $root 'prompts') -File -Recurse)
-    $inputs += Get-Item -LiteralPath (Join-Path $root 'package.json'),(Join-Path $root 'package-lock.json'),(Join-Path $root 'START.bat')
+    $inputs += Get-Item -LiteralPath (Join-Path $root 'package.json'),(Join-Path $root 'package-lock.json'),(Join-Path $root 'START.bat'),(Join-Path $root 'STOP.cmd')
     $parts = @($version)
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {

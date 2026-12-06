@@ -6,10 +6,21 @@ import path from "node:path";
 import {buildStrategyPreview,inspectStrategyPreview,updateStrategyPreview,readStrategyPreview,readStrategyCandidateInput} from "../src/runtime/strategy-preview.mjs";
 import {MarketHistoryStore,writeJsonAtomic} from "../src/storage/index.mjs";
 import {LocalPaperRuntime} from "../src/runtime/local-paper-runtime.mjs";
+import {LocalStrategyRuntime} from "../src/runtime/local-strategy-runtime.mjs";
+import {persistPoolLead} from "../src/runtime/pool-event-inbox.mjs";
 const now=Date.parse("2026-12-06T12:00:00Z"),t=x=>new Date(now-x).toISOString();
 const chain="solana:mainnet-beta",mint="9xQeWvG816bUx9EPfEzPzQ7P4ak1nvZq2bbZgffA3Lk",pool="11111111111111111111111111111111";
 const point=(age,price,buys,sells)=>({chain_id:chain,contract_address:mint,pool_address:pool,source_id:"dexscreener",observed_at:t(age),received_at:t(age-100),price_usd:price,liquidity_usd:100000,volume_5m_usd:50000,buys_5m:buys,sells_5m:sells,data_quality:{observation_time_basis:"REQUEST_STARTED_AT"}});
 function fixture(){const cur=point(1000,1.10,70,20),prior=point(361000,1,20,20),hour=point(3661000,0.8,20,20);return {schema_version:"1.0.0",mode:"PAPER_ONLY",generated_at:t(100),candidates:[{asset_id:chain+":"+mint,chain_id:chain,contract_address:mint,current_market:cur,market_history:[hour,prior,cur]}]};}
+async function writeSamples(dir,candidate,points){
+ const samples=points.map(p=>({source_url:"https://api.dexscreener.com/tokens/v1/solana/"+mint,...p}));
+ await writeJsonAtomic(path.join(dir,"strategy","pool-samples.json"),{
+  schema_version:"a02.paper-pool-samples.v1",mode:"PAPER_ONLY",no_trade:true,generated_at:t(100),
+  entries:[{asset_id:candidate.asset_id,chain_id:chain,contract_address:mint,pool_address:pool,
+   origin:"LOCAL_WATCH",tracking_started_at:t(4_000_000),points:samples}],
+ });
+ return samples;
+}
 const state={mode:"PAPER_ONLY",no_trade:true,ledger:{mode:"PAPER_ONLY",cash_cents:50000,positions:[],events:[]}};
 test("local catalog exact-pool same-provider causal windows invoke Codex ranking but never create BUY or bookings",()=>{
  const f=fixture(),x=buildStrategyPreview(f,state,now);assert.equal(x.status,"OBSERVATION_ONLY");assert.equal(x.market_window_count,1);assert.equal(x.top10.length,1);assert.equal(x.top10[0].decision,"WATCH");assert.ok(x.top10[0].reasons.includes("CLASSIFICATION_UNVERIFIED"));assert.equal(x.paper_bookings,0);assert.equal(inspectStrategyPreview(x,now+121000).status,"STALE");
@@ -39,6 +50,80 @@ test("shared candidate input reads exact market windows without creating a ledge
   assert.equal(await readPaperStateForTest(dir).catch(error=>error.code),"ENOENT");
   assert.equal(await readJson(path.join(dir,"status","strategy-preview.json"),null),null);
   assert.equal((await readStrategyCandidateInput(dir,now+301000)).reason,"LOCAL_CATALOG_STALE_OR_INVALID");
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("a locally verified PumpSwap creation permits a causal early baseline without claiming an hour return",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-early-pool-"));
+ try{
+  const catalog=fixture(),candidate=catalog.candidates[0],baseline=point(690_000,0.9,18,12);
+  candidate.market_history=[baseline,...candidate.market_history.slice(1)];
+  const file=path.join(dir,"catalog","candidates.json");
+  await writeJsonAtomic(file,catalog);
+  const lead={event_type:"CreatePoolEvent",stream:"new_pools",evidence:"SCOPED_PROGRAM_LOG",signature:"5".repeat(64),
+   slot:1,pool_address:pool,base_mint:mint,quote_mint:"So11111111111111111111111111111111111111112",
+   received_at:t(720_000),parsed_at:t(719_990)};
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.HOUR_ANCHOR_MISSING,1);
+  await persistPoolLead(dir,{...lead,pool_address:"22222222222222222222222222222222"},now);
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.HOUR_ANCHOR_MISSING,1);
+  await persistPoolLead(dir,lead,now);
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.EARLY_POOL_SAMPLE_MISSING,1);
+  await writeSamples(dir,candidate,candidate.market_history);
+  const input=await readStrategyCandidateInput(dir,now);
+  const market=input.candidates[0].market;
+  assert.equal(input.diagnostics.early_pool_window_count,1);
+  assert.equal(input.candidates[0].classification,null);
+  assert.equal(market.change1hPct,undefined);
+  assert.equal(market.earlyPool.baselineObservedAt,Date.parse(baseline.observed_at));
+  assert.equal(market.earlyPool.changeFromBaselinePct,(candidate.current_market.price_usd/baseline.price_usd-1)*100);
+  await new LocalPaperRuntime({dataDir:dir,evidence:{}}).initialize();
+  const preview=await updateStrategyPreview(dir,now);
+  assert.equal(preview.top10[0].marketWindow,"EARLY_PUMPSWAP");
+  assert.equal(preview.top10[0].decision,"WATCH");
+  assert.equal(preview.paper_bookings,0);
+  const runtime=new LocalStrategyRuntime({dataDir:dir,clock:()=>now,proofAdapter:{async collect(){
+   assert.fail("a verified early pump with no classification must never request a quote or risk proof");
+  }}});
+  const cycle=await runtime.runOnce(input);
+  assert.equal(cycle.shortlisted_memes,0);
+  assert.equal(cycle.checked,0);
+  assert.equal(cycle.buys,0);
+  assert.equal((await readPaperStateForTest(dir)).ledger.events.length,0);
+
+  await writeSamples(dir,candidate,[{...baseline,received_at:t(0)},...candidate.market_history.slice(1)]);
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.EARLY_POOL_BASELINE_MISSING,1);
+  await writeSamples(dir,candidate,[{...baseline,source_url:"https://example.test/price"},...candidate.market_history.slice(1)]);
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.EARLY_POOL_SAMPLE_MISSING,1);
+
+  await persistPoolLead(dir,{...lead,signature:"6".repeat(64)},now);
+  await writeSamples(dir,candidate,candidate.market_history);
+  assert.equal((await readStrategyCandidateInput(dir,now)).diagnostics.rejection_counts.HOUR_ANCHOR_MISSING,1);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("the bounded local sampler supplies causal exact-pool input while the full catalog is stale",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-local-sample-input-"));
+ try{
+  const catalog=fixture(),candidate=catalog.candidates[0];
+  const file=path.join(dir,"catalog","candidates.json");
+  await writeJsonAtomic(file,{...catalog,generated_at:t(310_000)});
+  const samples=await writeSamples(dir,candidate,candidate.market_history);
+  const local=await readStrategyCandidateInput(dir,now);
+  assert.equal(local.status,"READY");
+  assert.equal(local.diagnostics.catalog_generated_at,null);
+  assert.equal(local.diagnostics.local_sample_count,1);
+  assert.equal(local.candidates[0].pool,pool);
+  assert.equal(local.candidates[0].market.observedAt,Date.parse(samples.at(-1).observed_at));
+  assert.equal((await readStrategyCandidateInput(dir,now+100_000)).reason,"LOCAL_CATALOG_STALE_OR_INVALID");
+
+  const otherPool="22222222222222222222222222222222";
+  candidate.current_market={...candidate.current_market,pool_address:otherPool};
+  candidate.market_history=[candidate.current_market];
+  await writeJsonAtomic(file,catalog);
+  const merged=await readStrategyCandidateInput(dir,now);
+  assert.deepEqual(merged.candidates.map(c=>c.pool),[pool]);
+  // The other pool cannot borrow a sampler anchor from the first pool.
+  assert.equal(merged.diagnostics.rejection_counts.PRIOR_5M_ANCHOR_MISSING,1);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 

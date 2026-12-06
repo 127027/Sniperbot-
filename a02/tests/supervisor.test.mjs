@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {mkdtemp,writeFile,rm} from "node:fs/promises";
+import {mkdir,mkdtemp,writeFile,rm} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {Supervisor,WORKERS,selectWorkers,restartDelay,redact,statusAge,acquireSupervisorLock} from "../src/runtime/supervisor.mjs";
+import {requestSupervisorStop,takeSupervisorStop} from "../src/runtime/stop-request.mjs";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),epoch=Date.parse("2026-12-02T22:00:00.000Z");
 class FakeChild extends EventEmitter{
@@ -49,6 +50,22 @@ test("hang requests graceful shutdown, force kill after grace, never restarts un
 });
 test("manual stop never launches another worker",()=>{
  const f=fixture();f.supervisor.tick();f.supervisor.stop();assert.ok(f.calls.every(c=>c.child.messages.length===1));f.calls.forEach(c=>c.child.exit(0));f.advance(1000000);assert.equal(f.calls.length,6);assert.equal(f.supervisor.snapshot().status,"STOPPED");
+});
+test("local stop requests are fresh, idempotent and bound to the running instance",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-stop-"));
+ const active="6abccd7f-01ad-4ca9-8e72-62c870775bd1";
+ const previous="ab51c3e3-a018-4959-b65d-b6d33f95208f";
+ const status={schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",status:"RUNNING",instance_id:active,generated_at:new Date(epoch).toISOString()};
+ try{
+  await mkdir(path.join(dir,"status"));
+  await assert.rejects(requestSupervisorStop(dir,{...status,instance_id:"../outside"},epoch),/INVALID_SUPERVISOR_INSTANCE/);
+  await assert.rejects(requestSupervisorStop(dir,status,epoch+30_001),/NO_CURRENT_SUPERVISOR/);
+  await requestSupervisorStop(dir,{...status,instance_id:previous},epoch);
+  assert.equal(await takeSupervisorStop(dir,active),false);
+  await Promise.all([requestSupervisorStop(dir,status,epoch),requestSupervisorStop(dir,status,epoch)]);
+  assert.equal(await takeSupervisorStop(dir,active),true);
+  assert.equal(await takeSupervisorStop(dir,active),false);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
 test("heartbeat error is degraded, never a successful market or BUY result",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.beat("RETRY_CHECK","GITHUB_ERROR");const s=f.supervisor.snapshot();assert.equal(s.status,"DEGRADED");assert.equal(s.workers[2].reason,"GITHUB_ERROR");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");

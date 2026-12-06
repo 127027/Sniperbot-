@@ -1,6 +1,7 @@
 import path from "node:path";
 import {buildLocalMarketShadow} from "../core/local-market-shadow.mjs";
 import {persistTargetedHistory} from "./targeted-history.mjs";
+import {writePaperPoolWatch} from "./paper-pool-sampler.mjs";
 import {ingestDiscoveryReceipts} from "./discovery-inbox.mjs";
 import {ingestPoolLeads} from "./pool-event-inbox.mjs";
 import {mkdir,stat} from "node:fs/promises";
@@ -232,6 +233,11 @@ export class MarketCollector{
    localMarketShadow={status:"ERROR",generated_at:nowIso(this.clock),reason:error?.code??error?.message??"SHADOW_FAILED",no_trade:true};
    await writeJsonAtomic(shadowPath,{schema_version:"a02.local-market-shadow.v1",mode:"PAPER_ONLY",trade_status:"BLOCKED_RESEARCH_PILOT",...localMarketShadow,leads:[]}).catch(()=>{});
   }
+  let paperPoolWatch;
+  if(this.config.runtime?.integration_stage==="PAPER_LOCAL"){
+   try{paperPoolWatch={status:"READY",targets:await writePaperPoolWatch(this.dataDir,candidates.values(),Date.parse(nowIso(this.clock)))};}
+   catch{paperPoolWatch={status:"ERROR",reason:"PAPER_POOL_WATCH_WRITE_FAILED"};}
+  }
   let publication=null,publicationError=remoteReadError;
   if(accepted||trackingUpdates||recoveredDiff||(remote&&typeof this.transport.writeCatalog==="function"&&!remote.manifestContent)){
    const output={schema_version:"1.0.0",generated_at:nowIso(this.clock),mode:"PAPER_ONLY",candidates:[...candidates.values()].sort((a,b)=>a.asset_id.localeCompare(b.asset_id))};
@@ -314,7 +320,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
-   discovery_intake:discoveryIntake,pool_event_intake:poolLeadIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   discovery_intake:discoveryIntake,pool_event_intake:poolLeadIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,...(paperPoolWatch?{paper_pool_watch:paperPoolWatch}:{}),catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 

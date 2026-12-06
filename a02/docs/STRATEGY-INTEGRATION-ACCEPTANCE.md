@@ -21,7 +21,11 @@ Ten equally weighted engineering milestones, each credited only after tests for 
 
 ## Local PAPER_ONLY operation
 
-The normal Windows start uses `PAPER_LOCAL` and the existing V2 research channels. It starts one local strategy worker in place of the shadow preview and uses the existing EUR ledger under `.a02-data`. V2 remains read-only with respect to booking. Local entries require a currently classified Solana mint, causal observations from the same provider and pool, a verified Classic SPL risk check, and current exact-pool buy and reverse quotes. The workflow retains its 500 EUR starting balance, 50 EUR stake and limit of 10 open positions. The optional `SHADOW_ONLY` setting runs the read-only preview. The 5–7 min and 60–70 min anchors, provider cadence, CoinGecko category coverage and exact-pool route availability can limit live signals. A running process is technical uptime. Its ledger is the source for actual simulated buys, sells and realized profit or loss.
+The normal Windows start uses `PAPER_LOCAL` and the existing V2 research channels. One local strategy worker owns the EUR ledger under `.a02-data`. Local entries require a currently classified Solana mint, causal observations from the same provider and pool, a verified Classic SPL risk check, and current exact-pool buy and reverse quotes. The workflow uses 500 EUR starting cash, 50 EUR per position and a limit of 10 open positions. The ledger records simulated buys, sells and realized profit or loss.
+
+The local sampler requests exact-pool quotes for up to 24 Solana mints per batch. It uses recent PumpSwap receipts and a small collector watch list available before GitHub publication. It records observations in `.a02-data/strategy/pool-observations` and exposes the latest measured interval and omissions in the dashboard.
+
+Mature pools use the 5–7 and 60–70 minute comparison windows. A pool with a verified PumpSwap creation receipt can also qualify during its first hour. This path requires the 5–7 minute comparison and an observed baseline recorded within five minutes of the receipt. The growth check then uses that baseline. A receipt proves pool creation. Meme classification comes from exact Solana mint matches in the bounded CoinGecko category reference. The scope of the providers, available classification and exact-pool quotes limit live coverage.
 
 
 ## Pool-event integration (partial milestone 3)

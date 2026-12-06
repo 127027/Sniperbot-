@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm,readdir,readFile} from "node:fs/promises";
-import {spawnSync} from "node:child_process";
+import {access,copyFile,mkdir,mkdtemp,rm,readdir,readFile} from "node:fs/promises";
+import {spawn,spawnSync} from "node:child_process";
 import {randomUUID} from "node:crypto";
+import {once} from "node:events";
+import {setTimeout as delay} from "node:timers/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import path from "node:path";
 import os from "node:os";
+import {writeJsonAtomic} from "../src/storage/index.mjs";
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=process.env.A02_PROBE_TEST_ROOT??path.resolve(here,"..");
 const historical=Boolean(process.env.A02_PROBE_TEST_ROOT);
@@ -24,7 +27,7 @@ async function run(name){
 }
 test("every delivered mjs script is covered by CLI smoke tests",async()=>{
  const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
- assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs","strategy-paper-test.mjs"]);
+ assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs","stop-runtime.mjs","strategy-paper-test.mjs"]);
 });
 test("provider CLI executes all three providers offline",async()=>{
  const out=await run("probe-providers.mjs");
@@ -104,6 +107,45 @@ test("V3 CLI syntax and default-disabled startup fail closed without network",{s
  const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
  const result=spawnSync(process.execPath,["--import",guard,script],{env,encoding:"utf8",timeout:10000});
  assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/V3_NOT_SELECTED/);
+});
+
+test("stop CLI requests and confirms the same local supervisor instance",{skip:historical,timeout:15_000},async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-stop-cli-"));
+ let child;
+ try{
+  for(const name of ["scripts/stop-runtime.mjs","src/runtime/stop-request.mjs","src/storage/index.mjs","src/core/index.mjs"]){
+   const copy=path.join(dir,name);
+   await mkdir(path.dirname(copy),{recursive:true});
+   await copyFile(path.join(root,name),copy);
+  }
+  const dirStatus=path.join(dir,".a02-data","status");
+  const instance=randomUUID(),statusFile=path.join(dirStatus,"supervisor.json");
+  const status={schema_version:"a02.supervisor.v1",mode:"PAPER_ONLY",status:"RUNNING",instance_id:instance,generated_at:new Date().toISOString()};
+  const cli=path.join(dir,"scripts","stop-runtime.mjs");
+  const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+  const args=["--import",guard,cli],options={cwd:dir,env:{...process.env,NODE_OPTIONS:""}};
+  const empty=spawnSync(process.execPath,args,{...options,encoding:"utf8",timeout:5000});
+  assert.equal(empty.status,1);
+  assert.match(empty.stderr,/Kein laufender A02-Bot/);
+  await writeJsonAtomic(statusFile,status);
+  child=spawn(process.execPath,args,{...options,stdio:"ignore"});
+  const ended=once(child,"exit");
+  const request=path.join(dirStatus,"stop-"+instance),deadline=Date.now()+5000;
+  while(Date.now()<deadline){
+   if(await access(request).then(()=>true,()=>false))break;
+   await delay(25);
+  }
+  await access(request);
+  await writeJsonAtomic(statusFile,{...status,status:"STOPPED"});
+  assert.deepEqual(await ended,[0,null]);
+ }finally{
+  if(child&&child.exitCode===null&&child.signalCode===null){
+   const ended=once(child,"exit");
+   child.kill();
+   await ended;
+  }
+  await rm(dir,{recursive:true,force:true});
+ }
 });
 
 test("bounded paper test CLI refuses source overlap and writes only its isolated test ledger",{skip:historical},async()=>{

@@ -184,7 +184,10 @@ async function refreshStrategy(){
   const gaps={...input.rejection_counts,...x.rejection_counts};
   text("strategyPreviewGaps",Object.entries(gaps).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+": "+v).join(" · ")||"–");
   const receipts=(x.receipts??[]).map(z=>[z.action,z.status,z.reason].filter(Boolean).join(" ")).join(" · ");
-  text("strategyChecks",paper?"Letzter Durchlauf · Prüfungen: "+(x.checked??"–")+" · BUY: "+(x.buys??"–")+" · SELL: "+(x.sells??"–")+(receipts?" · "+receipts:""):"–");
+  const sampler=x.pool_sampling;
+  const sampleText=sampler?" · Pool-Kurse "+(sampler.observed??"–")+"/"+(sampler.targets??"–")+
+   (Number.isFinite(sampler.mean_repeat_gap_ms)?" · Ø Messabstand "+Math.round(sampler.mean_repeat_gap_ms/1000)+" s":""):"";
+  text("strategyChecks",paper?"Letzter Durchlauf · Prüfungen: "+(x.checked??"–")+" · BUY: "+(x.buys??"–")+" · SELL: "+(x.sells??"–")+(receipts?" · "+receipts:"")+sampleText:"–");
  }catch{
   renderLocalPaper();
   text("strategyPreviewMeta","UNAVAILABLE – kein aktueller Strategiescan");

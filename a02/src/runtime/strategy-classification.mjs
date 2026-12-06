@@ -1,14 +1,24 @@
 import {readJson, writeJsonAtomic} from "../storage/index.mjs";
 
 const BASE = "https://api.coingecko.com/api/v3";
-const CATEGORY_URL = `${BASE}/coins/markets?vs_currency=usd&category=meme-token&order=market_cap_desc&per_page=250&page=1&sparkline=false`;
+const categoryUrl = (category, order, page) =>
+  `${BASE}/coins/markets?vs_currency=usd&category=${category}&order=${order}&per_page=250&page=${page}&sparkline=false`;
+const CATEGORY_URL = categoryUrl("meme-token", "market_cap_desc", 1);
+const CATEGORY_SOURCES = new Map([
+  [CATEGORY_URL, "meme-token"],
+  [categoryUrl("solana-meme-coins", "market_cap_desc", 1), "solana-meme-coins"],
+  [categoryUrl("solana-meme-coins", "market_cap_desc", 2), "solana-meme-coins"],
+  [categoryUrl("solana-meme-coins", "market_cap_asc", 1), "solana-meme-coins"],
+]);
 const PLATFORM_URL = `${BASE}/coins/list?include_platform=true`;
-const SCHEMA = "a02.coingecko-current-meme-reference.v1";
+const LEGACY_SCHEMA = "a02.coingecko-current-meme-reference.v1";
+const SCHEMA = "a02.coingecko-current-meme-reference.v2";
 const CLASSIFICATION = "CURRENT_ONLY_COINGECKO_MEME_TOKEN";
 const SOLANA = "solana:mainnet-beta";
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/u;
 const HOUR_MS = 60 * 60_000;
 const HARD_AGE_MS = 24 * HOUR_MS;
+const RETRY_MS = 15 * 60_000;
 const HTTP_TIMEOUT_MS = 8_000;
 const CATEGORY_SIZE = 250;
 const isMint = value => typeof value === "string" && MINT.test(value);
@@ -29,25 +39,33 @@ function validReceipt(source, url, now) {
 }
 
 function usable(evidence, now) {
-  if (evidence?.schema_version !== SCHEMA || evidence.classification !== CLASSIFICATION || evidence.category !== "meme-token" ||
-      !Array.isArray(evidence.sources) || evidence.sources.length !== 2 || !Array.isArray(evidence.entries) ||
-      evidence.entries.length === 0 || evidence.entries.length > CATEGORY_SIZE) return false;
-  const [category, platforms] = evidence.sources;
-  return validReceipt(category, CATEGORY_URL, now) && validReceipt(platforms, PLATFORM_URL, now) &&
-    utc(category.fetched_at) <= utc(platforms.requested_at) &&
-    utc(platforms.fetched_at) - utc(category.requested_at) <= 2 * HTTP_TIMEOUT_MS &&
-    evidence.fetched_at === platforms.fetched_at &&
+  const legacy = evidence?.schema_version === LEGACY_SCHEMA;
+  if ((!legacy && evidence?.schema_version !== SCHEMA) || evidence.classification !== CLASSIFICATION ||
+      evidence.category !== "meme-token" || !Array.isArray(evidence.sources) || evidence.sources.length < 2 ||
+      evidence.sources.length > CATEGORY_SOURCES.size + 1 || !Array.isArray(evidence.entries) ||
+      evidence.entries.length === 0 || evidence.entries.length > (evidence.sources.length - 1) * CATEGORY_SIZE) return false;
+  const categories = evidence.sources.slice(0, -1), platforms = evidence.sources.at(-1);
+  const categoryUrls = new Set(categories.map(source => source?.url));
+  if (legacy && (categories.length !== 1 || !categoryUrls.has(CATEGORY_URL))) return false;
+  return categoryUrls.size === categories.length && validReceipt(platforms, PLATFORM_URL, now) &&
+    categories.every(category => CATEGORY_SOURCES.has(category?.url) && validReceipt(category, category.url, now) &&
+      utc(category.fetched_at) <= utc(platforms.requested_at) &&
+      utc(platforms.fetched_at) - utc(category.requested_at) <= 2 * HTTP_TIMEOUT_MS) &&
+    platforms.fetched_at === evidence.fetched_at &&
     evidence.entries.every(entry => entry?.chain_id === SOLANA && isMint(entry.mint) &&
-      typeof entry.name === "string" && name(entry.name) === entry.name) &&
+      typeof entry.name === "string" && name(entry.name) === entry.name && (legacy || categoryUrls.has(entry.category_url))) &&
     new Set(evidence.entries.map(entry => entry.mint)).size === evidence.entries.length;
 }
 
 export function strategyMemeClassifications(evidence, now) {
   if (!usable(evidence, now)) return new Map();
-  return new Map(evidence.entries.map(entry => [entry.mint, {
-    classification: 'MEME_VERIFIED', name: entry.name, source: 'coingecko:meme-token',
-    source_received_at: evidence.fetched_at,
-  }]));
+  return new Map(evidence.entries.map(entry => {
+    const url = evidence.schema_version === LEGACY_SCHEMA ? CATEGORY_URL : entry.category_url;
+    return [entry.mint, {
+      classification: "MEME_VERIFIED", name: entry.name, source: `coingecko:${CATEGORY_SOURCES.get(url)}`,
+      source_url: url, source_received_at: evidence.fetched_at,
+    }];
+  }));
 }
 
 async function fetchRows({fetchImpl, clock, url, maxBytes, maxRows}) {
@@ -86,34 +104,48 @@ function categoryNames(rows) {
   return result;
 }
 
-function joinSolana(category, platformRows) {
+function joinSolana(categories, platformRows) {
+  const identities = new Map();
+  for (const {names, source} of categories) {
+    for (const [id, label] of names) {
+      const previous = identities.get(id);
+      if (!identities.has(id)) identities.set(id, label ? {name: label, url: source.url} : null);
+      else if (previous?.name !== label) identities.set(id, null);
+    }
+  }
   const matchedIds = new Map();
   for (const row of platformRows) {
-    if (!category.get(row?.id)) continue;
+    const identity = identities.get(row?.id);
+    if (!identity) continue;
     const mint = row.platforms?.solana;
-    const match = name(row.name) === category.get(row.id) && isMint(mint);
+    const match = name(row.name) === identity.name && isMint(mint);
     matchedIds.set(row.id, matchedIds.has(row.id) || !match ? null : mint);
   }
 
   const byMint = new Map();
   for (const [id, mint] of matchedIds) {
     if (!mint) continue;
-    byMint.set(mint, byMint.has(mint) ? null : {chain_id: SOLANA, mint, name: category.get(id)});
+    const {name, url} = identities.get(id);
+    byMint.set(mint, byMint.has(mint) ? null : {chain_id: SOLANA, mint, name, category_url: url});
   }
   return [...byMint.values()].filter(Boolean);
 }
 
 async function refreshEvidence(fetchImpl, clock) {
-  const category = await fetchRows({fetchImpl, clock, url: CATEGORY_URL, maxBytes: 2 * 1024 ** 2, maxRows: CATEGORY_SIZE});
-  const ids = category && categoryNames(category.rows);
-  if (!ids || ![...ids.values()].some(Boolean)) return null;
+  const pages = await Promise.all([...CATEGORY_SOURCES.keys()].map(async url => {
+    const response = await fetchRows({fetchImpl, clock, url, maxBytes: 2 * 1024 ** 2, maxRows: CATEGORY_SIZE}).catch(() => null);
+    const names = response && categoryNames(response.rows);
+    return names && [...names.values()].some(Boolean) ? {names, source: response.source} : null;
+  }));
+  const categories = pages.filter(Boolean);
+  if (!categories.length) return null;
   const platforms = await fetchRows({fetchImpl, clock, url: PLATFORM_URL, maxBytes: 16 * 1024 ** 2, maxRows: 50_000});
   if (!platforms) return null;
   const evidence = {
     schema_version: SCHEMA, classification: CLASSIFICATION, category: "meme-token",
-    fetched_at: platforms.source.fetched_at, sources: [category.source, platforms.source],
-    scope: "Current first page by CoinGecko market cap and exact Solana mint mappings. Historical membership and coverage are unverified.",
-    entries: joinSolana(ids, platforms.rows),
+    fetched_at: platforms.source.fetched_at, sources: [...categories.map(page => page.source), platforms.source],
+    scope: "Current CoinGecko categories: global meme first page, Solana meme first two descending and first ascending market-cap pages when available. Exact current Solana mint mappings only. Historical membership and coverage are unverified.",
+    entries: joinSolana(categories, platforms.rows),
   };
   return usable(evidence, clock()) ? evidence : null;
 }
@@ -138,7 +170,11 @@ export function createStrategyClassificationReader({cachePath = null, fetchImpl 
 
   async function update() {
     const next = await refreshEvidence(fetchImpl, clock).catch(() => null);
-    if (!next) return;
+    if (!next) {
+      const now = clock();
+      if (!usable(evidence, now) || evidence.schema_version === LEGACY_SCHEMA) nextAttemptAt = now + RETRY_MS;
+      return;
+    }
     evidence = next;
     if (cachePath) await writeJsonAtomic(cachePath, next).catch(() => {});
   }
@@ -147,7 +183,9 @@ export function createStrategyClassificationReader({cachePath = null, fetchImpl 
     readingCache ??= loadCache();
     await readingCache;
     const now = clock();
-    if (refresh && now >= nextAttemptAt && (!evidence || now - utc(evidence.sources[0].fetched_at) >= refreshEveryMs)) {
+    const firstReceipt = evidence ? Math.min(...evidence.sources.map(source => utc(source.fetched_at))) : 0;
+    if (refresh && now >= nextAttemptAt &&
+        (!evidence || evidence.schema_version === LEGACY_SCHEMA || now - firstReceipt >= refreshEveryMs)) {
       nextAttemptAt = now + refreshEveryMs;
       refreshing ??= update().finally(() => { refreshing = null; });
     }
