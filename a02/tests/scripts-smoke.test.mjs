@@ -23,7 +23,7 @@ async function run(name){
 }
 test("every delivered mjs script is covered by CLI smoke tests",async()=>{
  const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
- assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs"]);
+ assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs"]);
 });
 test("provider CLI executes all three providers offline",async()=>{
  const out=await run("probe-providers.mjs");
@@ -95,4 +95,12 @@ test("continuous polling requires explicit poll mode, cannot reset active cycle"
  assert.match(call("--run","--poll","--continuous").stderr,/A02_GITHUB_TOKEN_NOT_CONFIGURED/);
  assert.match(call("--run","--continuous").stderr,/EXPLICIT_V2_RUN_REQUIRED/);
  assert.match(call("--run","--poll","--continuous","--next").stderr,/EXPLICIT_V2_RUN_REQUIRED/);
+});
+
+test("V3 CLI syntax and default-disabled startup fail closed without network",{skip:historical},()=>{
+ const script=path.join(root,"scripts","research-v3-pilot.mjs"),env={...process.env,A02_GITHUB_TOKEN:"",NODE_OPTIONS:""};
+ const syntax=spawnSync(process.execPath,["--check",script],{env,encoding:"utf8",timeout:10000});assert.equal(syntax.status,0,syntax.stderr);
+ const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+ const result=spawnSync(process.execPath,["--import",guard,script],{env,encoding:"utf8",timeout:10000});
+ assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/V3_NOT_SELECTED/);
 });
