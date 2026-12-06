@@ -39,12 +39,17 @@ try {
     $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'scripts'),(Join-Path $root 'tests'),(Join-Path $root 'config'),(Join-Path $root 'schemas'),(Join-Path $root 'dashboard'),(Join-Path $root 'research'),(Join-Path $root 'prompts') -File -Recurse)
     $inputs += Get-Item -LiteralPath (Join-Path $root 'package.json'),(Join-Path $root 'package-lock.json'),(Join-Path $root 'START.bat')
     $parts = @($version)
-    foreach ($f in ($inputs | Sort-Object FullName)) {
-        $relative = $f.FullName.Substring($root.Length + 1)
-        $parts += $relative + ':' + (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
-    }
     $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $fingerprint = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join '|')))).Replace('-','') } finally { $sha.Dispose() }
+    try {
+        foreach ($f in ($inputs | Sort-Object FullName)) {
+            $relative = $f.FullName.Substring($root.Length + 1)
+            $stream = [IO.File]::OpenRead($f.FullName)
+            try { $fileHash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+            finally { $stream.Dispose() }
+            $parts += $relative + ':' + $fileHash
+        }
+        $fingerprint = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join '|')))).Replace('-','')
+    } finally { $sha.Dispose() }
     $stamp = Join-Path $status 'startup-tests.json'
     $cached = $false
     if (Test-Path -LiteralPath $stamp) {
