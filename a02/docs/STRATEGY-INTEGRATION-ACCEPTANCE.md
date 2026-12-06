@@ -33,3 +33,13 @@ V3 has a separate command, paths, request/result schema versions and five indepe
 
 
 V3 now has an alternative supervisor runner, persisted active batch, verified local result aggregation and discovery intake, and independent dashboard status. V2 remains default; cutover requires an explicit local operator attestation matching all five exact prompt hashes and drained legacy state. No activation attestation has been created. The five active prompts still use V2. A real migration and autonomous live evidence remain outstanding.
+
+## Paper execution test
+
+The bounded test command uses the same candidate-input reader as the preview. It starts with a separate EUR test ledger and requires the original strategy gates, a verified local Classic SPL mint and holder proof, and a walletless quote for the specified pool and amount. A WSOL bridge is accepted for the local strategy if all funds use the exact token pool and the legs join without a split. The test persists only simulated ledger entries. Quote gaps keep positions open, including after the maximum holding period. The normal supervisor still starts the shadow preview.
+
+```sh
+node scripts/strategy-paper-test.mjs --source-data COLLECTOR_DIR --run CHECK_ID --cycles 1
+```
+
+The run report and ledger are stored under `.a02-paper-test/CHECK_ID/`. Repeating a run keeps its ledger and rechecks eligibility. Use `--classification-file` with a current locally verified cache or `--refresh-classification` for the capped public reference. The target directory is separate from the source directory. The offline fixtures exercise BUY, SELL, exact-quote rejection, persisted position ownership and restart deduplication. Live acceptance requires a naturally qualifying market candidate and a later quote-backed exit.

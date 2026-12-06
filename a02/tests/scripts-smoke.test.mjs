@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm,readdir} from "node:fs/promises";
+import {mkdtemp,rm,readdir,readFile} from "node:fs/promises";
 import {spawnSync} from "node:child_process";
+import {randomUUID} from "node:crypto";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import path from "node:path";
 import os from "node:os";
@@ -23,7 +24,7 @@ async function run(name){
 }
 test("every delivered mjs script is covered by CLI smoke tests",async()=>{
  const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
- assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs"]);
+ assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs","strategy-paper-test.mjs"]);
 });
 test("provider CLI executes all three providers offline",async()=>{
  const out=await run("probe-providers.mjs");
@@ -103,4 +104,33 @@ test("V3 CLI syntax and default-disabled startup fail closed without network",{s
  const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
  const result=spawnSync(process.execPath,["--import",guard,script],{env,encoding:"utf8",timeout:10000});
  assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/V3_NOT_SELECTED/);
+});
+
+test("bounded paper test CLI refuses source overlap and writes only its isolated test ledger",{skip:historical},async()=>{
+ const cwd=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-cli-"));
+ const run=`smoke-${randomUUID()}`;
+ const output=path.join(root,".a02-paper-test",run);
+ try{
+  const script=path.join(root,"scripts","strategy-paper-test.mjs");
+  const guard=pathToFileURL(path.join(here,"probe-network-guard.mjs")).href;
+  const env={...process.env,A02_GITHUB_TOKEN:"",NODE_OPTIONS:""};
+  const call=(...args)=>spawnSync(process.execPath,["--import",guard,script,...args],{env,encoding:"utf8",timeout:10000});
+  const overlap=call("--source-data",root,"--run",run);
+  assert.equal(overlap.status,1);
+  assert.match(overlap.stderr,/PAPER_TEST_SOURCE_OUTPUT_OVERLAP/);
+  const result=call("--source-data",cwd,"--run",run);
+  assert.equal(result.status,0,result.stderr);
+  const visible=JSON.parse(result.stdout);
+  assert.equal(visible.mode,"PAPER_ONLY");
+  assert.equal(visible.input_status,"WAITING");
+  assert.equal(visible.buys,0);
+  assert.equal(visible.sells,0);
+  assert.equal(visible.cash_cents,50000);
+  const state=JSON.parse(await readFile(path.join(output,"portfolio","eur-paper-runtime.json"),"utf8"));
+  assert.deepEqual(state.ledger.events,[]);
+  assert.deepEqual(await readdir(cwd),[]);
+ }finally{
+  await rm(output,{recursive:true,force:true});
+  await rm(cwd,{recursive:true,force:true});
+ }
 });

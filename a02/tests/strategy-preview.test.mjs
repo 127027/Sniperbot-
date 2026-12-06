@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {buildStrategyPreview,inspectStrategyPreview,updateStrategyPreview,readStrategyPreview} from "../src/runtime/strategy-preview.mjs";
+import {buildStrategyPreview,inspectStrategyPreview,updateStrategyPreview,readStrategyPreview,readStrategyCandidateInput} from "../src/runtime/strategy-preview.mjs";
 import {MarketHistoryStore,writeJsonAtomic} from "../src/storage/index.mjs";
 import {LocalPaperRuntime} from "../src/runtime/local-paper-runtime.mjs";
 const now=Date.parse("2026-12-06T12:00:00Z"),t=x=>new Date(now-x).toISOString();
@@ -20,6 +20,26 @@ test("missing, mismatched and future anchor receipts or stale current point neve
 });
 test("actual local runtime writes preview without GitHub or provider calls, preserves initialized ledger",async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-"));try{await new LocalPaperRuntime({dataDir:dir,evidence:{}}).initialize();await writeJsonAtomic(path.join(dir,"catalog","candidates.json"),fixture());const x=await updateStrategyPreview(dir,now);assert.equal(x.top10.length,1);assert.deepEqual(await readStrategyPreview(dir,now),x);const invalid={...x,top10:[{...x.top10[0],decision:"ENTRY_SIGNAL"}]};assert.equal(inspectStrategyPreview(invalid,now).reason,"PREVIEW_INVALID");}finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("shared candidate input reads exact market windows without creating a ledger or preview",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-strategy-candidate-input-"));
+ try{
+  assert.deepEqual(await readStrategyCandidateInput(dir,now),{status:"WAITING",reason:"LOCAL_CATALOG_MISSING",candidates:[],diagnostics:null});
+  const catalog=fixture();
+  await writeJsonAtomic(path.join(dir,"catalog","candidates.json"),catalog);
+  const input=await readStrategyCandidateInput(dir,now);
+  assert.equal(input.status,"READY");
+  assert.equal(input.diagnostics.market_window_count,1);
+  const [candidate]=input.candidates;
+  assert.deepEqual([candidate.chain,candidate.mint,candidate.pool,candidate.classification,candidate.risk,candidate.roundTrip],
+   [chain,mint,pool,null,null,null]);
+  assert.equal(candidate.market.receivedAt,Date.parse(catalog.candidates[0].current_market.received_at));
+  assert.equal(candidate.market.sourceId,"dexscreener");
+  assert.equal(await readPaperStateForTest(dir).catch(error=>error.code),"ENOENT");
+  assert.equal(await readJson(path.join(dir,"status","strategy-preview.json"),null),null);
+  assert.equal((await readStrategyCandidateInput(dir,now+301000)).reason,"LOCAL_CATALOG_STALE_OR_INVALID");
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
 
 test("UI read expires individual market rows without refreshing the original observation timestamp",()=>{
@@ -71,6 +91,9 @@ test("bounded live preview fills missing anchors from the collector journal for 
   await journal.append(hour);
   await journal.append(prior);
   const before=await readPaperStateForTest(source);
+  const input=await readStrategyCandidateInput(source,now);
+  assert.equal(input.diagnostics.market_journal.assets_recovered,1);
+  assert.equal(input.candidates[0].pool,pool);
   const recovered=await updateStrategyPreview(output,now,{sourceDataDir:source});
   assert.equal(recovered.market_journal.assets_recovered,1);
   assert.equal(recovered.market_window_count,1);
@@ -119,6 +142,9 @@ test("the preview uses an independently refreshed current mark only for the exac
   assert.equal(bad.top10.length,0);
   targeted.candidates[0].attempts[0].request_url=sourceUrl;
   await writeJsonAtomic(targetPath,targeted);
+  const input=await readStrategyCandidateInput(dir,now);
+  assert.equal(input.diagnostics.targeted_updates_applied,1);
+  assert.equal(input.candidates[0].market.observedAt,Date.parse(current.observed_at));
   const good=await updateStrategyPreview(dir,now);
   assert.equal(good.targeted_updates_applied,1);
   assert.equal(good.market_window_count,1);
