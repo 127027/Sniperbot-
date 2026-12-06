@@ -51,6 +51,16 @@ export class DashboardService{
   try{return JSON.parse(await readFile(path.join(this.dataDir,relative),"utf8"));}
   catch(error){if(error.code==="ENOENT")return null;return{local_read_error:error.message??"READ_FAILED"};}
  }
+ async getLocalPaperState(){
+  const [ledger,hourly]=await Promise.all([
+   this.#localJson("portfolio/eur-paper-runtime.json"),
+   this.#localJson("status/paper-hourly.json"),
+  ]);
+  return {
+   local_paper:paperDashboard(ledger),
+   paper_hourly:hourly?.schema_version==="a02.paper-hourly.v1"&&hourly.mode==="PAPER_ONLY"&&Array.isArray(hourly.rows)?hourly.rows.slice(-24).reverse():[],
+  };
+ }
  async #codeVersion(){
   const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json","src/runtime/strategy-preview.mjs","src/runtime/strategy-preview-process.mjs","src/runtime/local-paper-runtime.mjs","src/runtime/strategy-paper-process.mjs","src/runtime/local-strategy-runtime.mjs","src/runtime/strategy-paper-proof.mjs","research/strategy-2026/a02-top10/top10.mjs","research/strategy-2026/a02-top10/entry-signals.mjs","research/strategy-2026/a02-top10/exit-signals.mjs"];
   const hash=createHash("sha256");
@@ -102,7 +112,7 @@ export class DashboardService{
   const rejected=[];
   for(const check of scorecard.feed_checks)for(const issue of check.issues??[])rejected.push({dot_id:check.dot_id,issue});
   for(const issue of scorecard.issues??[])rejected.push({dot_id:"dot-5",issue});
-  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState,localPaperState,hourlyPaper,coordinatorProgress]=await Promise.all([
+  const [collectorStatus,engineStatus,journalEvents,branchHead,codeVersion,pilotState,legacyResearchState,pollResearchState,paperState,coordinatorProgress]=await Promise.all([
    this.#localJson("status/collector.json"),
    this.#localJson("status/engine.json"),
    readJsonl(path.join(this.dataDir,"journal","discovery.jsonl")).catch(()=>[]),
@@ -111,8 +121,7 @@ export class DashboardService{
    this.#localJson("coordination/dot1-pilot.json"),
    this.#localJson("coordination/research-v2-state.json"),
    this.#localJson("coordination/research-poll-v2-state.json"),
-   this.#localJson("portfolio/eur-paper-runtime.json"),
-   this.#localJson("status/paper-hourly.json"),
+   this.getLocalPaperState(),
    this.#localJson("status/coordinator.json")
   ]);
   const researchState=pollResearchState??legacyResearchState;
@@ -138,7 +147,7 @@ export class DashboardService{
   const processAge=x=>Number.isFinite(Date.parse(x?.generated_at))?Math.round((nowMs-Date.parse(x.generated_at))/1000):null;
   system.collector_snapshot_age_seconds=processAge(collectorStatus);
   system.engine_snapshot_age_seconds=processAge(engineStatus);
-  const state={pilot,research,coordinator_progress:inspectCoordinatorProgress(coordinatorProgress,nowMs),local_paper:paperDashboard(localPaperState,nowMs),paper_hourly:hourlyPaper?.schema_version==="a02.paper-hourly.v1"&&hourlyPaper.mode==="PAPER_ONLY"&&Array.isArray(hourlyPaper.rows)?hourlyPaper.rows.slice(-24).reverse():[],paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
+  const state={pilot,research,coordinator_progress:inspectCoordinatorProgress(coordinatorProgress,nowMs),...paperState,paper_decision:paperDecisionStatus(validResearch?researchState:researchState?{phase:"INVALID"}:null,nowMs),generated_at:now,mode:"PAPER_ONLY",system,portfolio,candidates:candidateState,feeds,scorecard,rejected_signals:rejected,journal,
    runtime:{collector:collectorStatus,engine:engineStatus}};
   this.cache=state;this.cacheAt=nowMs;
   return JSON.parse(JSON.stringify(state));

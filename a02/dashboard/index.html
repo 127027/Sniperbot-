@@ -110,6 +110,19 @@ function renderCandidates(){
  renderRows("candidateRows",rows,["chain_id","contract_address","price_usd","liquidity_usd","buys_5m","sells_5m","unique_buyers_5m","unique_sellers_5m","history_count","identity_status","chain_health","holders"]);
  text("candidateSummary",rows.length+" von "+filtered.length+" Treffern · maximal 200 Zeilen");
 }
+function renderLocalPaper(paper,hourly){
+ const lp=paper??{},eur=v=>Number.isSafeInteger(v)?new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(v/100):"–";
+ text("localPaperStatus",paper?(lp.status??"NOT_INITIALIZED")+" · "+(lp.updated_at??"Noch kein abgeschlossener Zyklus"):"DATEN NICHT AKTUELL – Abruf fehlgeschlagen");
+ text("paperCash",eur(lp.cash_cents));
+ text("paperPnl",eur(lp.realized_pnl_cents));
+ text("paperOpen",Number.isSafeInteger(lp.cash_cents)?(lp.positions??[]).length:"–");
+ text("paperCounts",paper?"BUY: "+(lp.buy_count??"–")+" · SELL: "+(lp.sell_count??"–"):"–");
+ renderRows("localPaperPositions",(lp.positions??[]).map(x=>({...x,entry_eur:eur(x.entry_cost_cents)})),["asset_id","quantity_raw","entry_eur","opened_at"]);
+ renderRows("localPaperEvents",(lp.events??[]).map(x=>({...x,cash_eur:eur(x.cash_after_cents),pnl_eur:eur(x.realized_pnl_cents)})),["action","asset_id","simulated_at","cash_eur","pnl_eur"]);
+ renderRows("localPaperAttempts",lp.attempts??[],["action","asset_id","status","reason","attempted_at"]);
+ renderRows("localPaperCycles",lp.cycle_reports??[],["generated_at","status","signal_count","buy_count","sell_count","blocked_count"]);
+ renderRows("paperHourlyRows",hourly??[],["hour_utc","status","dot_id","cycle_status","buy_count","sell_count","blocked_count","reason"]);
+}
 let refreshing=false;
 async function refresh(){
  if(refreshing)return;refreshing=true;
@@ -125,7 +138,7 @@ async function refresh(){
   text("engineError",engineError?"Letzter Fehler: "+engineError.code:"");
   text("candidateCount",s.candidates.count);text("catalogStatus","Katalog: "+s.candidates.status);
   text("branchHead",s.system.data_branch_head);text("codeVersion","Codeversion: "+s.system.code_version);
-  const lp=s.local_paper??{},eur=v=>Number.isSafeInteger(v)?new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(v/100):"–";text("localPaperStatus",(lp.status??"NOT_INITIALIZED")+" · "+(lp.updated_at??"Noch kein abgeschlossener Zyklus"));text("paperCash",eur(lp.cash_cents));text("paperPnl",eur(lp.realized_pnl_cents));text("paperOpen",Number.isSafeInteger(lp.cash_cents)?(lp.positions??[]).length:"–");text("paperCounts","BUY: "+(lp.buy_count??"–")+" · SELL: "+(lp.sell_count??"–"));renderRows("localPaperPositions",(lp.positions??[]).map(x=>({...x,entry_eur:eur(x.entry_cost_cents)})),["asset_id","quantity_raw","entry_eur","opened_at"]);renderRows("localPaperEvents",(lp.events??[]).map(x=>({...x,cash_eur:eur(x.cash_after_cents),pnl_eur:eur(x.realized_pnl_cents)})),["action","asset_id","simulated_at","cash_eur","pnl_eur"]);renderRows("localPaperAttempts",lp.attempts??[],["action","asset_id","status","reason","attempted_at"]);renderRows("localPaperCycles",lp.cycle_reports??[],["generated_at","status","signal_count","buy_count","sell_count","blocked_count"]);renderRows("paperHourlyRows",s.paper_hourly??[],["hour_utc","status","dot_id","cycle_status","buy_count","sell_count","blocked_count","reason"]);
+  const lp=s.local_paper??{};
   text("portfolioMeta","Snapshot: "+(s.portfolio.generated_at??"–")+" · Alter: "+(s.portfolio.age_seconds??"–")+" s · Frisch: "+s.portfolio.fresh);
   renderRows("portfolioRows",s.portfolio.positions,["chain_id","contract_address","quantity","entry_price_usd","status"]);
   const providerRuns=s.runtime.collector?.providers??[];renderProviderRows(providerRuns);
@@ -144,7 +157,7 @@ async function refresh(){
   if(!s.rejected_signals.length){rej.textContent="Keine Ablehnungen/Probleme aus einer Scorecard gemeldet.";}
   else for(const item of s.rejected_signals){const p=document.createElement("p");p.textContent=item.dot_id+": "+item.issue;rej.append(p);}
   text("journal","Ereignisse: "+s.journal.event_count+" · Eindeutige Coins: "+s.journal.unique_assets+" · Letztes Ereignis: "+(s.journal.last_event_at??"–"));
- }catch(error){text("updated","Dashboard-Fehler: "+error.message+" · Vorherige Anzeige möglicherweise veraltet");text("localPaperStatus","DATEN NICHT AKTUELL – Abruf fehlgeschlagen");for(const id of ["paperCash","paperPnl","paperOpen","paperCounts"])text(id,"–");for(const id of ["localPaperPositions","localPaperEvents","localPaperAttempts","localPaperCycles","paperHourlyRows","paperSignalRows","paperDecisionRows"])renderRows(id,[],["status"]);text("paperSignalMeta","UNAVAILABLE");text("paperDecision","UNAVAILABLE");}finally{refreshing=false;}
+ }catch(error){text("updated","GitHub-Daten: "+error.message+" · Vorherige Anzeige möglicherweise veraltet");for(const id of ["paperSignalRows","paperDecisionRows"])renderRows(id,[],["status"]);text("paperSignalMeta","UNAVAILABLE");text("paperDecision","UNAVAILABLE");}finally{refreshing=false;}
 }
 let supervisorBusy=false;
 async function refreshSupervisor(){if(supervisorBusy)return;supervisorBusy=true;try{const response=await fetch("/api/supervisor",{cache:"no-store",signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error("HTTP "+response.status);const s=await response.json();text("supervisorStatus",s.status);const d=s.data??{};text("supervisorData","Collector: "+(d.collector?.status??"UNKNOWN")+" · Scan-Alter: "+(d.collector?.age_seconds??"–")+" s · Katalog-Publikation: "+(d.collector?.publication_status??"UNKNOWN")+" · Portfolio-Alter: "+(d.engine?.holdings_age_seconds??"–")+" s");renderRows("supervisorRows",(s.workers??[]).map(w=>({...w,phase:[w.phase,w.reason].filter(Boolean).join(" / ")})),["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}catch(e){text("supervisorStatus","UNAVAILABLE");text("supervisorData","Lokale Überwachung nicht erreichbar; vorherige Werte verworfen.");renderRows("supervisorRows",[],["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}finally{supervisorBusy=false;}}
@@ -156,6 +169,7 @@ async function refreshStrategy(){
   const r=await fetch("/api/strategy",{cache:"no-store",signal:AbortSignal.timeout(10000)});
   if(!r.ok)throw Error("UNAVAILABLE");
   const x=await r.json(),paper=x.strategy_mode==="PAPER_LOCAL",pr=x.parallel_research??{},pe=x.pool_events??{};
+  renderLocalPaper(x.local_paper,x.paper_hourly);
   text("parallelMeta",(pr.status??"UNAVAILABLE")+" · "+(pr.reason??"Research")+" · Zyklus: "+(pr.cycle_id??"–")+" · Frische Rollen: "+(pr.fresh_role_count??"–"));
   renderRows("parallelRoles",(pr.roles??[]).map(z=>({...z,fresh:z.fresh===true?"JA":"NEIN"})),["dot_id","phase","reason","run_status","fresh"]);
   renderRows("parallelAssets",pr.assets??[],["asset_id","pool_address","fresh_role_count","research_status"]);
@@ -172,6 +186,7 @@ async function refreshStrategy(){
   const receipts=(x.receipts??[]).map(z=>[z.action,z.status,z.reason].filter(Boolean).join(" ")).join(" · ");
   text("strategyChecks",paper?"Letzter Durchlauf · Prüfungen: "+(x.checked??"–")+" · BUY: "+(x.buys??"–")+" · SELL: "+(x.sells??"–")+(receipts?" · "+receipts:""):"–");
  }catch{
+  renderLocalPaper();
   text("strategyPreviewMeta","UNAVAILABLE – kein aktueller Strategiescan");
   renderRows("strategyPreviewRows",[],["rank","mint","pool","score","decision","reasons"]);
   text("strategyPreviewGaps","–");text("strategyChecks","–");

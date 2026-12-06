@@ -45,14 +45,25 @@ test("hourly status does not need GitHub or completed cycle; records gap without
 }));
 test("dashboard API and actual HTML script show fills, blocked signals and unavailable values",()=>temp(async dir=>{
  const p=providers(),a=new LocalPaperRuntime({dataDir:dir,evidence:p.adapter,clock:()=>now});await a.initialize();await a.processVerifiedReport(report("BUY"));
- const transport={async readFile(){return null;},async getBranchHead(){return null;}};
- const state=await new DashboardService({transport,dataDir:dir,clock:()=>new Date(now),cacheMs:0}).getState();
+ let remoteReads=0;
+ const transport={async readFile(){remoteReads++;return null;},async getBranchHead(){remoteReads++;return null;}};
+ const service=new DashboardService({transport,dataDir:dir,clock:()=>new Date(now),cacheMs:0});
+ const local=await service.getLocalPaperState();
+ assert.equal(remoteReads,0);
+ const state=await service.getState();
+ assert.deepEqual(state.local_paper,local.local_paper);
  assert.equal(state.local_paper.cash_cents,45000);assert.equal(state.local_paper.events[0].action,"BUY");assert.equal(state.local_paper.positions.length,1);
  const html=await readFile(new URL("../dashboard/index.html",import.meta.url),"utf8"),ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
  function node(){return {textContent:"",value:"",dataset:{},children:[],append(...x){this.children.push(...x);},replaceChildren(){this.children=[];},addEventListener(){}};}
  const nodes=new Map(ids.map(id=>[id,node()]));const document={getElementById:id=>{if(!nodes.has(id))throw Error("MISSING_DOM_ID:"+id);return nodes.get(id);},createElement:()=>node()};
- let bad=false;const sandbox={document,AbortSignal,Intl,fetch:async()=>{if(bad)throw Error("offline fixture");return {ok:true,json:async()=>state};},setInterval(){}};
- const script=html.split("<script>")[1].split("</script>")[0];const entry='$("candidateSearch").addEventListener';const context=vm.createContext(sandbox);vm.runInContext(script.slice(0,script.indexOf(entry)),context);await vm.runInContext("refresh()",context);
+ let localDown=false;
+ const sandbox={document,AbortSignal,Intl,fetch:async url=>{
+  if(url==="/api/state"||localDown)throw Error("offline fixture");
+  assert.equal(url,"/api/strategy");
+  return {ok:true,json:async()=>({...local,strategy_mode:"PAPER_LOCAL",status:"MONITORING"})};
+ },setInterval(){}};
+ const script=html.split("<script>")[1].split("</script>")[0];const entry='$("candidateSearch").addEventListener';const context=vm.createContext(sandbox);vm.runInContext(script.slice(0,script.indexOf(entry)),context);await vm.runInContext("refreshStrategy()",context);
  assert.match(nodes.get("paperCash").textContent,/450,00/);assert.match(nodes.get("paperPnl").textContent,/0,00/);assert.equal(nodes.get("paperOpen").textContent,1);assert.equal(nodes.get("localPaperEvents").children[0].children[0].textContent,"BUY");assert.equal(nodes.get("localPaperPositions").children[0].children[0].textContent,asset);
- bad=true;await vm.runInContext("refresh()",context);assert.equal(nodes.get("paperCash").textContent,"–");assert.match(nodes.get("localPaperStatus").textContent,/NICHT AKTUELL/);
+ await vm.runInContext("refresh()",context);assert.match(nodes.get("paperCash").textContent,/450,00/);assert.match(nodes.get("updated").textContent,/GitHub-Daten/);
+ localDown=true;await vm.runInContext("refreshStrategy()",context);assert.equal(nodes.get("paperCash").textContent,"–");assert.match(nodes.get("localPaperStatus").textContent,/NICHT AKTUELL/);
 }));
