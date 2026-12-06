@@ -57,7 +57,7 @@ import {ResearchGitHubTransportV2} from "../src/adapters/research-github-v2.mjs"
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 test("all five V3 prompt drafts compile, call their own mailbox and ignore V2 commands",async()=>{
  for(const [i,role] of ROLES.entries()){
-  const p=await readFile(new URL("../prompts/"+role+"-poll-v3-draft.md",import.meta.url),"utf8"),extract=k=>p.split("<!-- V3_"+k+"_BEGIN -->\n")[1].split("\n<!-- V3_"+k+"_END -->")[0].split("\`\`\`js\n")[1].split("\n\`\`\`")[0];
+  const p=(await readFile(new URL("../prompts/"+role+"-poll-v3-draft.md",import.meta.url),"utf8")).replace(/\r\n/g,"\n"),extract=k=>p.split("<!-- V3_"+k+"_BEGIN -->\n")[1].split("\n<!-- V3_"+k+"_END -->")[0].split("\`\`\`js\n")[1].split("\n\`\`\`")[0];
   const code=extract("INPUT"),pub=extract("PUBLISH");
   assert.doesNotThrow(()=>new AsyncFunction("tools","text","runId","receipt","items","discoveries","limitations",pub));
   let calls=0,out;
