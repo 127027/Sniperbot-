@@ -23,7 +23,7 @@ function nowIso(clock){
 }
 function uniqueBy(items,keyFn){const map=new Map();for(const item of items??[])map.set(keyFn(item),item);return [...map.values()];}
 function mergeHistory(existing,local){
- return uniqueBy([...(existing??[]),...(local??[])],p=>p.source_id+"|"+p.observed_at)
+ return uniqueBy([...(existing??[]),...(local??[])],p=>JSON.stringify([p.source_id,p.pool_address??null,p.observed_at]))
   .sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)).slice(-100);
 }
 function mergeSources(existing,incoming){return uniqueBy([...(existing??[]),...(incoming??[])],s=>s.source_id+"|"+s.observed_at);}

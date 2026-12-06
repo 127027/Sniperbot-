@@ -25,3 +25,29 @@ test("actual local runtime writes preview without GitHub or provider calls, pres
 test("UI read expires individual market rows without refreshing the original observation timestamp",()=>{
  const f=fixture(),x=buildStrategyPreview(f,state,now);assert.equal(x.top10[0].observed_at,t(1000));const after=inspectStrategyPreview(x,now+90000);assert.equal(after.status,"STALE_MARKET_ROWS");assert.deepEqual(after.top10,[]);assert.equal(after.market_qualified_count,null);
 });
+
+import {MarketCollector} from "../src/runtime/index.mjs";
+import {MarketProviderRegistry} from "../src/adapters/provider-registry.mjs";
+import {readJson} from "../src/storage/index.mjs";
+test("collector writes real catalog shape across three causal samples; independent preview reads it even with GitHub unavailable",async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"a02-collector-preview-"));
+ try{
+  let tick=now,points=[];
+  const providerRegistry=new MarketProviderRegistry();
+  providerRegistry.register({providerId:"dexscreener",async getHealth(){return {status:"AVAILABLE"};},async getMarketSnapshots(){return points;}});
+  const transport={async readFile(){throw Object.assign(Error("fixture offline"),{code:"GITHUB_NETWORK_ERROR"});},async writeLocalFile(){assert.fail("unverified remote must not be overwritten");}};
+  const collector=new MarketCollector({providerRegistry,transport,dataDir:dir,clock:()=>new Date(tick)});
+  await new LocalPaperRuntime({dataDir:dir,evidence:{},clock:()=>tick}).initialize();
+  for(const sample of fixture().candidates[0].market_history){
+   tick=Date.parse(sample.received_at)+100;points=[sample,{...sample,pool_address:"22222222222222222222222222222222",price_usd:sample.price_usd*2}];
+   // Put the qualified pool last so the collector's current_market selects it on timestamp tie.
+   points.reverse();const result=await collector.runOnce();assert.equal(result.snapshots_accepted,2);
+  }
+  const catalog=await readJson(path.join(dir,"catalog","candidates.json"));
+  assert.equal(catalog.candidates.length,1);const item=catalog.candidates[0];assert.equal(item.market_history.length,6);
+  assert.equal(item.current_market.pool_address,pool);
+  const x=await updateStrategyPreview(dir,now);assert.equal(x.status,"OBSERVATION_ONLY");assert.equal(x.top10.length,1);assert.equal(x.top10[0].pool,pool);assert.equal(x.paper_bookings,0);
+  assert.equal((await readPaperStateForTest(dir)).ledger.cash_cents,50000);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+async function readPaperStateForTest(dir){return readJson(path.join(dir,"portfolio","eur-paper-runtime.json"));}

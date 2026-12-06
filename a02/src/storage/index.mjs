@@ -192,7 +192,7 @@ export class MarketHistoryStore{
     if(!Number.isFinite(point.price_usd)||point.price_usd<=0)throw new TypeError("price_usd must be positive");
     const file=this.filePath(point.chain_id,point.contract_address,point.observed_at);
     const old=await readJsonl(file);
-    if(old.some(p=>p.source_id===point.source_id&&p.observed_at===point.observed_at))return{appended:false,reason:"DUPLICATE"};
+    if(old.some(p=>p.source_id===point.source_id&&(p.pool_address??null)===(point.pool_address??null)&&p.observed_at===point.observed_at))return{appended:false,reason:"DUPLICATE"};
     await appendJsonl(file,point);return{appended:true,path:file};
   }
   async readLast(chainId,address,limit=100){

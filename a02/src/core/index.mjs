@@ -78,7 +78,7 @@ export function mergeCandidate(existing,incoming) {
   if(existing.asset_id!==incoming.asset_id)throw new Error("Cannot merge different asset identities");
   const history=new Map();
   for(const p of [...(existing.market_history??[]),...(incoming.market_history??[])]) {
-    const key=p.source_id+"|"+p.observed_at;if(!history.has(key))history.set(key,p);
+    const key=JSON.stringify([p.source_id,p.pool_address??null,p.observed_at]);if(!history.has(key))history.set(key,p);
   }
   const last=Date.parse(existing.last_seen_at)>=Date.parse(incoming.last_seen_at)?existing.last_seen_at:incoming.last_seen_at;
   const current=existing.current_market&&(!incoming.current_market||Date.parse(existing.current_market.observed_at)>Date.parse(incoming.current_market.observed_at))?existing.current_market:incoming.current_market;

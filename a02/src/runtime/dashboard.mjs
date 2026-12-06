@@ -40,7 +40,7 @@ export class DashboardService{
   catch(error){if(error.code==="ENOENT")return null;return{local_read_error:error.message??"READ_FAILED"};}
  }
  async #codeVersion(){
-  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json"];
+  const files=["src/core/index.mjs","src/runtime/index.mjs","src/runtime/dashboard.mjs","src/adapters/github-data-transport.mjs","src/contracts/index.mjs","config/defaults.json","src/runtime/strategy-preview.mjs","src/runtime/strategy-preview-process.mjs","src/runtime/local-paper-runtime.mjs","research/strategy-2026/a02-top10/top10.mjs","research/strategy-2026/a02-top10/entry-signals.mjs","research/strategy-2026/a02-top10/exit-signals.mjs"];
   const hash=createHash("sha256");
   for(const name of files){
    hash.update(name+"\0");

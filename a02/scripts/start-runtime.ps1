@@ -36,7 +36,7 @@ try {
     }
     $status = Join-Path $data 'status'
     New-Item -ItemType Directory -Force -Path $status | Out-Null
-    $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'scripts'),(Join-Path $root 'tests'),(Join-Path $root 'config'),(Join-Path $root 'schemas'),(Join-Path $root 'dashboard') -File -Recurse)
+    $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'src'),(Join-Path $root 'scripts'),(Join-Path $root 'tests'),(Join-Path $root 'config'),(Join-Path $root 'schemas'),(Join-Path $root 'dashboard'),(Join-Path $root 'research'),(Join-Path $root 'prompts') -File -Recurse)
     $inputs += Get-Item -LiteralPath (Join-Path $root 'package.json'),(Join-Path $root 'package-lock.json'),(Join-Path $root 'START.bat')
     $parts = @($version)
     foreach ($f in ($inputs | Sort-Object FullName)) {
