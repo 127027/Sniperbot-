@@ -72,3 +72,23 @@ test("real transport protocol selector refuses mixed V2/V3 mailbox commands with
  await assert.rejects(t.findComment("A02_POLL_V2 dot-2 "+id(3)+" "+hash+" "+hash),/EVENT_COMMAND_INVALID/);assert.equal(calls,1);
  assert.throws(()=>new ResearchGitHubTransportV2({role:"dot-2",prNumber:106,token:"fixture",protocol:"V3"}),/RESEARCH_PROTOCOL_INVALID/);
 });
+
+import {writeJsonAtomic,readJson,ShardedIndex,DiscoveryJournal} from "../src/storage/index.mjs";
+import {ingestDiscoveryReceipts} from "../src/runtime/discovery-inbox.mjs";
+test("partial aggregation never waits for all roles, retains exact receipt and expires old research",()=>temp(async dataDir=>{
+ let i=10,tick=now;const channels={"dot-3":channel("dot-3")},c=new ParallelResearchCoordinator({dataDir,channels,clock:()=>tick,uuidFactory:()=>id(i++)});
+ const batch=await c.prepare(initial());await c.tickRole(batch.cycle_id,"dot-3");
+ const a=await c.aggregate(batch.cycle_id);assert.equal(a.roles[2].phase,"COMPLETE");assert.equal(a.fresh_role_count,1);assert.equal(a.assets[0].fresh_role_count,1);assert.equal(a.assets[0].research_status,"PARTIAL_RESEARCH");assert.equal(a.trade_status,"BLOCKED_INTEGRATION_SHADOW");
+ tick+=900001;assert.equal((await c.aggregate(batch.cycle_id)).fresh_role_count,0);
+ const file=path.join(dataDir,"coordination","parallel-v3",batch.cycle_id,"dot-3.json"),s=await readJson(file);s.accepted_receipt.result_file.content+=" ";await writeJsonAtomic(file,s);
+ const invalid=await c.aggregate(batch.cycle_id);assert.equal(invalid.roles[2].phase,"UNAVAILABLE");assert.equal(invalid.assets[0].findings.length,0);
+}));
+test("V3 discovery imports through durable shared Collector inbox, never supplies market data",()=>temp(async dataDir=>{
+ let i=10;const tr=channel("dot-2"),read=tr.result.bind(tr);
+ tr.result=async()=>{const f=await read(),x=JSON.parse(f.content);x.discoveries=[{asset_id:chain+":MintB",chain_id:chain,contract_address:"MintB",pool_address:"PoolB",thesis:"fixture lead",research:[{source_kind:"CHATGPT_RESEARCH",url:"https://example.test/lead",retrieved_at:t(0),observed_at:null,status:"SUPPORTED",finding:"fixture"}]}];x.self_report.discovery_count=1;x.self_report.research_attempts=1;return file(JSON.parse(tr.request.content),"result",JSON.stringify(x));};
+ tr.readReference=async()=>tr.result();
+ const c=new ParallelResearchCoordinator({dataDir,channels:{"dot-2":tr},clock:()=>now,uuidFactory:()=>id(i++)});const batch=await c.prepare(initial());assert.equal((await c.tickRole(batch.cycle_id,"dot-2")).phase,"COMPLETE");
+ const candidates=new Map(),index=new ShardedIndex(path.join(dataDir,"index")),journal=new DiscoveryJournal(path.join(dataDir,"journal","discovery.jsonl"));
+ const x=await ingestDiscoveryReceipts({dataDir,candidates,index,journal,now:t(0)});assert.equal(x.new_candidates,1);assert.equal(candidates.get(chain+":MintB").current_market,null);
+ assert.equal((await c.tickRole(batch.cycle_id,"dot-2")).phase,"COMPLETE");assert.equal((await ingestDiscoveryReceipts({dataDir,candidates,index,journal,now:t(0)})).new_candidates,0);
+}));

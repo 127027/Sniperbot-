@@ -4,13 +4,14 @@
 // switched until all five worker prompts are migrated and accepted.
 import path from "node:path";
 import {randomUUID} from "node:crypto";
+import {persistDiscoveryReceipt} from "./discovery-inbox.mjs";
 import {readJson,writeJsonAtomic,withFileLock} from "../storage/index.mjs";
 import {ROLES,buildParallelJobs,validateResearchJobV3,validateResearchResultV3,jobPathV3,eventCommandV3,blobShaV2} from "../contracts/research-v3.mjs";
 const at=Date.parse,iso=n=>new Date(n).toISOString();
 const sha=x=>typeof x==="string"&&/^[a-f0-9]{40}$/.test(x);
 const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 const terminal=new Set(["COMPLETE","FAILED","REJECTED","EXPIRED"]);
-const phases=new Set(["PREPARED","REQUEST_READY","POST_INTENT","WAITING",...terminal]);
+const phases=new Set(["PREPARED","REQUEST_READY","POST_INTENT","WAITING","RESULT_READY",...terminal]);
 const content=q=>JSON.stringify(q,null,2)+"\n";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const ref=(q,f)=>({dot_id:q.dot_id,run_id:q.run_id,path:f.path,commit:f.commit,blob:f.blob});
@@ -44,10 +45,10 @@ export class ParallelResearchCoordinator{
  async #save(q,s,patch={}){const next={...s,...patch,updated_at:iso(this.clock())};await writeJsonAtomic(this.#rolePath(q.cycle_id,q.dot_id),next);return next;}
  #checkState(s,q){
   assert(s?.schema_version==="a02.parallel-role.v3"&&s.mode==="PAPER_ONLY"&&s.no_trade===true&&s.run_id===q.run_id&&s.cycle_id===q.cycle_id&&s.dot_id===q.dot_id&&phases.has(s.phase),"V3_ROLE_STATE_INVALID");
-  if(["REQUEST_READY","POST_INTENT","WAITING","COMPLETE","FAILED","REJECTED"].includes(s.phase)){
+  if(["REQUEST_READY","POST_INTENT","WAITING","RESULT_READY","COMPLETE","FAILED","REJECTED"].includes(s.phase)){
    const rr=s.request_ref;assert(rr?.dot_id===q.dot_id&&rr.run_id===q.run_id&&rr.path===jobPathV3(q.dot_id,q.run_id)&&sha(rr.commit)&&rr.blob===blobShaV2(content(q)),"V3_REQUEST_STATE_INVALID");
   }
-  if(["WAITING","COMPLETE","FAILED","REJECTED"].includes(s.phase))assert(Number.isSafeInteger(s.comment_id)&&s.comment_id>0,"V3_COMMENT_STATE_INVALID");
+  if(["WAITING","RESULT_READY","COMPLETE","FAILED","REJECTED"].includes(s.phase))assert(Number.isSafeInteger(s.comment_id)&&s.comment_id>0,"V3_COMMENT_STATE_INVALID");
  }
  async #role(q){
   return withFileLock(this.#lock(q.cycle_id,q.dot_id),async()=>{
@@ -57,10 +58,11 @@ export class ParallelResearchCoordinator{
    if(terminal.has(s.phase))return s;
    const tr=this.channels[q.dot_id],patch=async p=>{s=await this.#save(q,s,p);return s;};
    const expired=()=>this.clock()>=at(q.expires_at);
-   if(expired())return patch({phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
+   if(s.phase!=="RESULT_READY"&&expired())return patch({phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
    if(this.clock()<at(q.created_at))return patch({reason:"LOCAL_CLOCK_BEFORE_JOB"});
    if(!tr)return patch({reason:"ROLE_CHANNEL_NOT_CONFIGURED"});
    try{
+    if(s.phase==="RESULT_READY")return await this.#finalize(q,s,patch);
     if(s.phase==="PREPARED"){
      await tr.assertReady();await tr.verifyCatalogReference(q.catalog);
      if(expired())return patch({phase:"EXPIRED",reason:"JOB_TTL_EXCEEDED"});
@@ -103,11 +105,48 @@ export class ParallelResearchCoordinator{
      let result;try{result=JSON.parse(pinned.content);}catch{return patch({phase:"REJECTED",reason:"RESULT_JSON_INVALID"});}
      const receipt={input_commit:rr.commit,input_blob:rr.blob,source_comment_id:s.comment_id},acceptedAt=this.clock(),v=validateResearchResultV3(q,result,receipt,acceptedAt);
      if(!v.valid)return patch({phase:"REJECTED",reason:"RESULT_CONTRACT_INVALID",errors:v.errors});
-     return patch({phase:result.run_status==="FAILED"?"FAILED":"COMPLETE",reason:result.run_status==="FAILED"?"ROLE_REPORTED_FAILED":null,accepted_at:iso(acceptedAt),result_ref:ref(q,pinned),run_status:result.run_status,self_report:result.self_report});
+     await patch({phase:"RESULT_READY",reason:null,accepted_at:iso(acceptedAt),result_ref:ref(q,pinned),run_status:result.run_status,self_report:result.self_report,accepted_receipt:{request_file:qf,result_file:pinned,event_receipt:receipt}});
+     return await this.#finalize(q,s,patch);
     }
     return s;
    }catch(e){return patch({reason:reason(e)});}
   },{timeoutMs:1000});
+ }
+ #accepted(q,s){
+  const a=s.accepted_receipt,rr=s.request_ref,rf=s.result_ref;
+  assert(a&&checkFile(q,a.request_file,"request")&&checkFile(q,a.result_file,"result")&&same(ref(q,a.request_file),rr)&&same(ref(q,a.result_file),rf)&&a.request_file.content===content(q)&&same(a.event_receipt,{input_commit:rr.commit,input_blob:rr.blob,source_comment_id:s.comment_id}),"V3_ACCEPTED_RECEIPT_INVALID");
+  const result=JSON.parse(a.result_file.content);
+  assert(at(s.accepted_at)<=this.clock()&&validateResearchResultV3(q,result,a.event_receipt,at(s.accepted_at)).valid&&result.run_status===s.run_status&&same(result.self_report,s.self_report),"V3_ACCEPTED_RESULT_INVALID");
+  return {a,result};
+ }
+ async #finalize(q,s,patch){
+  const {a,result}=this.#accepted(q,s);
+  if(result.discoveries.length)await persistDiscoveryReceipt(this.dir,{requestFile:a.request_file,resultFile:a.result_file,eventReceipt:a.event_receipt,acceptedAt:s.accepted_at});
+  return patch({phase:result.run_status==="FAILED"?"FAILED":"COMPLETE",reason:result.run_status==="FAILED"?"ROLE_REPORTED_FAILED":null});
+ }
+ async aggregate(id){
+  const cycle=await this.#load(id),now=this.clock(),roles=[],items=[];
+  for(const role of ROLES){
+   const q=cycle.jobs[role];
+   try{
+    const s=await readJson(this.#rolePath(id,role),null);
+    if(!s){roles.push({dot_id:role,phase:"NOT_STARTED",reason:null});continue;}
+    this.#checkState(s,q);
+    const row={dot_id:role,phase:s.phase,reason:s.reason??null,run_id:q.run_id,accepted_at:s.accepted_at??null};
+    if(s.phase==="COMPLETE"){
+     const {result}=this.#accepted(q,s),age=now-at(result.generated_at);
+     row.run_status=result.run_status;row.fresh=age>=0&&age<=900000;row.generated_at=result.generated_at;row.result_blob=s.result_ref.blob;row.discovery_count=result.discoveries.length;
+     for(const x of result.results)items.push({dot_id:role,asset_id:x.asset_id,pool_address:q.candidates.find(c=>c.asset_id===x.asset_id).pool_address,assessment:x.assessment,status:x.status,generated_at:result.generated_at,fresh:row.fresh,source_count:x.research.filter(e=>e.status==="SUPPORTED").length,conflict:x.research.some(e=>e.status==="CONFLICT"),risk:x.risk,missing_fields:x.missing_fields});
+    }
+    roles.push(row);
+   }catch(e){roles.push({dot_id:role,phase:"UNAVAILABLE",reason:reason(e)});}
+  }
+  const assets=cycle.initial.candidates.map(c=>{
+   const findings=items.filter(x=>x.asset_id===c.asset_id),fresh=findings.filter(x=>x.fresh&&x.status!=="FAILED");
+   const adverse=fresh.some(x=>x.assessment==="RISK_REJECTED"||Object.values(x.risk??{}).includes("ADVERSE")),conflict=fresh.some(x=>x.conflict||["CONFLICT","AUDIT_MISMATCH"].includes(x.assessment));
+   return {asset_id:c.asset_id,pool_address:c.pool_address,findings,fresh_role_count:fresh.length,research_status:adverse?"ADVERSE_RESEARCH":conflict?"CONFLICT_RESEARCH":fresh.length===5?"FIVE_FRESH_ROLE_REPORTS":"PARTIAL_RESEARCH",trade_status:"BLOCKED_INTEGRATION_SHADOW"};
+  });
+  return {schema_version:"a02.parallel-research-summary.v3",mode:"PAPER_ONLY",no_trade:true,trade_status:"BLOCKED_INTEGRATION_SHADOW",cycle_id:id,generated_at:iso(now),roles,assets,all_terminal:roles.every(x=>terminal.has(x.phase)),fresh_role_count:roles.filter(x=>x.fresh).length,scope:"BATCH_ONLY",global_market_coverage:"UNKNOWN"};
  }
  async tickRole(id,role){assert(ROLES.includes(role),"V3_ROLE_INVALID");const c=await this.#load(id);return this.#role(c.jobs[role]);}
  async tick(id){
