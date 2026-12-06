@@ -26,3 +26,7 @@ The common baseline contains both prior implementations. The new minute preview 
 
 ## Pool-event integration (partial milestone 3)
 The supervisor starts bounded PumpSwap program-log sessions, with a connection rate limit, capped transaction fallback, bounded durable lead queue, collector intake and independent UI status. Only tracking identities for supported WSOL/USDC pairs are imported; no price, classification or risk pass is inferred. Reconnect gaps, capped queues and unknown coverage are explicit. Backfill, multi-DEX coverage and measured autonomous live latency are still missing. Milestone 3 remains open.
+
+
+## Parallel V3 protocol (partial milestone 4)
+V3 has a separate command, paths, request/result schema versions and five independent zero-predecessor role requests from the same immutable input. The isolated coordinator persists each role separately, validates pinned result bytes and comment receipt, serializes only shared Git writes, and never blindly reposts uncertain comments. Five complete role-prompt drafts are present. They have not been activated. The normal Windows launcher still starts V2. V3 still needs an integrated runner, verified discovery/result aggregation and migration/cutover checks. Dot 5 is an independent input audit, not a five-result final authority. No V3 result authorizes a paper booking. Milestone 4 remains open.

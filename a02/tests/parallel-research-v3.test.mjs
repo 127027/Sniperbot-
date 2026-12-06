@@ -51,3 +51,24 @@ test("one role can progress while another is still pending, and an expired role 
  const batch=await c.prepare(initial());assert.equal((await c.tickRole(batch.cycle_id,"dot-3")).phase,"COMPLETE");
  tick+=5400000;const end=await c.tick(batch.cycle_id);assert.equal(end.all_terminal,true);assert.equal(end.roles[0].phase,"EXPIRED");assert.equal(end.roles[2].phase,"COMPLETE");assert.equal(channels["dot-3"].posts,1);
 }));
+
+import {readFile} from "node:fs/promises";
+import {ResearchGitHubTransportV2} from "../src/adapters/research-github-v2.mjs";
+const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+test("all five V3 prompt drafts compile, call their own mailbox and ignore V2 commands",async()=>{
+ for(const [i,role] of ROLES.entries()){
+  const p=await readFile(new URL("../prompts/"+role+"-poll-v3-draft.md",import.meta.url),"utf8"),extract=k=>p.split("<!-- V3_"+k+"_BEGIN -->\n")[1].split("\n<!-- V3_"+k+"_END -->")[0].split("\`\`\`js\n")[1].split("\n\`\`\`")[0];
+  const code=extract("INPUT"),pub=extract("PUBLISH");
+  assert.doesNotThrow(()=>new AsyncFunction("tools","text","runId","receipt","items","discoveries","limitations",pub));
+  let calls=0,out;
+  const tools={mcp__GitHub__fetch:async({url})=>{calls++;assert.ok(url.endsWith("/issues/"+(105+i)+"/comments?per_page=100&page=1"));return {result:{content:JSON.stringify([{body:"A02_POLL_V2 "+role+" "+id(3)+" "+hash+" "+hash,user:{login:"127027",type:"User"},id:123}])}};},mcp__GitHub__fetch_file:async()=>assert.fail("no active V3 request")};
+  await new AsyncFunction("tools","text",code)(tools,x=>{out=x;});assert.equal(calls,1);assert.equal(out.status,"NO_PENDING_JOB");
+ }
+});
+test("real transport protocol selector refuses mixed V2/V3 mailbox commands without writes",async()=>{
+ let calls=0;
+ const t=new ResearchGitHubTransportV2({role:"dot-2",prNumber:106,token:"fixture",dispatchMode:"POLL",protocol:"V3",fetchImpl:async()=>{calls++;return {ok:true,json:async()=>[]};}});
+ assert.equal(await t.findComment(eventCommandV3("dot-2",id(3),hash,hash)),null);assert.equal(calls,1);
+ await assert.rejects(t.findComment("A02_POLL_V2 dot-2 "+id(3)+" "+hash+" "+hash),/EVENT_COMMAND_INVALID/);assert.equal(calls,1);
+ assert.throws(()=>new ResearchGitHubTransportV2({role:"dot-2",prNumber:106,token:"fixture",protocol:"V3"}),/RESEARCH_PROTOCOL_INVALID/);
+});
