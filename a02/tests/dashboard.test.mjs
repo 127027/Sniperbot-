@@ -74,3 +74,37 @@ test("dashboard distinguishes accepted V2 partial result from an unconnected exp
  s.completed.reverse();await writeJsonAtomic(path.join(dir,"coordination","research-v2-state.json"),s);assert.equal((await service.getState()).research.status,"INVALID");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("local V2 advances while the GitHub catalog is still pending",{timeout:5000},async()=>{
+ const dir=await temp();
+ let readCatalog=false,releaseCatalog,fullState;
+ const stalledCatalog=new Promise(resolve=>{releaseCatalog=resolve;});
+ const transport={async readFile(p){
+  if(p==="catalog/candidates.json"){readCatalog=true;await stalledCatalog;return {content:JSON.stringify(catalog)};}
+  return null;
+ },async getBranchHead(){return"head";}};
+ const at="2026-11-30T10:00:30.000Z";
+ const service=new DashboardService({transport,dataDir:dir,clock:()=>new Date(at),cacheMs:0});
+ const researchPath=path.join(dir,"coordination","research-poll-v2-state.json");
+ const initial={schema_version:"a02.coordinator.v2",mode:"PAPER_ONLY",no_trade:true,trade_status:"BLOCKED_RESEARCH_PILOT",cycle_id:"realtime-cycle",phase:"WAITING",updated_at:"2026-11-30T10:00:00.000Z",job:{dot_id:"dot-1",run_id:"r1",cycle_id:"realtime-cycle",dispatch_mode:"POLL",expires_at:"2026-11-30T11:30:00.000Z"},completed:[]};
+ try{
+  await writeJsonAtomic(researchPath,initial);
+  assert.equal((await service.getLocalResearchState()).research.current_role,"dot-1");
+  assert.equal(readCatalog,false);
+  fullState=service.getState();
+  assert.equal(readCatalog,true);
+  const updatedAt="2026-11-30T10:00:15.000Z";
+  await writeJsonAtomic(researchPath,{...initial,updated_at:updatedAt,job:{...initial.job,dot_id:"dot-2",run_id:"r2"},completed:[{result_ref:{dot_id:"dot-1",run_id:"r1"},run_status:"PARTIAL"}]});
+  await writeJsonAtomic(path.join(dir,"status","coordinator.json"),{schema_version:"a02.coordinator-progress.v1",mode:"PAPER_ONLY",status:"WAITING",stage:"WAITING",dot_id:"dot-2",stage_started_at:updatedAt,generated_at:at});
+  const local=await service.getLocalResearchState();
+  assert.equal(local.research.current_role,"dot-2");
+  assert.equal(local.research.roles[0].status,"ACCEPTED");
+  assert.equal(local.research.roles[1].status,"WAITING");
+  assert.equal(local.research.updated_at,updatedAt);
+  assert.equal(local.coordinator_progress.generated_at,at);
+  releaseCatalog();
+  const state=await fullState;
+  assert.deepEqual(state.research,local.research);
+  assert.deepEqual(state.coordinator_progress,local.coordinator_progress);
+ }finally{releaseCatalog();await fullState;await rm(dir,{recursive:true,force:true});}
+});

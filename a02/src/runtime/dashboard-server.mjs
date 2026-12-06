@@ -31,13 +31,14 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.url==="/api/strategy"){
   const paper=config.runtime?.integration_stage==="PAPER_LOCAL";
-  const [strategy,poolEvents,parallel,paperState]=await Promise.all([
+  const [strategy,poolEvents,parallel,paperState,{research,coordinator_progress}]=await Promise.all([
    paper?readPaperStrategyStatus(dataDir):readStrategyPreview(dataDir),
    readPoolEventStatus(dataDir),
    readParallelStatus(dataDir,config.runtime?.research_protocol),
    service.getLocalPaperState(),
+   service.getLocalResearchState(),
   ]);
-  const body={...strategy,...paperState,strategy_mode:paper?"PAPER_LOCAL":"SHADOW_ONLY",pool_events:poolEvents,parallel_research:parallel};
+  const body={...strategy,...paperState,research,coordinator_progress,strategy_mode:paper?"PAPER_LOCAL":"SHADOW_ONLY",pool_events:poolEvents,parallel_research:parallel};
   res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
  }
  if(req.url==="/api/diag"||req.url==="/api/state"){
