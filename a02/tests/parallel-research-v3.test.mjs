@@ -96,8 +96,8 @@ test("V3 discovery imports through durable shared Collector inbox, never supplie
 import {ParallelResearchRuntime,readParallelStatus} from "../src/runtime/parallel-research-runtime.mjs";
 import {selectWorkers} from "../src/runtime/supervisor.mjs";
 test("supervisor selects exactly one coordinator, V2 default and gated V3 shadow alternative",()=>{
- const a=selectWorkers({runtime:{}}),b=selectWorkers({runtime:{research_protocol:"V3",integration_stage:"SHADOW_ONLY"}});
- assert.equal(a.length,b.length);assert.equal(b.filter(w=>w.id==="coordinator").length,1);assert.equal(b.find(w=>w.id==="coordinator").script,"scripts/research-v3-pilot.mjs");assert.equal(a.find(w=>w.id==="coordinator").script,"scripts/research-v2-pilot.mjs");assert.throws(()=>selectWorkers({runtime:{research_protocol:"V3"}}),/CONFIG_INVALID/);
+ const a=selectWorkers({runtime:{}}),b=selectWorkers({mode:"PAPER_ONLY",runtime:{research_protocol:"V3",integration_stage:"SHADOW_ONLY"}});
+ assert.equal(a.length,b.length);assert.equal(b.filter(w=>w.id==="coordinator").length,1);assert.equal(b.find(w=>w.id==="coordinator").script,"scripts/research-v3-pilot.mjs");assert.equal(a.find(w=>w.id==="coordinator").script,"scripts/research-v2-pilot.mjs");assert.throws(()=>selectWorkers({mode:"PAPER_ONLY",runtime:{research_protocol:"V3"}}),/CONFIG_INVALID/);
 });
 test("parallel runtime persists and resumes active batch, UI exposes partial results and V2 remains inactive",()=>temp(async dataDir=>{
  let i=10,builds=0,tick=now;const tr=channel("dot-3"),c=new ParallelResearchCoordinator({dataDir,channels:{"dot-3":tr},clock:()=>tick,uuidFactory:()=>id(i++)}),opts={dataDir,coordinator:c,clock:()=>tick,buildInitial:async()=>{builds++;return initial();}};

@@ -56,7 +56,7 @@ test("dashboard API and actual HTML script show fills, blocked signals and unava
  const html=await readFile(new URL("../dashboard/index.html",import.meta.url),"utf8"),ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
  function node(){return {textContent:"",value:"",dataset:{},children:[],append(...x){this.children.push(...x);},replaceChildren(){this.children=[];},addEventListener(){}};}
  const nodes=new Map(ids.map(id=>[id,node()]));const document={getElementById:id=>{if(!nodes.has(id))throw Error("MISSING_DOM_ID:"+id);return nodes.get(id);},createElement:()=>node()};
- let localDown=false,currentRole=1;
+ let localDown=false,currentRole=1,protocol="V2";
  const sandbox={document,AbortSignal,Intl,fetch:async url=>{
   if(url==="/api/state"||localDown)throw Error("offline fixture");
   assert.equal(url,"/api/strategy");
@@ -64,17 +64,32 @@ test("dashboard API and actual HTML script show fills, blocked signals and unava
    {dot_id:"dot-1",status:currentRole===1?"WAITING":"ACCEPTED"},
    {dot_id:"dot-2",status:currentRole===1?"NOT_REACHED":"WAITING"}
   ]};
-  return {ok:true,json:async()=>({...local,strategy_mode:"PAPER_LOCAL",status:"MONITORING",research,
-   coordinator_progress:{status:"WAITING",stage:"WAITING",generated_at:"2026-11-30T10:00:30.000Z"}})};
+  return {ok:true,json:async()=>({...local,strategy_mode:"PAPER_LOCAL",status:"MONITORING",research,research_protocol:protocol,
+   coordinator_progress:{status:"WAITING",stage:"WAITING",generated_at:"2026-11-30T10:00:30.000Z"},
+   parallel_research:protocol==="V3"?{status:"RETRY_CHECK",reason:"GITHUB_NETWORK_OR_TIMEOUT"}:{status:"NOT_ACTIVATED"}})};
  },setInterval(){}};
  const script=html.split("<script>")[1].split("</script>")[0];const entry='$("candidateSearch").addEventListener';const context=vm.createContext(sandbox);vm.runInContext(script.slice(0,script.indexOf(entry)),context);await vm.runInContext("refreshStrategy()",context);
  assert.match(nodes.get("paperCash").textContent,/450,00/);assert.match(nodes.get("paperPnl").textContent,/0,00/);assert.equal(nodes.get("paperOpen").textContent,1);assert.equal(nodes.get("localPaperEvents").children[0].children[0].textContent,"BUY");assert.equal(nodes.get("localPaperPositions").children[0].children[0].textContent,asset);
  assert.deepEqual(nodes.get("researchSteps").children.slice(0,2).map(x=>x.dataset.state),["WAITING","NOT_REACHED"]);
  assert.match(nodes.get("researchMeta").textContent,/Letzte Auftragsänderung/);
  assert.match(nodes.get("researchProgress").textContent,/Letzte Koordinatorprüfung/);
+ assert.equal(nodes.get("researchHeading").textContent,"Research Control · V2");
  await vm.runInContext("refresh()",context);assert.match(nodes.get("paperCash").textContent,/450,00/);assert.match(nodes.get("updated").textContent,/GitHub-Daten/);
  currentRole=2;await vm.runInContext("refreshStrategy()",context);
  assert.deepEqual(nodes.get("researchSteps").children.slice(0,2).map(x=>x.dataset.state),["ACCEPTED","WAITING"]);
+ protocol="V3";await vm.runInContext("refreshStrategy()",context);
+ assert.match(nodes.get("researchHeading").textContent,/V2-Archiv \(inaktiv\)/);
+ assert.match(nodes.get("researchMeta").textContent,/V3 konfiguriert · V2-Archivstand/);
+ assert.match(nodes.get("researchProgress").textContent,/Letzte V2-Prüfung \(Archiv\)/);
+ assert.match(nodes.get("paperResearchHeading").textContent,/V2-Archiv \(inaktiv\)/);
+ assert.match(nodes.get("parallelMeta").textContent,/V3 konfiguriert · RETRY_CHECK · GITHUB_NETWORK_OR_TIMEOUT/);
+ assert.match(nodes.get("parallelScope").textContent,/ohne Freigabe zur Paper-Buchung/);
+ assert.match(nodes.get("paperCash").textContent,/450,00/);
  localDown=true;await vm.runInContext("refreshStrategy()",context);assert.equal(nodes.get("paperCash").textContent,"–");assert.match(nodes.get("localPaperStatus").textContent,/NICHT AKTUELL/);
  assert.equal(nodes.get("researchSteps").children[0].dataset.state,"UNAVAILABLE");
+ assert.match(nodes.get("researchHeading").textContent,/V2-Archiv \(inaktiv\)/);
+ assert.match(nodes.get("parallelMeta").textContent,/Zuletzt konfiguriert: V3 · UNAVAILABLE/);
+ localDown=false;protocol="V2";await vm.runInContext("refreshStrategy()",context);
+ assert.equal(nodes.get("researchHeading").textContent,"Research Control · V2");
+ assert.equal(nodes.get("parallelScope").textContent,"");
 }));

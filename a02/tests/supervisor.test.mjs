@@ -38,7 +38,38 @@ test("PAPER_LOCAL replaces the read-only preview with one strategy worker and re
  assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
  assert.equal(status.trade_status,"LOCAL_PAPER_STRATEGY_ENABLED");
  assert.throws(()=>selectWorkers({...config,mode:"LIVE"}),/INTEGRATION_STAGE_CONFIG_INVALID/);
- assert.throws(()=>selectWorkers({...config,runtime:{...config.runtime,research_protocol:"V3"}}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
+});
+
+test("PAPER_ONLY V3 runs alongside exactly one local strategy worker and can recover independently",()=>{
+ const config={mode:"PAPER_ONLY",runtime:{integration_stage:"PAPER_LOCAL",research_protocol:"V3"}};
+ const workers=selectWorkers(config),f=fixture(workers);
+ const first=f.supervisor.tick();
+ assert.equal(first.trade_status,"LOCAL_PAPER_STRATEGY_ENABLED");
+ assert.deepEqual(workers.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-paper","pool-events"]);
+ assert.deepEqual(f.calls[2].args,[path.join(root,"scripts/research-v3-pilot.mjs")]);
+ assert.deepEqual(f.calls[4].args,[path.join(root,"src/runtime/strategy-paper-process.mjs")]);
+ f.calls.forEach(c=>c.child.beat());
+ f.calls[2].child.exit(7);
+ f.calls[4].child.beat("MONITORING");
+ const retrying=f.supervisor.snapshot();
+ assert.equal(retrying.workers[2].state,"BACKOFF");
+ assert.equal(retrying.workers[4].phase,"MONITORING");
+ assert.equal(f.calls[4].child.messages.length,0);
+ f.advance(5000);
+ assert.equal(f.calls.length,7);
+ assert.deepEqual(f.calls[6].args,[path.join(root,"scripts/research-v3-pilot.mjs")]);
+ assert.equal(f.supervisor.snapshot().workers[4].pid,f.calls[4].child.pid);
+});
+
+test("V3 retains shadow preview and rejects a configuration outside PAPER_ONLY",()=>{
+ const config={mode:"PAPER_ONLY",runtime:{integration_stage:"SHADOW_ONLY",research_protocol:"V3"}};
+ const workers=selectWorkers(config);
+ assert.equal(workers.find(w=>w.id==="coordinator").script,"scripts/research-v3-pilot.mjs");
+ assert.equal(workers.filter(w=>w.id==="strategy-preview").length,1);
+ assert.equal(workers.filter(w=>w.id==="strategy-paper").length,0);
+ assert.throws(()=>selectWorkers({...config,mode:"LIVE"}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
+ assert.throws(()=>selectWorkers({...config,runtime:{...config.runtime,research_protocol:"OTHER"}}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
+ assert.throws(()=>selectWorkers({...config,runtime:{research_protocol:"V3"}}),/RESEARCH_PROTOCOL_CONFIG_INVALID/);
 });
 test("crashed child restarts only after backoff, leaves other workers untouched",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.exit(7);assert.equal(f.supervisor.snapshot().workers[2].state,"BACKOFF");

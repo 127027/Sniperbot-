@@ -20,12 +20,16 @@ export const WORKERS=Object.freeze([
 ]);
 const PAPER_WORKER=Object.freeze({id:"strategy-paper",script:"src/runtime/strategy-paper-process.mjs",args:[],timeoutMs:240000});
 export function selectWorkers(config){
- const stage=config?.runtime?.integration_stage??"SHADOW_ONLY";
+ const configuredStage=config?.runtime?.integration_stage;
+ const stage=configuredStage??"SHADOW_ONLY";
  const protocol=config?.runtime?.research_protocol??"V2";
  if(!["SHADOW_ONLY","PAPER_LOCAL"].includes(stage)||stage==="PAPER_LOCAL"&&config?.mode!=="PAPER_ONLY")throw Error("INTEGRATION_STAGE_CONFIG_INVALID");
- if(!["V2","V3"].includes(protocol)||protocol==="V3"&&config?.runtime?.integration_stage!=="SHADOW_ONLY")throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
- if(stage==="PAPER_LOCAL")return WORKERS.map(w=>w.id==="strategy-preview"?PAPER_WORKER:w);
- return protocol==="V2"?WORKERS:WORKERS.map(w=>w.id==="coordinator"?{...w,script:"scripts/research-v3-pilot.mjs",args:[]}:w);
+ if(!["V2","V3"].includes(protocol)||protocol==="V3"&&(config?.mode!=="PAPER_ONLY"||configuredStage==null))throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
+ return WORKERS.map(worker=>{
+  if(worker.id==="coordinator"&&protocol==="V3")return {...worker,script:"scripts/research-v3-pilot.mjs",args:[]};
+  if(worker.id==="strategy-preview"&&stage==="PAPER_LOCAL")return PAPER_WORKER;
+  return worker;
+ });
 }
 const safe=x=>typeof x==="string"&&/^[A-Z0-9_:,.-]{1,160}$/.test(x)?x:null;
 export function restartDelay(failures){return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));}

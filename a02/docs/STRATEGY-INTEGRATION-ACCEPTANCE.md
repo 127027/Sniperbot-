@@ -1,6 +1,6 @@
 # Integration acceptance — A02 (PAPER_ONLY)
 
-Scope: approved architecture from PR #111 + PR #112; https://chatgpt.com/share/6b1422ab-fc9c-83eb-ab2f-a8b48f6859d0. The full shared-chat text was not independently recovered for this implementation; verify against the owner-approved checklist. No real money, wallet, signing or swap execution. No new paid APIs or Work webhooks.
+The [shared strategy plan](https://chatgpt.com/share/6b1422ab-fc9c-83eb-ab2f-a8b48f6859d0) calls for continuous Windows market monitoring, five independent research roles, local simulated execution and a daily comparison with independently observed winners. PRs #111 and #112 provided the shared integration baseline. The Windows configuration uses `PAPER_ONLY`, with walletless quotes and an EUR simulation ledger.
 
 ## Progress accounting
 
@@ -33,10 +33,10 @@ The supervisor starts bounded PumpSwap program-log sessions, with a connection r
 
 
 ## Parallel V3 protocol (partial milestone 4)
-V3 has a separate command, paths, request/result schema versions and five independent zero-predecessor role requests from the same immutable input. The isolated coordinator persists each role separately, validates pinned result bytes and comment receipt, serializes only shared Git writes, and never blindly reposts uncertain comments. Five complete role-prompt drafts are present. They have not been activated. The normal Windows launcher still starts V2. V3 still needs an integrated runner, verified discovery/result aggregation and migration/cutover checks. Dot 5 is an independent input audit, not a five-result final authority. No V3 result authorizes a paper booking. Milestone 4 remains open.
 
+The supervisor supports a single V3 coordinator alongside the `PAPER_LOCAL` strategy or the `SHADOW_ONLY` preview. The normal Windows configuration selects V2. V3 uses separate request and result paths and sends five independent role requests from one immutable input. It tracks each role independently and checks its pinned request, result bytes and GitHub comment. The confirmed roles and their findings appear in the research section of the dashboard. Dot 2 and Dot 3 can submit address-bound discovery leads. The local strategy makes booking decisions from its own market, risk and executable quote evidence.
 
-V3 now has an alternative supervisor runner, persisted active batch, verified local result aggregation and discovery intake, and independent dashboard status. V2 remains default; cutover requires an explicit local operator attestation matching all five exact prompt hashes and drained legacy state. No activation attestation has been created. The five active prompts still use V2. A real migration and autonomous live evidence remain outstanding.
+A V3 cutover requires the live Dot task configuration to be read back and matched to all five reviewed prompt hashes, the V2 cycle state to be drained, and one selected research protocol in the Windows configuration. The V3 activation record represents that operator verification. The live acceptance still requires five recorded roles and proof that a missing research result leaves the local market and paper processes functioning. The continuous 24-hour market and booking comparison remains part of the live acceptance.
 
 ## Paper execution test
 

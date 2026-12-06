@@ -23,13 +23,14 @@ if(args.length===1&&args[0]==="--help"){console.log("Usage: node scripts/researc
 if(args[0]!=="--run"||args.slice(1).some(a=>!["--next","--through-dot3","--poll","--continuous"].includes(a))||new Set(args).size!==args.length||args.includes("--poll")&&args.includes("--through-dot3")||args.includes("--continuous")&&(!args.includes("--poll")||args.includes("--next"))){console.error("EXPLICIT_V2_RUN_REQUIRED");process.exit(2);}
 if(!process.env.A02_GITHUB_TOKEN?.trim()){console.error("A02_GITHUB_TOKEN_NOT_CONFIGURED");process.exit(2);}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),dataDir=path.resolve(root,".a02-data");
+const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
+if(defaults.runtime?.research_protocol==="V3")throw Error("V2_DISABLED_WHILE_V3_SELECTED");
 const poll=args.includes("--poll"),dispatchMode=poll?"POLL":"WORK";
 const config=JSON.parse(await readFile(path.join(root,poll?"config/research-poll-channels.json":"config/research-v2-channels.json"),"utf8"));
 if(config.mode!=="PAPER_ONLY"||config.schema_version!=="a02.research-channels.v2"||config.activation!==(poll?"REQUIRES_NORMAL_CHAT_TASK_SETUP":"REQUIRES_WORK_TASK_SETUP")||JSON.stringify(config.channels)!==JSON.stringify(poll?{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108,"dot-5":109}:{"dot-1":105,"dot-2":106,"dot-3":107,"dot-4":108}))throw Error("V2_CHANNEL_CONFIG_INVALID");
 const throughDot3=args.includes("--through-dot3");
 const channels=Object.fromEntries(Object.entries(config.channels).filter(([role])=>!throughDot3||role!=="dot-4").map(([role,prNumber])=>[role,new ResearchGitHubTransportV2({role,prNumber,dispatchMode,catalogCacheDir:path.join(dataDir,"cache","catalog-blobs")})]));
 const rateLimiter=new SourceRateLimiter({dataDir});
-const defaults=JSON.parse(await readFile(path.join(root,"config/defaults.json"),"utf8"));
 const h=defaults.helius??{};
 const solanaAdapter=new HeliusSolanaAdapter({apiKey:process.env[h.api_key_env??"R32_HELIUS_API_KEY"],rateLimiter,requestsPerMinute:h.requests_per_minute??60,tokenChecksPerHour:h.token_checks_per_hour??12,maxHolderPages:h.max_holder_pages??3,pageSize:h.holder_page_size??1000});
 const riskCollector=new LocalRiskEvidenceV2({solanaAdapter,maxChecks:2});
