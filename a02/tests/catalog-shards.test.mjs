@@ -34,7 +34,21 @@ function server(initial){
  const putBlob=content=>{const sha=catalogBlob(content);blobs.set(sha,content);return sha;};
  trees.set(tree0,new Map([[root,putBlob(flat(initial))],["portfolio/holdings.json",putBlob('{"positions":[]}')]]));
  commits.set(head,{tree:tree0,parents:[]});
- const log=[];
+ const log=[],races=[];
+ function advance({changes,detached}){
+  const tree=hash("otherTree"+ ++seq),next=new Map(trees.get(commits.get(head).tree));
+  for(const [path,content] of Object.entries(changes))next.set(path,putBlob(content));
+  trees.set(tree,next);
+  const nextHead=hash("otherCommit"+ ++seq);
+  commits.set(nextHead,{tree,parents:detached?[]:[head]});
+  head=nextHead;
+ }
+ function descendsFrom(ref,base){
+  for(let parent=commits.get(ref);parent?.parents.length;parent=commits.get(parent.parents[0])){
+   if(parent.parents[0]===base)return true;
+  }
+  return false;
+ }
  async function fetchImpl(url,opt={}){
   const u=new URL(url),p=u.pathname.split("/repos/127027/Sniperbot-")[1],method=opt.method??"GET",body=opt.body?JSON.parse(opt.body):null;
   log.push({p,method,body});
@@ -44,13 +58,38 @@ function server(initial){
    return sha?response(200,{type:"file",path:file,sha,encoding:"base64",content:Buffer.from(blobs.get(sha)).toString("base64")}):response(404,{message:"Not found"});
   }
   if(p.startsWith("/git/blobs/")){const sha=p.split("/").at(-1);return response(200,{sha,encoding:"base64",content:Buffer.from(blobs.get(sha)).toString("base64")});}
-  if(p.startsWith("/git/commits/")){const c=commits.get(p.split("/").at(-1));return response(200,{tree:{sha:c.tree}});}
-  if(p==="/git/trees"&&method==="POST"){assert.ok(Buffer.byteLength(opt.body)<3.1*1024*1024);const t=new Map(trees.get(body.base_tree));for(const e of body.tree)t.set(e.path,putBlob(e.content));const sha=hash("tree"+ ++seq);trees.set(sha,t);return response(201,{sha});}
+  if(p.startsWith("/git/commits/")){const sha=p.split("/").at(-1),c=commits.get(sha);return response(200,{sha,tree:{sha:c.tree}});}
+  if(p.startsWith("/git/trees/")&&method==="GET"){
+   const sha=p.split("/").at(-1),paths=trees.get(sha);
+   const catalogTree=hash(JSON.stringify([...paths].filter(([name])=>name.startsWith("catalog/")).sort()));
+   return response(200,{sha,truncated:false,tree:[{path:"catalog",mode:"040000",type:"tree",sha:catalogTree}]});
+  }
+  if(p.startsWith("/compare/")&&method==="GET"){
+   const [base,next]=p.slice(9).split("...");
+   return response(200,descendsFrom(next,base)?{status:"ahead",merge_base_commit:{sha:base}}:{status:"diverged",merge_base_commit:{sha:null}});
+  }
+  if(p==="/git/trees"&&method==="POST"){
+   assert.ok(Buffer.byteLength(opt.body)<3.1*1024*1024);
+   const t=new Map(trees.get(body.base_tree));
+   for(const e of body.tree){
+    if(e.sha!==undefined){assert.ok(blobs.has(e.sha));assert.equal(e.content,undefined);t.set(e.path,e.sha);}
+    else t.set(e.path,putBlob(e.content));
+   }
+   const sha=hash("tree"+ ++seq);trees.set(sha,t);return response(201,{sha});
+  }
   if(p==="/git/commits"&&method==="POST"){const sha=hash("commit"+ ++seq);commits.set(sha,{tree:body.tree,parents:body.parents});return response(201,{sha});}
-  if(p==="/git/refs/heads/r32-data"&&method==="PATCH"){assert.equal(body.force,false);if(conflict||commits.get(body.sha).parents[0]!==head)return response(422,{message:"non-fast-forward"});head=body.sha;return response(200,{object:{sha:head}});}
+  if(p==="/git/refs/heads/r32-data"&&method==="PATCH"){
+   assert.equal(body.force,false);
+   const race=races.shift();
+   if(race){advance(race);return response(422,{message:race.message});}
+   if(conflict||commits.get(body.sha).parents[0]!==head)return response(422,{message:"non-fast-forward"});
+   head=body.sha;return response(200,{object:{sha:head}});
+  }
   throw Error("Unexpected "+method+" "+p);
  }
- return {fetchImpl,log,head:()=>head,failRef:()=>{conflict=true;},files:()=>trees.get(commits.get(head).tree)};
+ return {fetchImpl,log,head:()=>head,failRef:()=>{conflict=true;},files:()=>trees.get(commits.get(head).tree),
+  raceNext:(changes,{message="Update is not a fast forward",detached=false}={})=>races.push({changes,message,detached}),
+  parent:sha=>commits.get(sha).parents[0]};
 }
 test("atomic Git publication migrates legacy, preserves other files, writes only changed shards",async()=>{
  const original=catalog(100),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl});
@@ -65,4 +104,74 @@ test("atomic Git publication migrates legacy, preserves other files, writes only
  const before=s.head();s.failRef();next.candidates[7].history_fixture="conflict";
  await assert.rejects(tr.writeCatalog(flat(next),{message:"conflict",expectedBlobSha:receipt.blobSha}),/GITHUB_API_ERROR:422/);assert.equal(s.head(),before);
  assert.equal(s.files().get("portfolio/holdings.json"),holding);
+});
+
+async function incrementalFixture(){
+ const original=catalog(),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl});
+ const old=await tr.readFile("catalog/candidates.json");
+ const {blobSha}=await tr.writeCatalog(flat(original),{message:"initial manifest",expectedBlobSha:old.blobSha});
+ const next=structuredClone(original);
+ next.candidates[0].history_fixture="updated history";
+ s.log.length=0;
+ return {s,tr,original,next,blobSha};
+}
+
+test("known concurrent Dot publication retries once on the current catalog tree without reuploading blobs",async()=>{
+ const {s,tr,next,blobSha}=await incrementalFixture();
+ const headBefore=s.head(),holding=s.files().get("portfolio/holdings.json");
+ const dotPath="coordination/v3/results/dot-1.json",dotContent='{"evidence":"keep"}';
+ s.raceNext({[dotPath]:dotContent});
+ const receipt=await tr.writeCatalog(flat(next),{message:"incremental",expectedBlobSha:blobSha});
+ assert.equal(receipt.headBefore,headBefore);
+ assert.equal(receipt.headAfter,s.head());
+ assert.equal(receipt.commitSha,s.head());
+ assert.equal(receipt.rebased_after_ref_conflict,true);
+ assert.equal(receipt.readbackVerified,true);
+ assert.equal(s.parent(s.parent(receipt.commitSha)),headBefore);
+ assert.equal(s.files().get(dotPath),catalogBlob(dotContent));
+ assert.equal(s.files().get("portfolio/holdings.json"),holding);
+ assert.equal((await tr.readFile("catalog/candidates.json")).content,flat(next));
+ const writes=s.log.filter(e=>e.p==="/git/trees"&&e.method==="POST");
+ assert.equal(writes.length,2);
+ assert.deepEqual(writes[1].body.tree.map(e=>({path:e.path,sha:e.sha})),
+  writes[0].body.tree.map(e=>({path:e.path,sha:catalogBlob(e.content)})));
+ assert.equal(s.log.filter(e=>e.method==="PATCH").length,2);
+});
+
+test("catalog conflict does not retry if the manifest or a shard path was changed",async(t)=>{
+ for(const [label,getPath] of [["manifest",()=>"catalog/candidates.json"],["shard",original=>partitionCatalog(original).parts[0].path]]){
+  await t.test(label,async()=>{
+   const {s,tr,original,next,blobSha}=await incrementalFixture();
+   const path=getPath(original),foreign="concurrent catalog bytes";
+   s.raceNext({[path]:foreign});
+   await assert.rejects(tr.writeCatalog(flat(next),{message:"incremental",expectedBlobSha:blobSha}),/GITHUB_API_ERROR:422/);
+   assert.equal(s.files().get(path),catalogBlob(foreign));
+   assert.equal(s.log.filter(e=>e.method==="PATCH").length,1);
+   assert.equal(s.log.filter(e=>e.p==="/git/commits"&&e.method==="POST").length,1);
+  });
+ }
+});
+
+test("unknown ref failure or rewritten ancestry does not produce a retry",async(t)=>{
+ for(const [label,options] of [["unknown failure",{message:"branch rule failed"}],["rewritten ancestry",{detached:true}]]){
+  await t.test(label,async()=>{
+   const {s,tr,next,blobSha}=await incrementalFixture();
+   s.raceNext({"portfolio/holdings.json":"different holdings"},options);
+   await assert.rejects(tr.writeCatalog(flat(next),{message:"incremental",expectedBlobSha:blobSha}),/GITHUB_API_ERROR:422/);
+   assert.equal(s.log.filter(e=>e.method==="PATCH").length,1);
+   assert.equal(s.files().get("catalog/candidates.json"),blobSha);
+  });
+ }
+});
+
+test("a second branch advance is preserved and does not trigger a third non-force update",async()=>{
+ const {s,tr,next,blobSha}=await incrementalFixture();
+ const one="coordination/v3/results/dot-1.json",two="coordination/v3/results/dot-2.json";
+ s.raceNext({[one]:"first result"});
+ s.raceNext({[two]:"second result"});
+ await assert.rejects(tr.writeCatalog(flat(next),{message:"incremental",expectedBlobSha:blobSha}),/GITHUB_API_ERROR:422/);
+ assert.equal(s.log.filter(e=>e.method==="PATCH").length,2);
+ assert.equal(s.files().get("catalog/candidates.json"),blobSha);
+ assert.equal(s.files().get(one),catalogBlob("first result"));
+ assert.equal(s.files().get(two),catalogBlob("second result"));
 });

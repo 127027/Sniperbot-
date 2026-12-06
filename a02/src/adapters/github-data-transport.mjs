@@ -22,6 +22,7 @@ const API_ROOT="https://api.github.com";
 const API_VERSION="2022-11-28";
 const DEFAULT_REPOSITORY="127027/Sniperbot-";
 const DEFAULT_BRANCH="r32-data";
+const GIT_SHA=/^[0-9a-f]{40}$/;
 
 function encodeRepoPath(value){
   return value.split("/").map(encodeURIComponent).join("/");
@@ -177,9 +178,47 @@ export class GitHubDataTransport{
     }});
   }
 
-  // One non-force ref update publishes every changed shard and the manifest.
-  // A concurrent Dot commit causes a conflict, not an overwrite; the next
-  // collector pass can retry from the latest head using its durable snapshot.
+  async #catalogBaseTree(root,commitSha){
+    if(!GIT_SHA.test(commitSha))throw Error("CATALOG_BASE_COMMIT_INVALID");
+    const parent=await this.#request(root+"/git/commits/"+commitSha);
+    if(parent?.sha!==commitSha||!GIT_SHA.test(parent.tree?.sha??""))throw Error("CATALOG_BASE_TREE_INVALID");
+    return parent.tree.sha;
+  }
+
+  async #catalogSubtree(root,treeSha){
+    const snapshot=await this.#request(root+"/git/trees/"+treeSha);
+    if(snapshot?.sha!==treeSha||snapshot.truncated!==false||!Array.isArray(snapshot.tree))throw Error("CATALOG_ROOT_TREE_INVALID");
+    const entries=snapshot.tree.filter(entry=>entry?.path==="catalog");
+    const entry=entries[0];
+    if(entries.length!==1||entry.type!=="tree"||entry.mode!=="040000"||!GIT_SHA.test(entry.sha??""))throw Error("CATALOG_SUBTREE_INVALID");
+    return entry.sha;
+  }
+
+  async #stageCatalog(root,{parent,tree,entries,message,manifestContent,manifestBlob,changed}){
+    // Tree requests stay well below the observed 42 MB content API failure.
+    let batch=[],bytes=0;
+    const flush=async()=>{if(!batch.length)return;const r=await this.#request(root+"/git/trees",{method:"POST",body:{base_tree:tree,tree:batch}});if(!GIT_SHA.test(r?.sha??""))throw Error("CATALOG_TREE_RECEIPT_INVALID");tree=r.sha;batch=[];bytes=0;};
+    for(const entry of entries){const size=Buffer.byteLength(JSON.stringify(entry));if(size>3*1024*1024)throw Error("CATALOG_TREE_ENTRY_TOO_LARGE");if(bytes+size>3*1024*1024)await flush();batch.push(entry);bytes+=size;}
+    await flush();
+    const commit=await this.#request(root+"/git/commits",{method:"POST",body:{message,tree,parents:[parent]}});
+    const commitSha=commit?.sha;
+    if(!GIT_SHA.test(commitSha??""))throw Error("CATALOG_COMMIT_RECEIPT_INVALID");
+    // Verify exact manifest and every changed blob in the staged commit
+    // before making it visible to the other processes.
+    const staged=await this.#readRaw(CATALOG_PATH,commitSha);
+    if(staged?.blobSha!==manifestBlob||staged.content!==manifestContent)throw Error("CATALOG_MANIFEST_READBACK_FAILED");
+    for(let i=0;i<changed.length;i+=6)await Promise.all(changed.slice(i,i+6).map(async p=>{
+      const file=await this.#readRaw(p.path,commitSha);
+      if(file?.blobSha!==p.blob)throw Error("CATALOG_SHARD_READBACK_FAILED");
+      verifyCatalogPart(p,file.content);
+      await this.catalogCache.get(p,async()=>file.content);
+    }));
+    return commitSha;
+  }
+
+  // A non-force ref update publishes every changed shard and the manifest.
+  // A known ref conflict can be retried once on an advanced head only when
+  // the complete catalog subtree, including all shard paths, stayed unchanged.
   async writeCatalog(content,{message,expectedBlobSha}={}){
     if(typeof content!=="string"||typeof message!=="string"||!message.trim())throw Error("CATALOG_WRITE_INVALID");
     const plan=partitionCatalog(JSON.parse(content)),root=API_ROOT+"/repos/"+this.repository;
@@ -190,36 +229,36 @@ export class GitHubDataTransport{
     const changed=changedCatalogParts(previous,plan);
     const manifestBlob=catalogBlob(plan.manifestContent);
     if(existing.blobSha===manifestBlob)return{path:CATALOG_PATH,headBefore,headAfter:headBefore,commitSha:headBefore,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:0,total_shards:plan.parts.length,uploaded_bytes:0};
-    const parent=await this.#request(root+"/git/commits/"+headBefore);
-    let tree=parent?.tree?.sha;
-    if(!/^[a-f0-9]{40}$/.test(tree??""))throw Error("CATALOG_BASE_TREE_INVALID");
-    const entries=[...changed.map(p=>({path:p.path,mode:"100644",type:"blob",content:p.content})),{path:CATALOG_PATH,mode:"100644",type:"blob",content:plan.manifestContent}];
-    // Tree requests stay well below the observed 42 MB content API failure.
-    let batch=[],bytes=0;
-    const flush=async()=>{if(!batch.length)return;const r=await this.#request(root+"/git/trees",{method:"POST",body:{base_tree:tree,tree:batch}});if(!/^[a-f0-9]{40}$/.test(r?.sha??""))throw Error("CATALOG_TREE_RECEIPT_INVALID");tree=r.sha;batch=[];bytes=0;};
-    for(const entry of entries){const size=Buffer.byteLength(JSON.stringify(entry));if(size>3*1024*1024)throw Error("CATALOG_TREE_ENTRY_TOO_LARGE");if(bytes+size>3*1024*1024)await flush();batch.push(entry);bytes+=size;}
-    await flush();
-    const commit=await this.#request(root+"/git/commits",{method:"POST",body:{message,tree,parents:[headBefore]}});
-    const commitSha=commit?.sha;
-    if(!/^[a-f0-9]{40}$/.test(commitSha??""))throw Error("CATALOG_COMMIT_RECEIPT_INVALID");
-    // Verify exact manifest and every changed blob in the staged commit
-    // before making it visible to the other processes.
-    const staged=await this.#readRaw(CATALOG_PATH,commitSha);
-    if(staged?.blobSha!==manifestBlob||staged.content!==plan.manifestContent)throw Error("CATALOG_MANIFEST_READBACK_FAILED");
-    for(let i=0;i<changed.length;i+=6)await Promise.all(changed.slice(i,i+6).map(async p=>{
-      const file=await this.#readRaw(p.path,commitSha);
-      if(file?.blobSha!==p.blob)throw Error("CATALOG_SHARD_READBACK_FAILED");
-      verifyCatalogPart(p,file.content);
-      await this.catalogCache.get(p,async()=>file.content);
-    }));
-    try{await this.#request(root+"/git/refs/heads/"+this.branch,{method:"PATCH",body:{sha:commitSha,force:false}});}
+    const baseTree=await this.#catalogBaseTree(root,headBefore);
+    const files=[...changed,{path:CATALOG_PATH,content:plan.manifestContent,blob:manifestBlob}];
+    const stage=(parent,tree,entries)=>this.#stageCatalog(root,{
+      parent,tree,entries:entries.map(entry=>({mode:"100644",type:"blob",...entry})),message,manifestContent:plan.manifestContent,manifestBlob,changed
+    });
+    const updateRef=sha=>this.#request(root+"/git/refs/heads/"+this.branch,{method:"PATCH",body:{sha,force:false}});
+    const matches=file=>file?.blobSha===manifestBlob&&file.content===plan.manifestContent;
+    let commitSha=await stage(headBefore,baseTree,files.map(({path,content})=>({path,content})));
+    let rebased=false;
+    try{await updateRef(commitSha);}
     catch(error){
-      const observed=await this.#readRaw(CATALOG_PATH);
-      if(observed?.blobSha!==manifestBlob||observed.content!==plan.manifestContent)throw error;
+      const currentHead=await this.getBranchHead();
+      const observed=await this.#readRaw(CATALOG_PATH,currentHead);
+      if(!matches(observed)){
+        const conflict=error.status===422&&/^(?:Update is not a fast forward|non-fast-forward)\.?$/i.test(error.details?.github_message??"");
+        if(!conflict||currentHead===headBefore||observed?.blobSha!==existing.blobSha||observed.content!==existing.content)throw error;
+        const nextTree=await this.#catalogBaseTree(root,currentHead);
+        const [beforeCatalog,liveCatalog]=await Promise.all([this.#catalogSubtree(root,baseTree),this.#catalogSubtree(root,nextTree)]);
+        if(beforeCatalog!==liveCatalog)throw error;
+        const ancestry=await this.#request(root+"/compare/"+headBefore+"..."+currentHead+"?per_page=1");
+        if(ancestry?.status!=="ahead"||ancestry.merge_base_commit?.sha!==headBefore)throw error;
+        commitSha=await stage(currentHead,nextTree,files.map(({path,blob})=>({path,sha:blob})));
+        rebased=true;
+        try{await updateRef(commitSha);}
+        catch(retryError){if(!matches(await this.#readRaw(CATALOG_PATH)))throw retryError;}
+      }
     }
     const headAfter=await this.getBranchHead(),live=await this.#readRaw(CATALOG_PATH,headAfter);
-    if(live?.blobSha!==manifestBlob||live.content!==plan.manifestContent)throw Error("CATALOG_PUBLICATION_READBACK_FAILED");
-    return {path:CATALOG_PATH,headBefore,headAfter,commitSha,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:changed.length,total_shards:plan.parts.length,uploaded_bytes:Buffer.byteLength(plan.manifestContent)+changed.reduce((n,p)=>n+p.bytes,0)};
+    if(!matches(live))throw Error("CATALOG_PUBLICATION_READBACK_FAILED");
+    return {path:CATALOG_PATH,headBefore,headAfter,commitSha,blobSha:manifestBlob,contentSha256:sha256(plan.manifestContent),readbackVerified:true,format:plan.manifest.format,changed_shards:changed.length,total_shards:plan.parts.length,uploaded_bytes:Buffer.byteLength(plan.manifestContent)+changed.reduce((n,p)=>n+p.bytes,0),...(rebased?{rebased_after_ref_conflict:true}:{})};
   }
 
   async writeLocalFile(path,content,{message,expectedBlobSha}={}){
