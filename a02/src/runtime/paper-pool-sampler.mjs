@@ -99,8 +99,9 @@ function selectTargets(pools,watch,previous,now){
  const pinnedPools=pinned.filter(t=>t.origin==="PUMPSWAP"&&poolByAsset.get(t.asset_id)?.pool_address===t.pool_address).slice(0,14);
  const young=distinctTargets([...pinnedPools,...pools]);
  const pinnedWatch=pinned.filter(t=>t.origin==="LOCAL_WATCH"&&!poolByAsset.has(t.asset_id)).slice(0,4);
- const ranked=distinctTargets([...pinnedWatch,...watch.filter(t=>!poolByAsset.has(t.asset_id))]).slice(0,6);
- return [...young.slice(0,LIMIT-ranked.length),...ranked];
+ const ranked=distinctTargets([...pinnedWatch,...watch.filter(t=>!poolByAsset.has(t.asset_id))]);
+ const selectedYoung=young.slice(0,LIMIT-Math.min(6,ranked.length));
+ return [...selectedYoung,...ranked.slice(0,LIMIT-selectedYoung.length)];
 }
 
 /** Bounded local-only observer. Only the strategy worker writes its queue and receipts. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import {mkdtemp,rm} from "node:fs/promises";
-import {createPaperPoolSampler,readPaperPoolSamples} from "../src/runtime/paper-pool-sampler.mjs";
+import {createPaperPoolSampler,readPaperPoolSamples,writePaperPoolWatch} from "../src/runtime/paper-pool-sampler.mjs";
 import {persistPoolLead} from "../src/runtime/pool-event-inbox.mjs";
 import {MarketCollector} from "../src/runtime/index.mjs";
 import {readJsonl} from "../src/storage/index.mjs";
@@ -65,6 +65,31 @@ test("one request batches known exact pools and reports absent or conflicting pr
  assert.equal(requests,1);assert.equal(report.targets,2);assert.equal(report.observed,0);
  assert.deepEqual(report.gaps,{CONFLICT:1,NO_MATCH:1});
  assert.deepEqual(await readPaperPoolSamples(dataDir,start),[]);
+}));
+
+test("unused new-pool capacity tracks more ranked watch assets in the same request",()=>inData(async dataDir=>{
+ await persistPoolLead(dataDir,event,start);
+ const watch=[..."EFGHJKLMNPQRSTUVWXYZabcd"].map(symbol=>{
+  const contract=symbol.repeat(43),address="e"+symbol.repeat(42);
+  return {asset_id:chain+":"+contract,chain_id:chain,contract_address:contract,current_market:{
+   chain_id:chain,contract_address:contract,pool_address:address,observed_at:iso(start),received_at:iso(start),
+   price_usd:1,liquidity_usd:40_000,volume_5m_usd:20_000,buys_5m:40,sells_5m:10,
+  }};
+ });
+ assert.equal(await writePaperPoolWatch(dataDir,watch,start),24);
+ let calls=0;
+ const sampler=createPaperPoolSampler({dataDir,clock:()=>start,fetchImpl:async url=>{
+  calls++;
+  const addresses=url.split("/").at(-1).split(",");
+  assert.equal(addresses.length,24);
+  assert.equal(addresses[0],mint);
+  return Response.json([pair(),...watch.map(t=>pair(t.contract_address,t.current_market.pool_address))]);
+ }});
+ const status=await sampler();
+ assert.equal(calls,1);
+ assert.equal(status.targets,24);
+ assert.equal(status.observed,24);
+ assert.equal(status.pumpswap_targets,1);
 }));
 
 test("collector publishes a local watch list before a slow remote catalog write",()=>inData(async dataDir=>{
