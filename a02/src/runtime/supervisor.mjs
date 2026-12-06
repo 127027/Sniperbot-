@@ -17,6 +17,7 @@ export const WORKERS=Object.freeze([
  {id:"strategy-preview",script:"src/runtime/strategy-preview-process.mjs",args:[],timeoutMs:120000},
  {id:"pool-events",script:"src/runtime/pool-event-process.mjs",args:[],timeoutMs:180000}
 ]);
+export function selectWorkers(config){const protocol=config?.runtime?.research_protocol??"V2";if(!["V2","V3"].includes(protocol)||protocol==="V3"&&config.runtime.integration_stage!=="SHADOW_ONLY")throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");return protocol==="V2"?WORKERS:WORKERS.map(w=>w.id==="coordinator"?{...w,script:"scripts/research-v3-pilot.mjs",args:[]}:w);}
 const safe=x=>typeof x==="string"&&/^[A-Z0-9_:,.-]{1,160}$/.test(x)?x:null;
 export function restartDelay(failures){return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));}
 export function statusAge(value,now=Date.now()){const t=Date.parse(value);return Number.isFinite(t)&&t<=now?Math.floor((now-t)/1000):null;}
@@ -111,7 +112,7 @@ async function main(){
  if(config.mode!=="PAPER_ONLY"||!process.env.A02_GITHUB_TOKEN?.trim())throw Error("PAPER_ONLY_OR_GITHUB_AUTH_REQUIRED");
  const dataDir=path.resolve(root,config.runtime?.data_directory??".a02-data");
  if(dataDir!==path.resolve(root,".a02-data"))throw Error("DATA_DIRECTORY_MISMATCH");
- const log=makeLogger(dataDir),sup=new Supervisor({root,log});
+ const log=makeLogger(dataDir),sup=new Supervisor({root,log,workers:selectWorkers(config)});
  const release=await acquireSupervisorLock();
  const stop=()=>sup.stop();process.once("SIGINT",stop);process.once("SIGTERM",stop);
  let lastPrint="",opened=false;

@@ -7,6 +7,7 @@ import {GitHubDataTransport} from "../adapters/github-data-transport.mjs";
 import {DashboardService} from "./dashboard.mjs";
 import {readStrategyPreview} from "./strategy-preview.mjs";
 import {readPoolEventStatus} from "./pool-event-inbox.mjs";
+import {readParallelStatus} from "./parallel-research-runtime.mjs";
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(here,"../..");
@@ -28,7 +29,7 @@ const server=http.createServer(async(req,res)=>{
   let body;try{body=JSON.parse(await readFile(path.join(dataDir,"status","supervisor.json"),"utf8"));const age=Date.now()-Date.parse(body.generated_at);if(body.schema_version!=="a02.supervisor.v1"||body.mode!=="PAPER_ONLY"||!Number.isFinite(age)||age<0||age>30000)body={status:"STALE",workers:[]};}catch{body={status:"UNAVAILABLE",workers:[]};}
   res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
  }
- if(req.url==="/api/strategy"){const [preview,poolEvents]=await Promise.all([readStrategyPreview(dataDir),readPoolEventStatus(dataDir)]);const body={...preview,pool_events:poolEvents};res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;}
+ if(req.url==="/api/strategy"){const [preview,poolEvents,parallel]=await Promise.all([readStrategyPreview(dataDir),readPoolEventStatus(dataDir),readParallelStatus(dataDir,config.runtime?.research_protocol)]);const body={...preview,pool_events:poolEvents,parallel_research:parallel};res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;}
  if(req.url==="/api/diag"||req.url==="/api/state"){
   try{
    const state=await (stateInFlight??=service.getState({force:req.url==="/api/diag"}).finally(()=>{stateInFlight=null;}));
