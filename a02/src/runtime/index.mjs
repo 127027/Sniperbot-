@@ -2,6 +2,7 @@ import path from "node:path";
 import {buildLocalMarketShadow} from "../core/local-market-shadow.mjs";
 import {persistTargetedHistory} from "./targeted-history.mjs";
 import {ingestDiscoveryReceipts} from "./discovery-inbox.mjs";
+import {ingestPoolLeads} from "./pool-event-inbox.mjs";
 import {mkdir,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {createCandidate,mergeCandidate,normalizeChainId,normalizeContractAddress,parseUtc,inspectClock} from "../core/index.mjs";
@@ -133,6 +134,7 @@ export class MarketCollector{
   if(local){validateCatalog(local);for(const c of local.candidates)candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}
   if(!this.recoveredIndex){for(const c of await this.index.listRecords()){const errors=validateCandidate(c);if(errors.length)throw Error("LOCAL_INDEX_RECOVERY_INVALID:"+errors.join(","));candidates.set(c.asset_id,mergeRecoveredCandidate(candidates.get(c.asset_id),c));}}
   const discoveryIntake=await ingestDiscoveryReceipts({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:startedAt});
+  const poolLeadIntake=await ingestPoolLeads({dataDir:this.dataDir,candidates,index:this.index,journal:this.journal,now:startedAt});
   const remoteById=new Map(catalog.candidates.map(c=>[c.asset_id,c]));
   const recoveredDiff=[...candidates.values()].some(c=>!remoteById.has(c.asset_id)||JSON.stringify(remoteById.get(c.asset_id))!==JSON.stringify(c));
   // Archive the pre-migration snapshots locally once; old Git commits are retained.
@@ -311,7 +313,7 @@ export class MarketCollector{
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
    snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
-   discovery_intake:discoveryIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
+   discovery_intake:discoveryIntake,pool_event_intake:poolLeadIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }
 

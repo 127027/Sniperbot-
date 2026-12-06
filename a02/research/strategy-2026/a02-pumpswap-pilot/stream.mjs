@@ -18,12 +18,12 @@ async function getTransaction(fetchImpl,id){
  return data?.result??null;
 }
 
-export function observePumpSwap({program,trackedPool,decodeLogs,decodeTransaction=null,hasScopedInstruction=null,onEvent=()=>{},
+export function observePumpSwap({program,trackedPool,newPoolsOnly=false,decodeLogs,decodeTransaction=null,hasScopedInstruction=null,onEvent=()=>{},
  durationMs=60_000,maxNotifications=6000,maxCpiReads=3,Socket=globalThis.WebSocket,fetchImpl=globalThis.fetch,clock=Date.now}={}){
- if(!address(program)||!address(trackedPool)||program===trackedPool||typeof decodeLogs!=="function"||
+ if(!address(program)||typeof newPoolsOnly!=="boolean"||(!newPoolsOnly&&(!address(trackedPool)||program===trackedPool))||typeof decodeLogs!=="function"||
   !bounded(durationMs,10,120_000)||!bounded(maxNotifications,1,12_000)||!bounded(maxCpiReads,0,3))throw Error("STREAM_CONFIG_INVALID");
  const started=clock(),stopwatch=performance.now();
- const requested=new Map([[11,{kind:"new_pools",address:program}],[12,{kind:"tracked_pool",address:trackedPool}]]);
+ const requested=new Map([[11,{kind:"new_pools",address:program}]]);if(!newPoolsOnly)requested.set(12,{kind:"tracked_pool",address:trackedPool});
  const active=new Map(),notices=new Set(),eventsSeen=new Set(),pending=new Set();
  const stats={notifications:0,successful:0,failed_transaction:0,duplicates:0,invalid:0,filtered:0,decoded_events:0,
   create_events:0,tracked_swaps:0,observer_callback_errors:0,cpi_reads:0,cpi_unavailable:0,cpi_failures:0};
@@ -101,7 +101,7 @@ export function observePumpSwap({program,trackedPool,decodeLogs,decodeTransactio
    let decoded=[];
    try{decoded=decodeLogs(notice);}catch{stats.invalid++;}
    const found=record(decoded,kind,notice,receipt,"SCOPED_PROGRAM_LOG");
-   const budget=kind==="new_pools"?(maxCpiReads>1?1:0):Math.max(0,maxCpiReads-(maxCpiReads>1?1:0));
+   const budget=kind==="new_pools"?(newPoolsOnly?maxCpiReads:(maxCpiReads>1?1:0)):Math.max(0,maxCpiReads-(maxCpiReads>1?1:0));
    if(!found&&decodeTransaction&&reads[kind]<budget&&(!hasScopedInstruction||hasScopedInstruction(value.logs,{includeSwaps:kind==="tracked_pool"}))){
     stats.cpi_reads++;
     reads[kind]++;

@@ -23,21 +23,21 @@ function fixture(workers=WORKERS){
  const supervisor=new Supervisor({root,workers,clock:()=>now,wallClock:()=>epoch+now,graceMs:1000,spawnImpl:(exe,args,opts)=>{const child=new FakeChild(100+calls.length);calls.push({exe,args,opts,child});return child;}});
  return {supervisor,calls,advance:n=>{now+=n;return supervisor.tick();}};
 }
-test("one start launches exactly five processes including continuous POLL coordinator",()=>{
- const f=fixture();let s=f.supervisor.tick();assert.equal(f.calls.length,5);assert.deepEqual(WORKERS.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-preview"]);assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
- assert.ok(f.calls.every(c=>c.opts.windowsHide&&c.opts.stdio.includes("ipc")&&c.opts.cwd===root));assert.equal(s.status,"DEGRADED");f.advance(5000);assert.equal(f.calls.length,5);
+test("one start launches exactly six processes including continuous POLL coordinator",()=>{
+ const f=fixture();let s=f.supervisor.tick();assert.equal(f.calls.length,6);assert.deepEqual(WORKERS.map(w=>w.id),["collector","engine","coordinator","dashboard","strategy-preview","pool-events"]);assert.deepEqual(f.calls[2].args.slice(1),["--run","--poll","--continuous"]);
+ assert.ok(f.calls.every(c=>c.opts.windowsHide&&c.opts.stdio.includes("ipc")&&c.opts.cwd===root));assert.equal(s.status,"DEGRADED");f.advance(5000);assert.equal(f.calls.length,6);
  f.calls.forEach(c=>c.child.beat());s=f.supervisor.snapshot();assert.equal(s.status,"RUNNING");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
 });
 test("crashed child restarts only after backoff, leaves other workers untouched",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.exit(7);assert.equal(f.supervisor.snapshot().workers[2].state,"BACKOFF");
- f.advance(4999);assert.equal(f.calls.length,5);f.advance(1);assert.equal(f.calls.length,6);assert.deepEqual(f.calls[5].args.slice(1),["--run","--poll","--continuous"]);f.calls[5].child.beat("WAITING");assert.equal(f.supervisor.snapshot().workers[2].restarts,1);
+ f.advance(4999);assert.equal(f.calls.length,6);f.advance(1);assert.equal(f.calls.length,7);assert.deepEqual(f.calls[6].args.slice(1),["--run","--poll","--continuous"]);f.calls[6].child.beat("WAITING");assert.equal(f.supervisor.snapshot().workers[2].restarts,1);
 });
 test("hang requests graceful shutdown, force kill after grace, never restarts until confirmed exit",()=>{
  const f=fixture([{id:"coordinator",script:"pilot.mjs",args:[],timeoutMs:100}]);f.supervisor.tick();const child=f.calls[0].child;child.beat("WAITING");f.advance(101);assert.equal(child.messages[0].type,"a02-shutdown");assert.equal(f.supervisor.snapshot().workers[0].state,"STOPPING");
  f.advance(999);assert.equal(child.kills.length,0);f.advance(1);assert.deepEqual(child.kills,["SIGKILL"]);f.advance(5000);assert.equal(f.calls.length,1);child.exit(null,"SIGKILL");f.advance(5000);assert.equal(f.calls.length,2);
 });
 test("manual stop never launches another worker",()=>{
- const f=fixture();f.supervisor.tick();f.supervisor.stop();assert.ok(f.calls.every(c=>c.child.messages.length===1));f.calls.forEach(c=>c.child.exit(0));f.advance(1000000);assert.equal(f.calls.length,5);assert.equal(f.supervisor.snapshot().status,"STOPPED");
+ const f=fixture();f.supervisor.tick();f.supervisor.stop();assert.ok(f.calls.every(c=>c.child.messages.length===1));f.calls.forEach(c=>c.child.exit(0));f.advance(1000000);assert.equal(f.calls.length,6);assert.equal(f.supervisor.snapshot().status,"STOPPED");
 });
 test("heartbeat error is degraded, never a successful market or BUY result",()=>{
  const f=fixture();f.supervisor.tick();f.calls.forEach(c=>c.child.beat());f.calls[2].child.beat("RETRY_CHECK","GITHUB_ERROR");const s=f.supervisor.snapshot();assert.equal(s.status,"DEGRADED");assert.equal(s.workers[2].reason,"GITHUB_ERROR");assert.equal(s.trade_status,"BLOCKED_RESEARCH_PILOT");
