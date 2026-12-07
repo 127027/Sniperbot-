@@ -24,12 +24,13 @@ function fixture(n){
  };return f;
 }
 function assertCompactMarketView(q,ready,latestAgeSeconds){
- const {open_asset_ids:_openAssetIds,...header}=q;
+ const {open_asset_ids:openAssetIds,...header}=q;
  assert.deepEqual(ready.point_columns,marketColumns);
  assert.equal(ready.candidate_count,q.candidates.length);
  assert.equal(Object.hasOwn(ready,"remaining_asset_ids"),false);
  assert.deepEqual(ready.request,{
   ...header,
+  ...(["dot-4","dot-5"].includes(q.dot_id)?{open_asset_ids:openAssetIds}:{}),
   candidates:q.candidates.map(c=>({
    ...c,
    source_series:c.source_series.map(series=>({
@@ -64,6 +65,20 @@ function largeMarketFixture(n){
   return {...template,asset_id:chain+":"+contractAddress,contract_address:contractAddress,pool_address:poolAddress,source_series:sourceSeries};
  });
  f.q.open_asset_ids=[f.q.candidates[0].asset_id];
+ if(n>=4){
+  f.q.local_risk={
+   schema_version:"a02.local-risk.v2",
+   source_kind:"LAPTOP_CHAIN_PROVIDER",
+   generated_at:n===4?f.q.created_at:t(-25),
+   items:f.q.candidates.map((candidate,index)=>({
+    asset_id:candidate.asset_id,provider:"helius-solana",
+    holder:index===0
+     ?{coverage:"COMPLETE",checked_at:t(-30),max_owner_pct:17.3,top10_owner_pct:52.75,reason:"RECONCILED_PROVIDER_SCAN"}
+     :{coverage:"UNAVAILABLE",checked_at:null,max_owner_pct:null,top10_owner_pct:null,reason:"CHECK_BUDGET_DEFERRED"},
+    mint_authority:index===0?"PRESENT_REPORTED":"UNKNOWN",freeze_authority:"UNKNOWN",sellability:"UNKNOWN",executable_quote:"UNKNOWN"
+   }))
+  };
+ }
  f.rebuild();
  return f;
 }
@@ -75,7 +90,8 @@ function replacePredecessorResults(f,index,results){
  f.rebuild();
 }
 for(const n of [2,3,4,5]){
- const prompt=(await readFile(new URL("../prompts/dot-"+n+"-poll-v2-p15.md",import.meta.url),"utf8")).replace(/\r\n/g,"\n");
+ const version=n===5?16:15;
+ const prompt=(await readFile(new URL(`../prompts/dot-${n}-poll-v2-p${version}.md`,import.meta.url),"utf8")).replace(/\r\n/g,"\n");
  function block(name){const start="<!-- P15_"+name+"_BEGIN -->\n",end="\n<!-- P15_"+name+"_END -->";const parts=prompt.split(start);assert.equal(parts.length,2);const raw=parts[1].split(end)[0];assert.ok(raw.startsWith("\x60\x60\x60js\n")&&raw.endsWith("\n\x60\x60\x60"));return raw.slice(6,-4);}
  const input=new AsyncFunction("tools","text","Date",block("INPUT"));
  const pred=new AsyncFunction("tools","text","p","index","cycleId","resultOffset","discoveryOffset",block("PREDECESSOR"));
@@ -96,8 +112,7 @@ for(const n of [2,3,4,5]){
   assert.equal(validateResearchJobV2(f.q).valid,true);
   const a=await runInput(f);
   assert.equal(a.status,"READY");
-  if(n<=3)assertCompactMarketView(f.q,a,20);
-  else assert.deepEqual(a.request,f.q);
+  assertCompactMarketView(f.q,a,20);
   assert.deepEqual(a.receipt,f.receipt);
   assert.equal(f.reads,4);
   for(let i=0;i<n-1;i++){
@@ -108,61 +123,70 @@ for(const n of [2,3,4,5]){
   }
   assert.equal(f.reads,4+n-1);
  });
- if(n<=3){
-  test(`P15.1 Dot ${n} reads all ten candidates and market rows of a large request at once`,async()=>{
-   const f=largeMarketFixture(n);
-   assert.deepEqual(validateResearchJobV2(f.q),{valid:true,errors:[]});
-   assert.ok(JSON.stringify(f.q).length>24000);
-   const ready=await runInput(f);
-   assert.equal(ready.status,"READY");
-   assert.equal(ready.candidate_count,10);
-   assert.deepEqual(ready.receipt,f.receipt);
-   assert.equal(ready.reads,4);
-   assert.equal(f.reads,4);
-   assert.equal(f.writes,0);
-   assert.ok(JSON.stringify(ready).length<24000);
-   assertCompactMarketView(f.q,ready,41);
-  });
-  test(`P15.1 Dot ${n} reads six small predecessor items in one pinned fetch per predecessor`,async()=>{
-   const f=fixture(n);
-   for(const [index,predecessor] of f.q.predecessors.entries()){
-    const results=Array.from({length:6},(_,i)=>({...item(index+1),asset_id:asset+(index+1)+i}));
-    replacePredecessorResults(f,index,results);
-    const page=await runPred(f,index);
-    assert.equal(page.status,"PREDECESSOR_PASS");
-    assert.equal(page.dot,predecessor.dot_id);
-    assert.equal(page.complete,true);
-    assert.equal(page.next_result_offset,results.length);
-    assert.deepEqual(page.results,results);
-    assert.equal(f.reads,index+1);
-   }
-   assert.equal(f.writes,0);
-  });
-  test(`P15.1 Dot ${n} continues an oversized predecessor by offset without losing rows`,async()=>{
-   const f=fixture(n),index=f.q.predecessors.length-1;
-   const results=Array.from({length:8},(_,i)=>({...item(index+1),asset_id:asset+i,thesis:"A detailed finding. ".repeat(155)}));
+ test(`P${version}.1 Dot ${n} reads all ten candidates and market rows of a large request at once`,async()=>{
+  const f=largeMarketFixture(n);
+  assert.deepEqual(validateResearchJobV2(f.q),{valid:true,errors:[]});
+  const originalLength=JSON.stringify(f.q).length;
+  assert.ok(originalLength>24000);
+  const ready=await runInput(f);
+  assert.equal(ready.status,"READY");
+  assert.equal(ready.candidate_count,10);
+  assert.deepEqual(ready.receipt,f.receipt);
+  assert.equal(ready.reads,4);
+  assert.equal(f.reads,4);
+  assert.equal(f.writes,0);
+  const readyLength=JSON.stringify(ready).length;
+  if(n<=3)assert.ok(readyLength<24000);
+  else assert.ok(readyLength<originalLength*0.75);
+  assertCompactMarketView(f.q,ready,41);
+ });
+ test(`P${version}.1 Dot ${n} reads six small predecessor items in one pinned fetch per predecessor`,async()=>{
+  const f=fixture(n);
+  for(const [index,predecessor] of f.q.predecessors.entries()){
+   const results=Array.from({length:6},(_,i)=>({...item(index+1),asset_id:asset+(index+1)+i}));
    replacePredecessorResults(f,index,results);
-   const first=await runPred(f,index);
-   assert.equal(first.status,"PREDECESSOR_PASS");
-   assert.equal(first.complete,false);
-   assert.ok(first.next_result_offset>3&&first.next_result_offset<results.length);
-   assert.equal(first.next_result_offset,first.results.length);
-   const firstPageBytes=first.results.reduce((size,result)=>size+Buffer.byteLength(JSON.stringify(result)),0);
-   assert.ok(firstPageBytes<=16000);
-   assert.ok(firstPageBytes+Buffer.byteLength(JSON.stringify(results[first.next_result_offset]))>16000);
-   const second=await runPred(f,index,first.next_result_offset,first.next_discovery_offset);
-   assert.equal(second.complete,true);
-   assert.equal(second.next_result_offset,results.length);
-   assert.deepEqual([...first.results,...second.results],results);
-   assert.equal(f.reads,2);
-   assert.equal(f.writes,0);
-  });
-  test(`P15.1 Dot ${n} diagnoses a missing GitHub writer without claiming a publication`,async()=>{
-   const f=fixture(n);
-   delete f.tools.mcp__GitHub__create_file;
-   await assert.rejects(runPublish(f),{message:"GITHUB_WRITE_TOOL_UNAVAILABLE"});
-   assert.equal(f.result,null);
-   assert.equal(f.writes,0);
+   const page=await runPred(f,index);
+   assert.equal(page.status,"PREDECESSOR_PASS");
+   assert.equal(page.dot,predecessor.dot_id);
+   assert.equal(page.complete,true);
+   assert.equal(page.next_result_offset,results.length);
+   assert.deepEqual(page.results,results);
+   assert.equal(f.reads,index+1);
+  }
+  assert.equal(f.writes,0);
+ });
+ test(`P${version}.1 Dot ${n} continues an oversized predecessor by offset without losing rows`,async()=>{
+  const f=fixture(n),index=f.q.predecessors.length-1;
+  const results=Array.from({length:8},(_,i)=>({...item(index+1),asset_id:asset+i,thesis:"A detailed finding. ".repeat(155)}));
+  replacePredecessorResults(f,index,results);
+  const first=await runPred(f,index);
+  assert.equal(first.status,"PREDECESSOR_PASS");
+  assert.equal(first.complete,false);
+  assert.ok(first.next_result_offset>3&&first.next_result_offset<results.length);
+  assert.equal(first.next_result_offset,first.results.length);
+  const firstPageChars=first.results.reduce((size,result)=>size+JSON.stringify(result).length,0);
+  assert.ok(firstPageChars<=16000);
+  assert.ok(firstPageChars+JSON.stringify(results[first.next_result_offset]).length>16000);
+  const second=await runPred(f,index,first.next_result_offset,first.next_discovery_offset);
+  assert.equal(second.complete,true);
+  assert.equal(second.next_result_offset,results.length);
+  assert.deepEqual([...first.results,...second.results],results);
+  assert.equal(f.reads,2);
+  assert.equal(f.writes,0);
+ });
+ test(`P${version}.1 Dot ${n} diagnoses a missing GitHub writer without claiming a publication`,async()=>{
+  const f=fixture(n);
+  delete f.tools.mcp__GitHub__create_file;
+  await assert.rejects(runPublish(f),{message:"GITHUB_WRITE_TOOL_UNAVAILABLE"});
+  assert.equal(f.result,null);
+  assert.equal(f.writes,0);
+ });
+ if(n===5){
+  test("P16.1 Dot 5 retains paper advisory rules and the read-only watchdog",()=>{
+   assert.match(prompt,/PAPER_SIGNAL=BUY/);
+   assert.match(prompt,/PAPER_SIGNAL=SELL/);
+   assert.match(prompt,/read-only Abnahme/);
+   assert.match(prompt,/DOT_REPORT_ACCESS_UNAVAILABLE/);
   });
  }
  test("P15 dot "+n+": altered predecessor reference/blob and current request fail closed",async()=>{const f=fixture(n);const p=f.q.predecessors[0],stored=f.prior.get(p.path);f.prior.set(p.path,{...stored,sha:"d".repeat(40)});await assert.rejects(runPred(f,0),/PREDECESSOR_BINDING_INVALID/);f.prior.set(p.path,stored);p.path="unbound/result.json";f.rebuild();await assert.rejects(runInput(f),/REQUEST_BINDING_INVALID/);p.path="coordination/v2/"+p.dot_id+"/"+p.run_id+"/result.json";f.rebuild();f.wrongHead=true;await assert.rejects(runInput(f),/CURRENT_REQUEST_CHANGED/);assert.equal(f.writes,0);});
