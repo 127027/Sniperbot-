@@ -55,6 +55,13 @@ while(!stop){
  try{
   const result=await collector.runOnce();
   console.log(JSON.stringify(result));
+  console.log(JSON.stringify({
+   process:"collector",event:"MARKET_CYCLE_SUMMARY",generated_at:result.generated_at,status:result.status,
+   snapshots_accepted:result.snapshots_accepted,publication_status:result.publication_status,
+   publication_commit:result.publication?.commitSha??null,
+   rebased_after_ref_conflict:result.publication?.rebased_after_ref_conflict===true,
+   error_code:result.last_error?.code??null,http_status:result.last_error?.http_status??null
+  }));
   beat(result.status??"PASS",result.last_error?.code??result.reason??null);
  }catch(error){
   beat("ERROR",error?.code??null);

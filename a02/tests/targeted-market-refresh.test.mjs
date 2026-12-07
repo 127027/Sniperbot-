@@ -2,16 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {TargetedMarketRefresh} from "../src/adapters/targeted-market-refresh.mjs";
 const target={asset_id:"solana:mainnet-beta:MintA",chain_id:"solana:mainnet-beta",contract_address:"MintA",pool_address:"PoolA"};
-const dex={chainId:"solana",baseToken:{address:"MintA"},pairAddress:"PoolA",priceUsd:"0.001",liquidity:{usd:12000},volume:{m5:500,h1:3000},txns:{m5:{buys:15,sells:4}}};
-const gecko={data:[{id:"solana_PoolA",attributes:{address:"PoolA",base_token_price_usd:"0.0011",reserve_in_usd:"11000",volume_usd:{m5:"510"},transactions:{m5:{buys:16,sells:5,buyers:10,sellers:4}}},relationships:{network:{data:{id:"solana"}},base_token:{data:{id:"solana_MintA"}}}}],included:[{id:"solana_MintA",attributes:{address:"MintA"}}]};
+const dex={chainId:"solana",baseToken:{address:"MintA"},pairAddress:"PoolA",dexId:"Raydium",priceUsd:"0.001",liquidity:{usd:12000},volume:{m5:500,h1:3000},txns:{m5:{buys:15,sells:4}}};
+const gecko={data:[{id:"solana_PoolA",attributes:{address:"PoolA",base_token_price_usd:"0.0011",reserve_in_usd:"11000",volume_usd:{m5:"510"},transactions:{m5:{buys:16,sells:5,buyers:10,sellers:4}}},relationships:{network:{data:{id:"solana"}},base_token:{data:{id:"solana_MintA"}},dex:{data:{id:"raydium_clmm",type:"dex"}}}}],included:[{id:"solana_MintA",attributes:{address:"MintA"}}]};
 const response=(data,status=200)=>({ok:status===200,status,headers:{get:()=>null},json:async()=>structuredClone(data)});
 const clock=()=>new Date("2026-12-01T12:00:00.000Z");
 test("both providers bind exact chain asset and pool with original data and shared quota buckets",async()=>{
  const requests=[],quota=[];
- const r=await new TargetedMarketRefresh({clock,rateLimiter:{async acquire(id,n){quota.push([id,n]);return {source_id:id};}},fetchImpl:async url=>{requests.push(url);return url.includes("dexscreener")?response([{...dex,pairAddress:"OtherPool"},dex]):response(gecko);}}).refresh([target]);
+ const r=await new TargetedMarketRefresh({clock,rateLimiter:{async acquire(id,n){quota.push([id,n]);return {source_id:id};}},fetchImpl:async url=>{requests.push(url);return url.includes("dexscreener")?response([{...dex,pairAddress:"OtherPool",dexId:"orca"},dex]):response(gecko);}}).refresh([target]);
  assert.equal(r.status,"SUCCESS");assert.equal(r.counts.fresh_quotes,2);assert.equal(r.candidates[0].source_independence,"UNVERIFIED");assert.equal(r.no_trade,true);assert.equal(requests.length,2);
  assert.deepEqual(quota.sort(),[["dexscreener:tokens",250],["geckoterminal:public",8]]);
  const [a,b]=r.candidates[0].attempts;assert.equal(a.observation.pool_address,"PoolA");assert.equal(a.observation.unique_buyers_5m,undefined);assert.equal(b.observation.unique_buyers_5m,10);assert.equal(a.observation.transactions_5m,19);
+ assert.equal(a.observation.dex_id,"raydium");assert.equal(b.observation.dex_id,"raydium_clmm");
+});
+test("absent or malformed venue labels do not discard otherwise valid exact prices",async()=>{
+ const g=structuredClone(gecko);g.data[0].relationships.dex={data:{id:"solana",type:"network"}};
+ for(const dexId of [undefined,"unknown","https://example.test/venue","raydium\n","R".repeat(65)]){
+  const r=await new TargetedMarketRefresh({clock,fetchImpl:async url=>url.includes("dexscreener")?response([{...dex,dexId}]):response(g)}).refresh([target]);
+  assert.equal(r.status,"SUCCESS");
+  for(const a of r.candidates[0].attempts)assert.equal(Object.hasOwn(a.observation,"dex_id"),false);
+ }
 });
 test("wrong pool or wrong token never accepted and other source remains usable",async()=>{
  const r=await new TargetedMarketRefresh({clock,fetchImpl:async url=>url.includes("dexscreener")?response([{...dex,pairAddress:"PoolB"}]):response(gecko)}).refresh([target]);

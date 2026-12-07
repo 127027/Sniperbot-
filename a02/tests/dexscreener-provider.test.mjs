@@ -11,7 +11,7 @@ test("DexScreener maps profile tokens to real market fields without inventing un
     calls.push(String(url));
     if(String(url).includes("/token-profiles/latest/v1"))return jsonResponse([{chainId:"solana",tokenAddress:"MintA"}]);
     if(String(url).includes("/tokens/v1/solana/"))return jsonResponse([{
-      chainId:"solana",pairAddress:"PoolA",url:"https://dexscreener.com/solana/poola",
+      chainId:"solana",pairAddress:"PoolA",dexId:"PumpSwap",url:"https://dexscreener.com/solana/poola",
       baseToken:{address:"MintA"},quoteToken:{address:"USDC"},priceUsd:"0.25",
       txns:{m5:{buys:12,sells:4}},volume:{m5:1200,h1:9000},liquidity:{usd:50000},marketCap:250000
     }]);
@@ -23,6 +23,7 @@ test("DexScreener maps profile tokens to real market fields without inventing un
   assert.equal(snapshots.length,1);
   assert.equal(snapshots[0].chain_id,"solana:mainnet-beta");
   assert.equal(snapshots[0].contract_address,"MintA");
+  assert.equal(snapshots[0].dex_id,"pumpswap");
   assert.equal(snapshots[0].price_usd,0.25);
   assert.equal(snapshots[0].buys_5m,12);
   assert.equal(snapshots[0].sells_5m,4);

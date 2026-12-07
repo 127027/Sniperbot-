@@ -74,6 +74,15 @@ export class HeliusSolanaAdapter{
     if(!this.apiKey)return{token_info:"NOT_CONFIGURED",holders:"NOT_CONFIGURED"};
     return{...this.capabilities};
   }
+  // Explicit null authority proof; absent DAS fields are not revocation.
+  async getClassicMintProof(mint){
+    if(!this.apiKey)return {status:"NOT_CONFIGURED"};
+    await this.#ensureTokenCheck(mint);
+    const {result,received_at}=await this.#rpc("getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]);
+    const v=result?.value,p=v?.data?.parsed,i=p?.info;
+    if(v?.owner!=="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"||p?.type!=="mint"||i?.isInitialized!==true||typeof i.supply!=="string"||!/^\d+$/.test(i.supply)||BigInt(i.supply)<=0n||!Number.isInteger(i.decimals)||i.decimals<0||i.decimals>18||!Object.hasOwn(i,"mintAuthority")||!Object.hasOwn(i,"freezeAuthority")||!Number.isSafeInteger(result.context?.slot))return {status:"UNVERIFIED_CLASSIC_SPL"};
+    return {status:"VERIFIED_CLASSIC_SPL",owner:v.owner,supply_raw:i.supply,decimals:i.decimals,mint_authority:i.mintAuthority,freeze_authority:i.freezeAuthority,slot:result.context.slot,checked_at:received_at};
+  }
   async getTokenInfo(mint){
     if(!this.apiKey)return{status:"NOT_CONFIGURED",reason:"R32_HELIUS_API_KEY_MISSING"};
     await this.#ensureTokenCheck(mint);

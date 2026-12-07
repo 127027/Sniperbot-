@@ -1,6 +1,7 @@
 import {requestJson,asNumber,asInteger} from "./provider-http.mjs";
 import {mapDexScreenerChain} from "./chain-mapping.mjs";
 import {selectTracking} from "./tracking.mjs";
+import {normalizeDexId} from "./pool-venue.mjs";
 
 const BASE="https://api.dexscreener.com";
 function isoNow(clock){const d=clock() instanceof Date?clock():new Date(clock());if(!Number.isFinite(d.getTime()))throw new TypeError("PROVIDER_CLOCK_INVALID");return d.toISOString();}
@@ -67,10 +68,12 @@ export class DexScreenerProvider{
           if(price===null||price<=0){report.missing_price_count++;continue;}
           const tx=pair.txns?.m5??{},vol=pair.volume??{};
           const buys=asInteger(tx.buys),sells=asInteger(tx.sells);
+          const dexId=typeof pair.pairAddress==="string"&&pair.pairAddress.trim()?normalizeDexId(pair.dexId):undefined;
           const snapshot={
             chain_id:profile.chainId,contract_address:profile.address,observed_at:response.requested_at,received_at:response.received_at,
             source_id:this.providerId,price_usd:price,
             ...(typeof pair.pairAddress==="string"?{pool_address:pair.pairAddress}:{}),
+            ...(dexId?{dex_id:dexId}:{}),
             ...(typeof pair.url==="string"?{source_url:pair.url}:{}),
             ...(asNumber(pair.liquidity?.usd)!==null?{liquidity_usd:asNumber(pair.liquidity.usd)}:{}),
             ...(asNumber(vol.m5)!==null?{volume_5m_usd:asNumber(vol.m5)}:{}),

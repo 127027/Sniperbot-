@@ -4,6 +4,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {mkdir,readFile,writeFile,rename,unlink} from "node:fs/promises";
 import path from "node:path";
 export const CATALOG_PATH="catalog/candidates.json";
+export const CATALOG_SHARDS_DIRECTORY="shards-v1";
 export const FORMAT="a02.catalog.sharded.v1";
 export const MAX_PART_BYTES=1024*1024;
 const SHA=/^[0-9a-f]{40}$/;
@@ -13,7 +14,7 @@ const bucket=id=>createHash("sha256").update(id,"utf8").digest("hex");
 const compact=x=>JSON.stringify(x)+"\n";
 const fail=code=>{throw Error(code);};
 const sorted=rows=>[...rows].sort((a,b)=>a.asset_id.localeCompare(b.asset_id));
-const partPath=prefix=>"catalog/shards-v1/"+prefix+".json";
+const partPath=prefix=>"catalog/"+CATALOG_SHARDS_DIRECTORY+"/"+prefix+".json";
 function validCatalog(c,{legacy=false}={}){
  if(c?.schema_version!=="1.0.0"||c.mode!=="PAPER_ONLY"||!Array.isArray(c.candidates)||(!legacy&&!Number.isFinite(Date.parse(c.generated_at))))fail("CATALOG_INVALID");
  const ids=new Set();

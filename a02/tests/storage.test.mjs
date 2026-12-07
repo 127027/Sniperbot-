@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,readdir,rename,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {readJson,writeJsonAtomic,appendJsonl,readJsonl,ShardedIndex,DiscoveryJournal,MarketHistoryStore} from "../src/storage/index.mjs";
@@ -11,6 +11,39 @@ test("atomic JSON and JSONL stores round-trip",async()=>{
  const dir=await temp();try{
   const f=path.join(dir,"state","x.json");await writeJsonAtomic(f,{ok:true});assert.deepEqual(await readJson(f),{ok:true});
   const l=path.join(dir,"events.jsonl");await appendJsonl(l,{n:1});await appendJsonl(l,{n:2});assert.deepEqual(await readJsonl(l),[{n:1},{n:2}]);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("Windows retries temporary sharing errors without exposing partial JSON",async()=>{
+ const dir=await temp();try{
+  const file=path.join(dir,"state.json");await writeJsonAtomic(file,{revision:1});
+  let attempts=0;
+  await writeJsonAtomic(file,{revision:2},{platform:"win32",async renameFile(from,to){
+   attempts++;
+   assert.equal(to,file);
+   assert.deepEqual(await readJson(file),{revision:1});
+   if(attempts<3)throw Object.assign(Error("fixture sharing conflict"),{code:attempts===1?"EPERM":"EBUSY"});
+   await rename(from,to);
+  }});
+  assert.equal(attempts,3);
+  assert.deepEqual(await readJson(file),{revision:2});
+  assert.deepEqual(await readdir(dir),["state.json"]);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("persistent Windows replacement failure is bounded and keeps the previous file",async()=>{
+ const dir=await temp();try{
+  const file=path.join(dir,"state.json");await writeJsonAtomic(file,{revision:1});
+  let attempts=0;
+  const denied=Object.assign(Error("fixture sharing conflict"),{code:"EPERM"});
+  const renameFile=async()=>{attempts++;throw denied;};
+  await assert.rejects(writeJsonAtomic(file,{revision:2},{platform:"win32",renameFile}),denied);
+  assert.equal(attempts,6);
+  await assert.rejects(writeJsonAtomic(file,{revision:3},{platform:"linux",renameFile}),denied);
+  await assert.rejects(writeJsonAtomic(path.join(dir,"missing.json"),{revision:4},{platform:"win32",renameFile}),denied);
+  assert.equal(attempts,8);
+  assert.deepEqual(await readJson(file),{revision:1});
+  assert.deepEqual(await readdir(dir),["state.json"]);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 

@@ -4,7 +4,11 @@ import path from "node:path";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {GitHubDataTransport} from "../adapters/github-data-transport.mjs";
-import {DashboardService} from "./dashboard.mjs";
+import {DashboardService,readPaperStrategyStatus} from "./dashboard.mjs";
+import {readStrategyPreview} from "./strategy-preview.mjs";
+import {readPoolEventStatus} from "./pool-event-inbox.mjs";
+import {readParallelStatus} from "./parallel-research-runtime.mjs";
+import {readMarketCoverage} from "./market-coverage.mjs";
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(here,"../..");
@@ -17,6 +21,7 @@ const service=new DashboardService({
 });
 let stateInFlight=null;
 const dataDir=path.resolve(process.cwd(),config.runtime?.data_directory??".a02-data");
+const researchProtocol=config.runtime?.research_protocol??"V2";
 const server=http.createServer(async(req,res)=>{
  res.setHeader("X-Content-Type-Options","nosniff");
  res.setHeader("Cache-Control","no-store");
@@ -24,6 +29,19 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==="/"||req.url==="/index.html"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end(html);return;}
  if(req.url==="/api/supervisor"){
   let body;try{body=JSON.parse(await readFile(path.join(dataDir,"status","supervisor.json"),"utf8"));const age=Date.now()-Date.parse(body.generated_at);if(body.schema_version!=="a02.supervisor.v1"||body.mode!=="PAPER_ONLY"||!Number.isFinite(age)||age<0||age>30000)body={status:"STALE",workers:[]};}catch{body={status:"UNAVAILABLE",workers:[]};}
+  res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
+ }
+ if(req.url==="/api/strategy"){
+  const paper=config.runtime?.integration_stage==="PAPER_LOCAL";
+  const [strategy,poolEvents,parallel,paperState,{research,coordinator_progress},marketCoverage]=await Promise.all([
+   paper?readPaperStrategyStatus(dataDir):readStrategyPreview(dataDir),
+   readPoolEventStatus(dataDir),
+   readParallelStatus(dataDir,researchProtocol),
+   service.getLocalPaperState(),
+   service.getLocalResearchState(),
+   readMarketCoverage(dataDir),
+  ]);
+  const body={...strategy,...paperState,research,coordinator_progress,research_protocol:researchProtocol,strategy_mode:paper?"PAPER_LOCAL":"SHADOW_ONLY",pool_events:poolEvents,parallel_research:parallel,market_coverage:marketCoverage};
   res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
  }
  if(req.url==="/api/diag"||req.url==="/api/state"){

@@ -80,16 +80,18 @@ function localRiskOK(q){
  }
  return true;
 }
-export function validateResearchJobV2(q){
+export function validateResearchJobV2(q){return validateJob(q,false);}
+export function validateResearchJobV3(q){return validateJob(q,true);}
+function validateJob(q,parallel){
  if(!obj(q)||Object.hasOwn(q,"dispatch_mode")&&q.dispatch_mode!=="POLL")return report(["REQUEST_FIELDS_INVALID"]);
  const allowed=q.dispatch_mode==="POLL"?[...reqKeys,"dispatch_mode"]:reqKeys;
  if(!keys(q,allowed)&&!(keys(q,[...allowed,"local_risk"])&&localRiskOK(q)))return report(["REQUEST_FIELDS_INVALID"]);
  const e=[],ix=roleIndex(q.dot_id);
- check(e,q.schema_version==="a02.research.job.v2"&&noTrade(q)&&ix>=0&&id(q.run_id)&&id(q.cycle_id),"REQUEST_BASE_INVALID");
+ check(e,q.schema_version===(parallel?"a02.research.job.v3":"a02.research.job.v2")&&(!parallel||q.dispatch_mode==="POLL")&&noTrade(q)&&ix>=0&&id(q.run_id)&&id(q.cycle_id),"REQUEST_BASE_INVALID");
  check(e,time(q.created_at)&&time(q.expires_at)&&at(q.expires_at)>at(q.created_at)&&at(q.expires_at)-at(q.created_at)<=(q.dispatch_mode==="POLL"?5400000:900000),"REQUEST_TIME_INVALID");
  check(e,keys(q.catalog,["commit","blob","total_candidates"])&&sha(q.catalog.commit)&&sha(q.catalog.blob)&&count(q.catalog.total_candidates),"CATALOG_INVALID");
  check(e,Array.isArray(q.open_asset_ids)&&q.open_asset_ids.length<=1000&&q.open_asset_ids.every(str)&&new Set(q.open_asset_ids).size===q.open_asset_ids.length,"HOLDINGS_INVALID");
- if(!Array.isArray(q.predecessors)||q.predecessors.length!==ix||q.predecessors.some((r,i)=>!refOK(r)||r.dot_id!==ROLES[i]||r.run_id===q.run_id)||new Set(q.predecessors.map(r=>r?.run_id)).size!==q.predecessors.length)e.push("PREDECESSOR_CHAIN_INVALID");
+ if(!Array.isArray(q.predecessors)||q.predecessors.length!==(parallel?0:ix)||q.predecessors.some((r,i)=>!refOK(r)||r.dot_id!==ROLES[i]||r.run_id===q.run_id)||new Set(q.predecessors.map(r=>r?.run_id)).size!==q.predecessors.length)e.push("PREDECESSOR_CHAIN_INVALID");
  if(!Array.isArray(q.candidates)||q.candidates.length>12||(!q.candidates.length&&ix===0))return report([...e,"CANDIDATE_COUNT_INVALID"]);
  const seen=new Set();
  for(const c of q.candidates){
@@ -117,11 +119,13 @@ function riskOK(r){
  return keys(r,["holder_coverage","sellability","contract_rights","executable_quote"])&&Object.values(r).every(v=>["UNKNOWN","ADVERSE","REVIEW_REQUIRED"].includes(v));
 }
 const resKeys=["schema_version","mode","purpose","no_trade","dot_id","run_id","cycle_id","input_commit","input_blob","source_comment_id","generated_at","run_status","results","discoveries","self_report"];
-export function validateResearchResultV2(q,r,receipt,now=Date.now(),{requireCanonicalDiscovery=false}={}){
- const v=validateResearchJobV2(q);if(!v.valid)return v;
+export function validateResearchResultV2(q,r,receipt,now=Date.now(),options={}){return validateResult(q,r,receipt,now,options,false);}
+export function validateResearchResultV3(q,r,receipt,now=Date.now()){return validateResult(q,r,receipt,now,{requireCanonicalDiscovery:true},true);}
+function validateResult(q,r,receipt,now,{requireCanonicalDiscovery=false},parallel){
+ const v=validateJob(q,parallel);if(!v.valid)return v;
  if(!keys(r,resKeys))return report(["RESULT_FIELDS_INVALID"]);
  const e=[];
- check(e,r.schema_version==="a02.research.result.v2"&&noTrade(r)&&r.dot_id===q.dot_id&&r.run_id===q.run_id&&r.cycle_id===q.cycle_id,"RESULT_BINDING_INVALID");
+ check(e,r.schema_version===(parallel?"a02.research.result.v3":"a02.research.result.v2")&&noTrade(r)&&r.dot_id===q.dot_id&&r.run_id===q.run_id&&r.cycle_id===q.cycle_id,"RESULT_BINDING_INVALID");
  check(e,receipt&&sha(receipt.input_commit)&&sha(receipt.input_blob)&&count(receipt.source_comment_id)&&receipt.source_comment_id>0&&r.input_commit===receipt.input_commit&&r.input_blob===receipt.input_blob&&r.source_comment_id===receipt.source_comment_id,"INPUT_RECEIPT_INVALID");
  check(e,time(r.generated_at)&&Number.isFinite(now)&&at(r.generated_at)>=at(q.created_at)&&at(r.generated_at)<=at(q.expires_at)&&at(r.generated_at)<=now&&now<=at(q.expires_at),"RESULT_TIME_INVALID");
  check(e,["SUCCESS","PARTIAL","FAILED"].includes(r.run_status),"RUN_STATUS_INVALID");

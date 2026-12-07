@@ -48,17 +48,31 @@ details summary{cursor:pointer;color:#aabed2}a{color:#9bcaff}
  <div class="toolbar"><span id="updated" class="muted">Noch nicht geladen</span><button id="refresh">Aktualisieren</button></div>
 </header>
 <section class="card"><h2>24/7 Systemüberwachung</h2><div id="supervisorStatus" class="value">–</div><div id="supervisorData" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Prozess</th><th>Zustand</th><th>Phase / Fehler</th><th>PID</th><th>Letzter Fortschritt (s)</th><th>Neustarts</th><th>Wiederanlauf (s)</th></tr></thead><tbody id="supervisorRows"></tbody></table></div><div class="sub">Lokale Prozessüberwachung; keine direkte ChatGPT-Live-Verbindung. PAPER_ONLY.</div></section>
-<section class="hero"><h2>Research Control · V2</h2><div id="researchMeta" class="sub">Noch kein lokaler V2-Zustand geladen.</div>
+<section class="hero" id="researchControl"><h2 id="researchHeading">Research Control · V2</h2><div id="researchMeta" class="sub">Noch kein lokaler V2-Zustand geladen.</div>
+<div id="researchProgress" class="sub"></div>
 <div class="steps" id="researchSteps"></div><div id="researchReason" class="warning"></div>
 <div class="sub">Forschungsmodus: keine Kauf- oder Verkaufsfreigabe. Angezeigte Resultate stammen aus lokal gespeicherten Empfangsbestätigungen, nicht aus einer direkten Live-Verbindung zu den ChatGPT-Aufgaben.</div></section>
+<section class="card" id="marketCoverage">
+ <h2>Marktabdeckung und Datenalter</h2>
+ <div class="sub" id="coverageMeta">Warte auf die erste lokale Messung.</div>
+ <details><summary>Katalogbestand nach Blockchain</summary>
+  <div class="table-wrap"><table><thead><tr><th>Blockchain</th><th>Bekannte Assets</th><th>Kurs ≤ 90 s</th><th title="Enthält auch Kurse bis 90 Sekunden">Kurs ≤ 5 min</th><th>Kurs älter</th><th>Ohne Pool</th><th>Zeit fehlt/ungültig</th></tr></thead><tbody id="coverageChains"></tbody></table></div>
+ </details>
+ <details><summary>Kursmessungen nach Provider, Blockchain und DEX</summary>
+  <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Blockchain</th><th>DEX laut Quelle</th><th>Messungen</th><th>Pools</th><th>Datenalter p95</th></tr></thead><tbody id="coverageVenues"></tbody></table></div>
+ </details>
+ <details><summary>Bestandsabfragen nach Provider</summary>
+  <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Versucht</th><th>Mit Kurstreffer</th><th>Ohne Treffer</th><th>Zurückgestellt</th></tr></thead><tbody id="coverageTracking"></tbody></table></div>
+ </details>
+</section>
 <div class="grid">
  <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div><div id="collectorError" class="sub"></div></div>
- <div class="card"><div class="muted">Paper Engine</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div><div id="engineError" class="sub"></div></div>
+ <div class="card"><div class="muted">Legacy-Engine / Transport</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div><div id="engineError" class="sub"></div></div>
  <div class="card"><div class="muted">Kandidaten</div><div id="candidateCount" class="value">–</div><div id="catalogStatus" class="sub">Katalog: –</div></div>
  <div class="card"><div class="muted">Datenbranch</div><div id="branchHead" class="value">–</div><div id="codeVersion" class="sub">Codeversion: –</div></div>
 </div>
-<section class="card"><h2>Paper-Entscheidung · V2</h2><div id="paperDecision" class="value">–</div><div id="paperDecisionReason" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Research-Rang</th><th>Asset</th><th>Entscheidungsstatus</th><th>Gründe</th></tr></thead><tbody id="paperDecisionRows"></tbody></table></div></section>
-<section class="card"><h2>Portfolio – PAPER_ONLY</h2><div class="grid"><div><small>Geplantes Testbudget</small><div class="value">500 €</div><small>Noch nicht im Ledger eingerichtet</small></div><div><small>Geplanter Einsatz je Coin</small><div class="value">50 €</div><small>Keine Orders freigegeben</small></div><div><small>Verfügbares Kapital / PnL</small><div class="value">–</div><small>Ledger noch nicht implementiert</small></div></div><div id="portfolioMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Menge</th><th>Einstieg USD</th><th>Status</th></tr></thead><tbody id="portfolioRows"></tbody></table></div></section>
+<section class="card"><h2 id="strategyHeading">Lokale Paper-Strategie</h2><div id="strategyPreviewMeta" class="sub">Noch kein lokaler Strategiescan.</div><div class="table-wrap"><table><thead><tr><th>Rang</th><th>Mint</th><th>Pool</th><th>Score</th><th>Entscheidung</th><th>Fehlende Belege</th></tr></thead><tbody id="strategyPreviewRows"></tbody></table></div><div id="strategyPreviewGaps" class="sub">–</div><div id="strategyChecks" class="sub">–</div><h3>Parallele Dot-Recherche · V3</h3><div id="parallelMeta" class="sub">Noch kein V3-Status geladen.</div><div id="parallelScope" class="sub"></div><div class="table-wrap"><table><thead><tr><th>Dot</th><th>Phase</th><th>Grund</th><th>Ergebnisstatus</th><th>Frisch</th></tr></thead><tbody id="parallelRoles"></tbody></table></div><div class="table-wrap"><table><thead><tr><th>Asset</th><th>Pool</th><th>Frische Befunde</th><th>Research-Status</th></tr></thead><tbody id="parallelAssets"></tbody></table></div><h3>PumpSwap · Pool-Erkennung</h3><div id="poolEventsMeta" class="sub">Noch kein Beobachtungsstatus.</div><div class="table-wrap"><table><thead><tr><th>Mint</th><th>Pool</th><th>Empfangen UTC</th><th>Belegart</th></tr></thead><tbody id="poolEventRows"></tbody></table></div></section><section class="card"><h2 id="paperResearchHeading">KI-Research und Paper-Signale · V2</h2><div id="paperDecision" class="value">–</div><div id="paperDecisionReason" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Research-Rang</th><th>Asset</th><th>Entscheidungsstatus</th><th>Gründe</th></tr></thead><tbody id="paperDecisionRows"></tbody></table></div><h3>Explizite KI-Signale – bedingte Paper-Empfehlungen</h3><div id="paperSignalMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>KI-Signal</th><th>Asset</th><th>Gültig bis UTC</th><th>Paper-Ergebnis</th><th>Gründe</th></tr></thead><tbody id="paperSignalRows"></tbody></table></div></section>
+<section class="card"><h2>Lokales Paper-Portfolio – kein Echtgeld</h2><div id="localPaperStatus" class="sub">–</div><div class="grid"><div><small>Verfügbares Testkapital</small><div class="value" id="paperCash">–</div><small>Start 500 € · 50 € je Position</small></div><div><small>Realisierter Paper-PnL</small><div class="value" id="paperPnl">–</div><small>Unrealisierter PnL: nicht bewertet</small></div><div><small>Offene Paper-Positionen</small><div class="value" id="paperOpen">–</div><small id="paperCounts">–</small></div></div><div class="sub">Modell: Mindest-Quote, täglicher FX-Referenzkurs, USDC/USD-Parität, modellierte Gebühren. Kein tatsächlicher Fill oder Nachweis realer Verkaufbarkeit.</div><h3>Offene Positionen</h3><div class="table-wrap"><table><thead><tr><th>Asset</th><th>Menge (Raw Units)</th><th>Einsatz EUR</th><th>Eröffnet UTC</th></tr></thead><tbody id="localPaperPositions"></tbody></table></div><h3>Simulierte Käufe / Verkäufe</h3><div class="table-wrap"><table><thead><tr><th>Aktion</th><th>Asset</th><th>Zeit UTC</th><th>Cash EUR</th><th>Realisierter PnL EUR</th></tr></thead><tbody id="localPaperEvents"></tbody></table></div><h3>Prüfprotokoll der KI-Signale</h3><div class="table-wrap"><table><thead><tr><th>Aktion</th><th>Asset</th><th>Status</th><th>Grund</th><th>UTC</th></tr></thead><tbody id="localPaperAttempts"></tbody></table></div><h3>Letzte abgeschlossene Zyklen</h3><div class="table-wrap"><table><thead><tr><th>UTC</th><th>Status</th><th>Signale</th><th>BUY</th><th>SELL</th><th>Blockiert</th></tr></thead><tbody id="localPaperCycles"></tbody></table></div><h3>Stündlicher Nachtbericht (UTC)</h3><div class="sub">Lokaler Status je Stunde, Käufe und Verkäufe der vorherigen Stunde. Fehlende Stunden werden nicht nachträglich erfunden.</div><div class="table-wrap"><table><thead><tr><th>Stunde</th><th>Status</th><th>Dot</th><th>Zyklus</th><th>BUY</th><th>SELL</th><th>Blockiert</th><th>Grund</th></tr></thead><tbody id="paperHourlyRows"></tbody></table></div><h3>Separater GitHub-Bestand (Legacy)</h3><div id="portfolioMeta" class="sub">–</div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Menge</th><th>Einstieg USD</th><th>Status</th></tr></thead><tbody id="portfolioRows"></tbody></table></div></section>
 <section class="card"><h2>Provider / Datenabdeckung</h2><div id="providerMeta" class="sub">Noch keine Provider-Läufe.</div><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th><th>Empfangen</th><th>Akzeptiert</th><th>Discovery-Scope</th><th>Quota / Rest</th><th>Fehlende Felder</th><th>Probleme</th></tr></thead><tbody id="providerRows"></tbody></table></div></section>
 <section class="card"><h2>Kandidaten</h2><div class="toolbar"><input id="candidateSearch" type="search" placeholder="Chain oder Contract suchen" aria-label="Kandidaten suchen"><select id="candidateSort" aria-label="Sortierung"><option value="fresh">Neueste Messung</option><option value="liquidity">Liquidität absteigend</option></select><span id="candidateSummary" class="sub"></span></div><div class="table-wrap"><table><thead><tr><th>Chain</th><th>Contract</th><th>Preis USD</th><th>Liquidität USD</th><th>Buys 5m</th><th>Sells 5m</th><th>Unique Buyers</th><th>Unique Sellers</th><th>Messpunkte</th><th>Identität</th><th>Chain-Gesundheit</th><th>Holder-Fähigkeit</th></tr></thead><tbody id="candidateRows"></tbody></table></div></section>
 <section class="card"><h2>Lokale Chancenanalyse</h2><div id="opportunityMeta" class="sub">–</div><details><summary>Historischer V1-Pilot (nicht aktiv)</summary><div id="pilotMeta" class="sub">–</div></details></section>
@@ -87,16 +101,25 @@ function renderFeeds(items){
  for(const item of all){const tr=document.createElement("tr");cell(tr,item.dot_id);const td=document.createElement("td");td.append(statusTag(item.status));tr.append(td);for(const key of ["run_id","cycle_id","generated_at","expires_at"])cell(tr,item[key]);body.append(tr);}
 }
 const roleNames=["Markt","Discovery","Ereignisse","Risiko","Kontrolle"];
-const labels={ACCEPTED:"Angenommen",WAITING:"Auf Ergebnis warten",PREPARED:"Auftrag vorbereitet",REQUEST_READY:"Auftrag gespeichert",POST_INTENT:"Start noch unbestätigt",RESULT_READY:"Ergebnis geprüft",ROLE_NOT_CONNECTED:"Nicht verbunden",NOT_REACHED:"Noch nicht erreicht",COMPLETE:"Zyklus abgeschlossen",EXPIRED:"Abgelaufen",FAILED:"Fehlgeschlagen",REJECTED:"Abgelehnt",PARTIAL:"Teilresultat",SUCCESS:"Erfolgreich",NOT_STARTED:"Noch nicht gestartet",INVALID:"Ungültig"};
+const labels={ACCEPTED:"Angenommen",WAITING:"Auf Ergebnis warten",PREPARED:"Auftrag vorbereitet",REQUEST_READY:"Auftrag gespeichert",POST_INTENT:"Start noch unbestätigt",RESULT_READY:"Ergebnis geprüft",ROLE_NOT_CONNECTED:"Nicht verbunden",NOT_REACHED:"Noch nicht erreicht",COMPLETE:"Zyklus abgeschlossen",EXPIRED:"Abgelaufen",FAILED:"Fehlgeschlagen",REJECTED:"Abgelehnt",PARTIAL:"Teilresultat",SUCCESS:"Erfolgreich",NOT_STARTED:"Noch nicht gestartet",INVALID:"Ungültig",UNAVAILABLE:"Nicht abrufbar",STALE:"Veraltet"};
 function label(s){return labels[s]??s??"Unbekannt";}
-function renderResearch(r){
- text("researchMeta","Transport: "+(r?.dispatch_mode??"–")+" · "+label(r?.expired?"EXPIRED":r?.status)+" · Zyklus: "+(r?.cycle_id??"–")+" · Kandidaten im Auftrag: "+(r?.candidate_count??"–")+" · Zurückgestellt: "+(r?.deferred_count??"–")+" · Stand: "+(r?.updated_at??"–"));
- text("researchReason",r?.expired?"Auftrag abgelaufen. Kein aktiver Lauf nachgewiesen.":r?.reason??"");
+const researchTime=new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+let researchProtocol;
+function renderResearch(r,progress){
+ const archive=researchProtocol==="V3";
+ const format=value=>Number.isFinite(Date.parse(value))?researchTime.format(Date.parse(value)):"–";
+ text("researchHeading",archive?"Research Control · V2-Archiv (inaktiv)":"Research Control · V2");
+ text("paperResearchHeading",archive?"KI-Research und Paper-Signale · V2-Archiv (inaktiv)":"KI-Research und Paper-Signale · V2");
+ const detail=r?"Transport: "+(r.dispatch_mode??"–")+" · "+label(r.expired?"EXPIRED":r.status)+" · Zyklus: "+(r.cycle_id??"–")+" · Kandidaten im Auftrag: "+(r.candidate_count??"–")+" · Zurückgestellt: "+(r.deferred_count??"–")+" · Letzte Auftragsänderung: "+format(r.updated_at):"Lokaler V2-Zustand vorübergehend nicht abrufbar.";
+ text("researchMeta",(archive?"V3 konfiguriert · V2-Archivstand · ":"")+detail);
+ text("researchProgress",progress?(archive?"Letzte V2-Prüfung (Archiv): ":"Letzte Koordinatorprüfung: ")+format(progress.generated_at)+" · "+label(progress.status)+(progress.stage?" / "+progress.stage:""):"");
+ text("researchReason",[r?.expired?"Auftrag abgelaufen.":r?.reason,progress?.reason].filter(Boolean).join(" · "));
  const container=$("researchSteps");container.replaceChildren();
  for(const [i,name] of roleNames.entries()){
-  const x=r?.roles?.find(z=>z.dot_id==="dot-"+(i+1)),card=document.createElement("div");card.className="step";card.dataset.state=x?.status??"NOT_REACHED";
-  const title=document.createElement("strong");title.textContent=(i+1)+" · "+name;card.append(title,statusTag(x?.status??"NOT_REACHED"));
-  const sub=document.createElement("div");sub.className="sub";sub.textContent=label(x?.status??"NOT_REACHED")+(x?.run_status?" · "+label(x.run_status):"");
+  const x=r?.roles?.find(z=>z.dot_id==="dot-"+(i+1)),status=x?.status??"UNAVAILABLE";
+  const card=document.createElement("div");card.className="step";card.dataset.state=status;
+  const title=document.createElement("strong");title.textContent=(i+1)+" · "+name;card.append(title,statusTag(status));
+  const sub=document.createElement("div");sub.className="sub";sub.textContent=label(status)+(x?.run_status?" · "+label(x.run_status):"");
   card.append(sub);if(x?.report?.processed_count!==null&&x?.report?.processed_count!==undefined){const detail=document.createElement("div");detail.className="sub";detail.textContent="Analysiert "+x.report.processed_count+"/"+x.report.input_count+" · Quellenbelege "+x.report.research_supported_assets+" · Neue Funde "+x.report.discovery_count;card.append(detail);}
   container.append(card);
  }
@@ -110,6 +133,19 @@ function renderCandidates(){
  renderRows("candidateRows",rows,["chain_id","contract_address","price_usd","liquidity_usd","buys_5m","sells_5m","unique_buyers_5m","unique_sellers_5m","history_count","identity_status","chain_health","holders"]);
  text("candidateSummary",rows.length+" von "+filtered.length+" Treffern · maximal 200 Zeilen");
 }
+function renderLocalPaper(paper,hourly){
+ const lp=paper??{},eur=v=>Number.isSafeInteger(v)?new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(v/100):"–";
+ text("localPaperStatus",paper?(lp.status??"NOT_INITIALIZED")+" · "+(lp.updated_at??"Noch kein abgeschlossener Zyklus"):"DATEN NICHT AKTUELL – Abruf fehlgeschlagen");
+ text("paperCash",eur(lp.cash_cents));
+ text("paperPnl",eur(lp.realized_pnl_cents));
+ text("paperOpen",Number.isSafeInteger(lp.cash_cents)?(lp.positions??[]).length:"–");
+ text("paperCounts",paper?"BUY: "+(lp.buy_count??"–")+" · SELL: "+(lp.sell_count??"–"):"–");
+ renderRows("localPaperPositions",(lp.positions??[]).map(x=>({...x,entry_eur:eur(x.entry_cost_cents)})),["asset_id","quantity_raw","entry_eur","opened_at"]);
+ renderRows("localPaperEvents",(lp.events??[]).map(x=>({...x,cash_eur:eur(x.cash_after_cents),pnl_eur:eur(x.realized_pnl_cents)})),["action","asset_id","simulated_at","cash_eur","pnl_eur"]);
+ renderRows("localPaperAttempts",lp.attempts??[],["action","asset_id","status","reason","attempted_at"]);
+ renderRows("localPaperCycles",lp.cycle_reports??[],["generated_at","status","signal_count","buy_count","sell_count","blocked_count"]);
+ renderRows("paperHourlyRows",hourly??[],["hour_utc","status","dot_id","cycle_status","buy_count","sell_count","blocked_count","reason"]);
+}
 let refreshing=false;
 async function refresh(){
  if(refreshing)return;refreshing=true;
@@ -120,18 +156,19 @@ async function refresh(){
   text("collector",s.system.collector_status);text("lastScan","Letzter Scan: "+(s.system.last_scan??"–")+" · Statusalter: "+(s.system.collector_snapshot_age_seconds??"–")+" s");
   const collectorError=s.runtime.collector?.last_error;
   text("collectorError",collectorError?"Letzter Fehler: "+collectorError.code:"");
-  text("engine",s.system.engine_status);text("positions","Offene Positionen: "+s.portfolio.open_positions+" · Statusalter: "+(s.system.engine_snapshot_age_seconds??"–")+" s");
+  text("engine",s.system.engine_status);text("positions","Legacy-Positionen: "+s.portfolio.open_positions+" · Statusalter: "+(s.system.engine_snapshot_age_seconds??"–")+" s");
   const engineError=s.runtime.engine?.last_error;
   text("engineError",engineError?"Letzter Fehler: "+engineError.code:"");
   text("candidateCount",s.candidates.count);text("catalogStatus","Katalog: "+s.candidates.status);
   text("branchHead",s.system.data_branch_head);text("codeVersion","Codeversion: "+s.system.code_version);
+  const lp=s.local_paper??{};
   text("portfolioMeta","Snapshot: "+(s.portfolio.generated_at??"–")+" · Alter: "+(s.portfolio.age_seconds??"–")+" s · Frisch: "+s.portfolio.fresh);
   renderRows("portfolioRows",s.portfolio.positions,["chain_id","contract_address","quantity","entry_price_usd","status"]);
   const providerRuns=s.runtime.collector?.providers??[];renderProviderRows(providerRuns);
   const quotaSummary=(s.runtime.collector?.source_quotas??[]).map(q=>q.source_id+": Rest "+q.remaining+"/"+q.limit).join(" · ");
   text("providerMeta","Provider-Läufe: "+providerRuns.length+" · Datenfeld-Lücken: "+(s.runtime.collector?.data_field_gaps?.length??0)+(quotaSummary?" · Quota: "+quotaSummary:""));
-  allCandidates=s.candidates.items??[];renderCandidates();renderResearch(s.research);
-  const pd=s.paper_decision;text("paperDecision",pd?.status??"NOT_STARTED");text("paperDecisionReason",(pd?.reasons??[]).join(" · ")+" · Umfang: geprüfter Batch, keine Handelsfreigabe · BUY: "+(pd?.buy_recommendations?.length??0));renderRows("paperDecisionRows",(pd?.candidates??[]).map(x=>({...x,reasons:(x.reasons??[]).join(" · ")})),["rank","asset_id","status","reasons"]);
+  allCandidates=s.candidates.items??[];renderCandidates();
+  const pd=s.paper_decision;text("paperDecision",pd?.status??"NOT_STARTED");text("paperDecisionReason",(pd?.reasons??[]).join(" · ")+" · Umfang: geprüfter Batch, keine Echtgeldfreigabe · Unbedingte BUY: "+(pd?.buy_recommendations?.length??0));renderRows("paperDecisionRows",(pd?.candidates??[]).map(x=>({...x,reasons:(x.reasons??[]).join(" · ")})),["rank","asset_id","status","reasons"]);const ps=pd?.research_signals;text("paperSignalMeta",(ps?.status??"NO_EXPLICIT_SIGNAL")+" · Nicht geprüfte offene Positionen: "+(ps?.unreviewed_open_asset_ids?.length??0)+" · Keine Orderfreigabe");renderRows("paperSignalRows",(ps?.signals??[]).map(x=>{const a=(lp.attempts??[]).find(a=>a.signal_id===x.signal_id);return {...x,execution_status:a?.status??"BEDINGT_UNGEPRUEFT",reasons:a?.reason??(a?.status==="SIMULATED_FILL"?"Simuliert – keine echte Transaktion":(x.reasons??[]).join(" · "))};}),["action","asset_id","expires_at","execution_status","reasons"]);
   const screen=s.runtime.collector?.opportunity_screen;
   text("opportunityMeta","Screen: "+(screen?.status??"NOT_STARTED")+" · Geprueft: "+(screen?.counts?.screened??"–")+" · Leads: "+(screen?.counts?.demand_leads??"–")+" · Kleine Pools (Watch): "+(screen?.counts?.thin_pool_watch??"–")+" · Refresh: "+(screen?.live_refresh?.status??"–"));
   const pilot=s.pilot;
@@ -142,11 +179,71 @@ async function refresh(){
   if(!s.rejected_signals.length){rej.textContent="Keine Ablehnungen/Probleme aus einer Scorecard gemeldet.";}
   else for(const item of s.rejected_signals){const p=document.createElement("p");p.textContent=item.dot_id+": "+item.issue;rej.append(p);}
   text("journal","Ereignisse: "+s.journal.event_count+" · Eindeutige Coins: "+s.journal.unique_assets+" · Letztes Ereignis: "+(s.journal.last_event_at??"–"));
- }catch(error){text("updated","Dashboard-Fehler: "+error.message+" · Vorherige Anzeige möglicherweise veraltet");}finally{refreshing=false;}
+ }catch(error){text("updated","GitHub-Daten: "+error.message+" · Vorherige Anzeige möglicherweise veraltet");for(const id of ["paperSignalRows","paperDecisionRows"])renderRows(id,[],["status"]);text("paperSignalMeta","UNAVAILABLE");text("paperDecision","UNAVAILABLE");}finally{refreshing=false;}
 }
 let supervisorBusy=false;
 async function refreshSupervisor(){if(supervisorBusy)return;supervisorBusy=true;try{const response=await fetch("/api/supervisor",{cache:"no-store",signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error("HTTP "+response.status);const s=await response.json();text("supervisorStatus",s.status);const d=s.data??{};text("supervisorData","Collector: "+(d.collector?.status??"UNKNOWN")+" · Scan-Alter: "+(d.collector?.age_seconds??"–")+" s · Katalog-Publikation: "+(d.collector?.publication_status??"UNKNOWN")+" · Portfolio-Alter: "+(d.engine?.holdings_age_seconds??"–")+" s");renderRows("supervisorRows",(s.workers??[]).map(w=>({...w,phase:[w.phase,w.reason].filter(Boolean).join(" / ")})),["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}catch(e){text("supervisorStatus","UNAVAILABLE");text("supervisorData","Lokale Überwachung nicht erreichbar; vorherige Werte verworfen.");renderRows("supervisorRows",[],["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}finally{supervisorBusy=false;}}
-$("candidateSearch").addEventListener("input",renderCandidates);$("candidateSort").addEventListener("change",renderCandidates);$("refresh").addEventListener("click",()=>{refresh();refreshSupervisor();});refresh();refreshSupervisor();setInterval(refresh,60000);setInterval(refreshSupervisor,5000);
+function renderMarketCoverage(x){
+ const catalog=x?.catalog,observations=x?.observations;
+ const labels={STALE:"Letzte Messung veraltet.",MISSING:"Warte auf die erste lokale Messung.",
+  INVALID:"Lokale Messung ungültig.",UNAVAILABLE:"Lokale Messung vorübergehend nicht verfügbar."};
+ const time=Date.parse(x?.generated_at),when=Number.isFinite(time)?researchTime.format(time):"–";
+ const info=x?.status==="READY"&&catalog&&observations?
+  "Letzte Collector-Runde · "+when+" · "+catalog.known_assets+" bekannte Assets · "+
+  observations.accepted+" übernommene Kursmessungen · "+observations.unique_pools+" beobachtete Pools":
+  (labels[x?.status]??labels.UNAVAILABLE)+(x?.status==="STALE"?" · "+when:"");
+ text("coverageMeta",info+" · Gesamtmarktabdeckung unbekannt.");
+ const chainColumns=["chain_id","known_assets","fresh_90s","fresh_300s","stale","without_exact_pool","missing_or_invalid_time"];
+ renderRows("coverageChains",catalog?.by_chain??[],chainColumns);
+ const venues=(observations?.by_venue??[]).map(row=>({...row,dex_label:row.dex_id??"Unbekannt",
+  p95:Number.isFinite(row.age?.p95_ms)?Math.round(row.age.p95_ms/1000)+" s":"–"}));
+ renderRows("coverageVenues",venues,["provider_id","chain_id","dex_label","accepted","unique_pools","p95"]);
+ renderRows("coverageTracking",x?.provider_tracking??[],["provider_id","attempted_assets","covered_attempted_assets","unmatched_attempted_assets","deferred_assets"]);
+}
+let strategyBusy=false;
+async function refreshStrategy(){
+ if(strategyBusy)return;
+ strategyBusy=true;
+ try{
+  const r=await fetch("/api/strategy",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw Error("UNAVAILABLE");
+  const x=await r.json(),paper=x.strategy_mode==="PAPER_LOCAL",pr=x.parallel_research??{},pe=x.pool_events??{};
+  researchProtocol=x.research_protocol??"V2";
+  renderLocalPaper(x.local_paper,x.paper_hourly);
+  renderResearch(x.research,x.coordinator_progress);
+  renderMarketCoverage(x.market_coverage);
+  const parallelSelected=researchProtocol==="V3";
+  text("parallelMeta",(parallelSelected?"V3 konfiguriert · ":"")+(pr.status??"UNAVAILABLE")+" · "+(pr.reason??"Research")+" · Zyklus: "+(pr.cycle_id??"–")+" · Frische Rollen: "+(pr.fresh_role_count??"–"));
+  text("parallelScope",parallelSelected?"Forschungsbefunde ohne Freigabe zur Paper-Buchung.":"");
+  renderRows("parallelRoles",(pr.roles??[]).map(z=>({...z,fresh:z.fresh===true?"JA":"NEIN"})),["dot_id","phase","reason","run_status","fresh"]);
+  renderRows("parallelAssets",pr.assets??[],["asset_id","pool_address","fresh_role_count","research_status"]);
+  text("poolEventsMeta",(pe.status??"UNAVAILABLE")+" · PumpSwap · Abdeckung unbekannt · Backfill fehlt · Letzte Stunde: "+(pe.recent_leads??"–")+" Leads · Verdrängte Leads: "+(pe.evicted_count??"–")+" · Wiederverbindungslücke ms: "+(pe.reconnect_gap_ms??"–")+" · "+(pe.reason??""));
+  renderRows("poolEventRows",pe.latest??[],["base_mint","pool_address","received_at","evidence"]);
+  text("strategyHeading",paper?"Lokale Paper-Strategie":"Lokale Marktvorschau");
+  const input=x.diagnostics??{},date=x.generated_at??"–";
+  text("strategyPreviewMeta",paper?
+   x.status+" · Stand: "+date+" · Katalog: "+(input.candidate_count??"–")+" · Auswertbare Marktfenster: "+(x.asset_count??"–")+" · "+(x.input_reason??x.reason??""):
+   x.status+" · "+(x.reason??"Nur Beobachtung")+" · Stand: "+date+" · Katalog: "+(x.candidate_count??"–")+" · Qualifizierte Marktfenster: "+(x.market_qualified_count??"–"));
+  renderRows("strategyPreviewRows",(x.top10??[]).map(z=>({...z,mint:z.name?z.name+" · "+z.mint:z.mint,reasons:(z.reasons??[]).join(" · ")})),["rank","mint","pool","score","decision","reasons"]);
+  const gaps={...input.rejection_counts,...x.rejection_counts};
+  text("strategyPreviewGaps",Object.entries(gaps).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+": "+v).join(" · ")||"–");
+  const receipts=(x.receipts??[]).map(z=>[z.action,z.status,z.reason].filter(Boolean).join(" ")).join(" · ");
+  const sampler=x.pool_sampling;
+  const sampleText=sampler?" · Pool-Kurse "+(sampler.observed??"–")+"/"+(sampler.targets??"–")+
+   (Number.isFinite(sampler.mean_repeat_gap_ms)?" · Ø Messabstand "+Math.round(sampler.mean_repeat_gap_ms/1000)+" s":""):"";
+  text("strategyChecks",paper?"Letzter Durchlauf · Prüfungen: "+(x.checked??"–")+" · BUY: "+(x.buys??"–")+" · SELL: "+(x.sells??"–")+(receipts?" · "+receipts:"")+sampleText:"–");
+ }catch{
+  renderLocalPaper();
+  renderResearch();
+  renderMarketCoverage();
+  text("strategyPreviewMeta","UNAVAILABLE – kein aktueller Strategiescan");
+  renderRows("strategyPreviewRows",[],["rank","mint","pool","score","decision","reasons"]);
+  text("strategyPreviewGaps","–");text("strategyChecks","–");
+  text("parallelMeta",(researchProtocol==="V3"?"Zuletzt konfiguriert: V3 · ":"")+"UNAVAILABLE");renderRows("parallelRoles",[],["dot_id","phase","reason","run_status","fresh"]);renderRows("parallelAssets",[],["asset_id","pool_address","fresh_role_count","research_status"]);
+  text("poolEventsMeta","UNAVAILABLE – kein aktueller Beobachtungsstatus");renderRows("poolEventRows",[],["base_mint","pool_address","received_at","evidence"]);
+ }finally{strategyBusy=false;}
+}
+$("candidateSearch").addEventListener("input",renderCandidates);$("candidateSort").addEventListener("change",renderCandidates);$("refresh").addEventListener("click",()=>{refresh();refreshSupervisor();refreshStrategy();});refresh();refreshSupervisor();refreshStrategy();setInterval(refresh,60000);setInterval(refreshSupervisor,5000);setInterval(refreshStrategy,15000);
 </script>
 </body>
 </html>
