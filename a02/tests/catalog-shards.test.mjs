@@ -28,8 +28,9 @@ test("manifest and shard integrity failures fail closed",async()=>{
  assert.throws(()=>readVerifiedCatalogFile({...file,content:JSON.stringify(changed)}),/CATALOG_ASSEMBLY_MISMATCH/);
 });
 function server(initial){
- const commits=new Map(),trees=new Map(),blobs=new Map();
+ const commits=new Map(),trees=new Map(),blobs=new Map(),subtrees=new Map();
  let head=hash("initial"),seq=0,conflict=false,delayNextRef=0,oldHead=null,oldReads=0;
+ let shardFault=null;
  const tree0=hash("tree0"),root="catalog/candidates.json";
  const putBlob=content=>{const sha=catalogBlob(content);blobs.set(sha,content);return sha;};
  trees.set(tree0,new Map([[root,putBlob(flat(initial))],["portfolio/holdings.json",putBlob('{"positions":[]}')]]));
@@ -49,9 +50,28 @@ function server(initial){
   }
   return false;
  }
+ function treeEntries(files){
+  const rows=[],directories=new Map();
+  for(const [path,sha] of files){
+   const slash=path.indexOf("/");
+   if(slash===-1){
+    rows.push({path,mode:"100644",type:"blob",sha,size:Buffer.byteLength(blobs.get(sha))});
+   }else{
+    const name=path.slice(0,slash);
+    if(!directories.has(name))directories.set(name,new Map());
+    directories.get(name).set(path.slice(slash+1),sha);
+   }
+  }
+  for(const [path,files] of directories){
+   const nested=treeEntries(files),sha=hash(JSON.stringify(nested));
+   subtrees.set(sha,nested);
+   rows.push({path,mode:"040000",type:"tree",sha});
+  }
+  return rows.sort((a,b)=>a.path.localeCompare(b.path));
+ }
  async function fetchImpl(url,opt={}){
   const u=new URL(url),p=u.pathname.split("/repos/127027/Sniperbot-")[1],method=opt.method??"GET",body=opt.body?JSON.parse(opt.body):null;
-  log.push({p,method,body});
+  log.push({p,method,body,query:u.searchParams.toString()});
   if(p==="/git/ref/heads/r32-data"){
    if(oldReads>0){oldReads--;return response(200,{object:{sha:oldHead}});}
    return response(200,{object:{sha:head}});
@@ -63,9 +83,10 @@ function server(initial){
   if(p.startsWith("/git/blobs/")){const sha=p.split("/").at(-1);return response(200,{sha,encoding:"base64",content:Buffer.from(blobs.get(sha)).toString("base64")});}
   if(p.startsWith("/git/commits/")){const sha=p.split("/").at(-1),c=commits.get(sha);return response(200,{sha,tree:{sha:c.tree}});}
   if(p.startsWith("/git/trees/")&&method==="GET"){
-   const sha=p.split("/").at(-1),paths=trees.get(sha);
-   const catalogTree=hash(JSON.stringify([...paths].filter(([name])=>name.startsWith("catalog/")).sort()));
-   return response(200,{sha,truncated:false,tree:[{path:"catalog",mode:"040000",type:"tree",sha:catalogTree}]});
+   const sha=p.split("/").at(-1),entries=trees.has(sha)?treeEntries(trees.get(sha)):subtrees.get(sha);
+   if(!entries)return response(404,{message:"Not found"});
+   const tree=shardFault?entries.map(e=>e.path===shardFault.filename?shardFault.mutate(e):e):entries;
+   return response(200,{sha,truncated:false,tree});
   }
   if(p.startsWith("/compare/")&&method==="GET"){
    const [base,next]=p.slice(9).split("...");
@@ -94,6 +115,7 @@ function server(initial){
  return {fetchImpl,log,head:()=>head,failRef:()=>{conflict=true;},files:()=>trees.get(commits.get(head).tree),
   raceNext:(changes,{message="Update is not a fast forward",detached=false}={})=>races.push({changes,message,detached}),
   delayReadback:count=>{delayNextRef=count;},
+  corruptShardReadback:(filename,mutate)=>{shardFault={filename,mutate};},
   parent:sha=>commits.get(sha).parents[0]};
 }
 test("atomic Git publication migrates legacy, preserves other files, writes only changed shards",async()=>{
@@ -109,6 +131,48 @@ test("atomic Git publication migrates legacy, preserves other files, writes only
  const before=s.head();s.failRef();next.candidates[7].history_fixture="conflict";
  await assert.rejects(tr.writeCatalog(flat(next),{message:"conflict",expectedBlobSha:receipt.blobSha}),/GITHUB_API_ERROR:422/);assert.equal(s.head(),before);
  assert.equal(s.files().get("portfolio/holdings.json"),holding);
+});
+
+test("staged shard verification reads three nonrecursive trees regardless of shard count",async()=>{
+ const original=catalog(100),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl});
+ const old=await tr.readFile("catalog/candidates.json");
+ const receipt=await tr.writeCatalog(flat(original),{message:"initial manifest",expectedBlobSha:old.blobSha});
+ assert.ok(receipt.changed_shards>10);
+ assert.equal(receipt.readbackVerified,true);
+ const stagedAt=s.log.findIndex(x=>x.method==="POST"&&x.p==="/git/commits");
+ const publishedAt=s.log.findIndex(x=>x.method==="PATCH");
+ const checks=s.log.slice(stagedAt+1,publishedAt);
+ assert.equal(stagedAt>=0&&publishedAt>stagedAt,true);
+ assert.equal(checks.length,5);
+ assert.ok(checks.every(x=>x.method==="GET"));
+ assert.equal(checks[0].p,"/contents/catalog/candidates.json");
+ assert.equal(new URLSearchParams(checks[0].query).get("ref"),receipt.commitSha);
+ assert.equal(checks[1].p,"/git/commits/"+receipt.commitSha);
+ for(const read of checks.slice(2)){
+  assert.match(read.p,/^\/git\/trees\/[0-9a-f]{40}$/);
+  assert.equal(new URLSearchParams(read.query).has("recursive"),false);
+ }
+});
+
+test("corrupted staged shard metadata prevents ref publication",async(t)=>{
+ const faults={
+  filename:e=>({...e,path:"wrong-"+e.path}),
+  type:e=>({...e,type:"tree"}),
+  mode:e=>({...e,mode:"100755"}),
+  size:e=>({...e,size:e.size+1}),
+  sha:e=>({...e,sha:"f".repeat(40)})
+ };
+ for(const [label,mutate] of Object.entries(faults)){
+  await t.test(label,async()=>{
+   const original=catalog(),s=server(original),tr=new GitHubDataTransport({token:"fixture",fetchImpl:s.fetchImpl});
+   const old=await tr.readFile("catalog/candidates.json"),head=s.head();
+   const firstShard=partitionCatalog(original).parts[0].path.split("/").at(-1);
+   s.corruptShardReadback(firstShard,mutate);
+   await assert.rejects(tr.writeCatalog(flat(original),{message:"bad receipt",expectedBlobSha:old.blobSha}),/CATALOG_SHARD_READBACK_FAILED/);
+   assert.equal(s.log.filter(x=>x.method==="PATCH").length,0);
+   assert.equal(s.head(),head);
+  });
+ }
 });
 
 async function incrementalFixture(sleep){

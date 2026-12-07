@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {CATALOG_PATH,partitionCatalog,parseCatalogManifest,expandCatalogFile,changedCatalogParts,CatalogBlobCache,catalogBlob,verifyCatalogPart} from "./catalog-shards.mjs";
+import {CATALOG_PATH,CATALOG_SHARDS_DIRECTORY,partitionCatalog,parseCatalogManifest,expandCatalogFile,changedCatalogParts,CatalogBlobCache,catalogBlob} from "./catalog-shards.mjs";
 
 export const CANONICAL_DATA_PATHS=Object.freeze([
   "catalog/candidates.json",
@@ -185,16 +185,20 @@ export class GitHubDataTransport{
     return parent.tree.sha;
   }
 
-  async #catalogSubtree(root,treeSha){
+  async #treeEntries(root,treeSha){
     const snapshot=await this.#request(root+"/git/trees/"+treeSha);
     if(snapshot?.sha!==treeSha||snapshot.truncated!==false||!Array.isArray(snapshot.tree))throw Error("CATALOG_ROOT_TREE_INVALID");
-    const entries=snapshot.tree.filter(entry=>entry?.path==="catalog");
+    return snapshot.tree;
+  }
+
+  async #directoryTree(root,treeSha,name){
+    const entries=(await this.#treeEntries(root,treeSha)).filter(entry=>entry?.path===name);
     const entry=entries[0];
     if(entries.length!==1||entry.type!=="tree"||entry.mode!=="040000"||!GIT_SHA.test(entry.sha??""))throw Error("CATALOG_SUBTREE_INVALID");
     return entry.sha;
   }
 
-  async #stageCatalog(root,{parent,tree,entries,message,manifestContent,manifestBlob,changed}){
+  async #stageCatalog(root,{parent,tree,entries,message,manifestContent,manifestBlob,parts,changed}){
     // Tree requests stay well below the observed 42 MB content API failure.
     let batch=[],bytes=0;
     const flush=async()=>{if(!batch.length)return;const r=await this.#request(root+"/git/trees",{method:"POST",body:{base_tree:tree,tree:batch}});if(!GIT_SHA.test(r?.sha??""))throw Error("CATALOG_TREE_RECEIPT_INVALID");tree=r.sha;batch=[];bytes=0;};
@@ -203,15 +207,27 @@ export class GitHubDataTransport{
     const commit=await this.#request(root+"/git/commits",{method:"POST",body:{message,tree,parents:[parent]}});
     const commitSha=commit?.sha;
     if(!GIT_SHA.test(commitSha??""))throw Error("CATALOG_COMMIT_RECEIPT_INVALID");
-    // Verify exact manifest and every changed blob in the staged commit
-    // before making it visible to the other processes.
+    // Verify the exact manifest before exposing the new commit to readers.
     const staged=await this.#readRaw(CATALOG_PATH,commitSha);
     if(staged?.blobSha!==manifestBlob||staged.content!==manifestContent)throw Error("CATALOG_MANIFEST_READBACK_FAILED");
+
+    // The pinned Git tree binds each shard path to its content hash. Compare
+    // to the hashes of our exact local bytes without downloading each shard.
+    if(parts.length){
+      const stagedTree=await this.#catalogBaseTree(root,commitSha);
+      if(stagedTree!==tree)throw Error("CATALOG_COMMIT_TREE_MISMATCH");
+      const catalogTree=await this.#directoryTree(root,stagedTree,"catalog");
+      const shardsTree=await this.#directoryTree(root,catalogTree,CATALOG_SHARDS_DIRECTORY);
+      const treeEntries=await this.#treeEntries(root,shardsTree);
+      const byName=new Map(treeEntries.map(entry=>[entry?.path,entry]));
+      if(byName.size!==treeEntries.length)throw Error("CATALOG_SHARD_READBACK_FAILED");
+      for(const part of parts){
+        const entry=byName.get(part.prefix+".json");
+        if(entry?.type!=="blob"||entry.mode!=="100644"||entry.sha!==part.blob||entry.size!==part.bytes)throw Error("CATALOG_SHARD_READBACK_FAILED");
+      }
+    }
     for(let i=0;i<changed.length;i+=6)await Promise.all(changed.slice(i,i+6).map(async p=>{
-      const file=await this.#readRaw(p.path,commitSha);
-      if(file?.blobSha!==p.blob)throw Error("CATALOG_SHARD_READBACK_FAILED");
-      verifyCatalogPart(p,file.content);
-      await this.catalogCache.get(p,async()=>file.content);
+      await this.catalogCache.get(p,async()=>p.content);
     }));
     return commitSha;
   }
@@ -232,7 +248,7 @@ export class GitHubDataTransport{
     const baseTree=await this.#catalogBaseTree(root,headBefore);
     const files=[...changed,{path:CATALOG_PATH,content:plan.manifestContent,blob:manifestBlob}];
     const stage=(parent,tree,entries)=>this.#stageCatalog(root,{
-      parent,tree,entries:entries.map(entry=>({mode:"100644",type:"blob",...entry})),message,manifestContent:plan.manifestContent,manifestBlob,changed
+      parent,tree,entries:entries.map(entry=>({mode:"100644",type:"blob",...entry})),message,manifestContent:plan.manifestContent,manifestBlob,parts:plan.parts,changed
     });
     const updateRef=sha=>this.#request(root+"/git/refs/heads/"+this.branch,{method:"PATCH",body:{sha,force:false}});
     const matches=file=>file?.blobSha===manifestBlob&&file.content===plan.manifestContent;
@@ -246,7 +262,7 @@ export class GitHubDataTransport{
         const conflict=error.status===422&&/^(?:Update is not a fast forward|non-fast-forward)\.?$/i.test(error.details?.github_message??"");
         if(!conflict||currentHead===headBefore||observed?.blobSha!==existing.blobSha||observed.content!==existing.content)throw error;
         const nextTree=await this.#catalogBaseTree(root,currentHead);
-        const [beforeCatalog,liveCatalog]=await Promise.all([this.#catalogSubtree(root,baseTree),this.#catalogSubtree(root,nextTree)]);
+        const [beforeCatalog,liveCatalog]=await Promise.all([this.#directoryTree(root,baseTree,"catalog"),this.#directoryTree(root,nextTree,"catalog")]);
         if(beforeCatalog!==liveCatalog)throw error;
         const ancestry=await this.#request(root+"/compare/"+headBefore+"..."+currentHead+"?per_page=1");
         if(ancestry?.status!=="ahead"||ancestry.merge_base_commit?.sha!==headBefore)throw error;
