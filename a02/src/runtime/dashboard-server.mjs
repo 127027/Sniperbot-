@@ -8,6 +8,8 @@ import {DashboardService,readPaperStrategyStatus} from "./dashboard.mjs";
 import {readStrategyPreview} from "./strategy-preview.mjs";
 import {readPoolEventStatus} from "./pool-event-inbox.mjs";
 import {readParallelStatus} from "./parallel-research-runtime.mjs";
+import {coinReviewStatusPath} from "./coin-review-coordinator.mjs";
+import {readJson} from "../storage/index.mjs";
 import {readMarketCoverage} from "./market-coverage.mjs";
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +31,19 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==="/"||req.url==="/index.html"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end(html);return;}
  if(req.url==="/api/supervisor"){
   let body;try{body=JSON.parse(await readFile(path.join(dataDir,"status","supervisor.json"),"utf8"));const age=Date.now()-Date.parse(body.generated_at);if(body.schema_version!=="a02.supervisor.v1"||body.mode!=="PAPER_ONLY"||!Number.isFinite(age)||age<0||age>30000)body={status:"STALE",workers:[]};}catch{body={status:"UNAVAILABLE",workers:[]};}
+  res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
+ }
+ if(req.url==="/api/coin-review"){
+  let body={mode:"PAPER_ONLY",no_trade:true,execution:"ADVISORY_ONLY",status:"NOT_ACTIVATED",dots:[]};
+  if(researchProtocol==="COIN_REVIEW_V1"){
+   try{
+    const x=await readJson(coinReviewStatusPath(dataDir),null);
+    const age=Date.now()-Date.parse(x?.generated_at);
+    if(x?.schema_version==="a02.coin-review-status.v1"&&x.mode==="PAPER_ONLY"&&x.no_trade===true&&
+       Array.isArray(x.dots)&&x.dots.length<=5&&Number.isFinite(age)&&age>=0&&age<=180000)body=x;
+    else body.status=x?"STALE_OR_INVALID":"NOT_STARTED";
+   }catch{body.status="UNAVAILABLE";}
+  }
   res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
  }
  if(req.url==="/api/strategy"){

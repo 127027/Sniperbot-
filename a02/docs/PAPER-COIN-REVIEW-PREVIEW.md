@@ -17,3 +17,25 @@ node scripts/paper-coin-review-preview.mjs --source-data ".a02-data"
 ```
 
 This one-shot command reads the collector catalog, the verified Solana meme-reference cache, and the EUR paper ledger. It prints a plan with pool/provider evidence and coverage gaps. It does not create a post, dispatch a worker, change the ledger, or book a trade. Existing positions can still be assigned when the catalog is stale. Fresh same-pool samples that lack a verified category or a qualifying hour anchor do not create an entry. Potential is a transparent preview score based on bounded momentum, liquidity and recent volume; it is not a forecast.
+
+## Isolated laptop-to-Dot accept-and-readback protocol
+
+The experimental coordinator can publish small 1–2-coin assignments in
+`coordination/coin-review-v1/dot-N/<run_id>/request.json` on the existing data
+branch, then posts an `A02_REVIEW_V1` line to the corresponding GitHub PR
+#105–109. Each numbered worker ignores old V2/V3 mailbox commands. Results are
+read back and checked against the exact task, Git blob, canonical comment and
+role before the loopback dashboard displays them. A missing result in one role
+does not block the rest. The absence of eligible coins does not generate a
+test signal. The position-only review is independent of new movers.
+
+This is disabled in default config pending live acceptance. To select the
+test manually in an isolated PAPER_ONLY installation set
+`runtime.integration_stage` to `SHADOW_ONLY`,
+`runtime.research_protocol` to `COIN_REVIEW_V1`, and
+`runtime.coin_review_dispatch_approved` to `true`. Start through the existing
+supervisor. Never start a second supervisor beside the old bot. Reuse user
+secrets locally without copying them to GitHub. Results appear in 5×2 section
+and on `/api/coin-review`; a BUY is only an advisory and cannot book a trade.
+Activation requires a trusted real Windows assignment and corresponding
+worker reply; synthetic fixture tests do not count as live acceptance.
