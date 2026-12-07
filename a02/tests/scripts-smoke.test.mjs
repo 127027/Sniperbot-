@@ -27,7 +27,7 @@ async function run(name){
 }
 test("every delivered mjs script is covered by CLI smoke tests",async()=>{
  const names=(await readdir(path.join(root,"scripts"))).filter(x=>x.endsWith(".mjs")).sort();
- assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs","stop-runtime.mjs","strategy-paper-test.mjs"]);
+ assert.deepEqual(names,historical?["check-github-data-transport.mjs","probe-providers.mjs"]:["check-github-data-transport.mjs","dot1-pilot.mjs","paper-coin-review-preview.mjs","probe-providers.mjs","research-v2-pilot.mjs","research-v3-pilot.mjs","stop-runtime.mjs","strategy-paper-test.mjs"]);
 });
 test("provider CLI executes all three providers offline",async()=>{
  const out=await run("probe-providers.mjs");
