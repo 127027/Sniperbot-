@@ -66,6 +66,10 @@ test("dashboard API and actual HTML script show fills, blocked signals and unava
   ]};
   return {ok:true,json:async()=>({...local,strategy_mode:"PAPER_LOCAL",status:"MONITORING",research,research_protocol:protocol,
    coordinator_progress:{status:"WAITING",stage:"WAITING",generated_at:"2026-11-30T10:00:30.000Z"},
+   market_coverage:{status:"READY",generated_at:"2026-11-30T10:00:30.000Z",global_market_coverage:"UNKNOWN",
+    catalog:{known_assets:1,by_chain:[{chain_id:"solana:mainnet-beta",known_assets:1,fresh_90s:1,fresh_300s:1,stale:0}]},
+    observations:{accepted:1,unique_pools:1,by_venue:[{chain_id:"solana:mainnet-beta",provider_id:"dexscreener",dex_id:null,accepted:1,unique_pools:1,age:{p95_ms:1000}}]},
+    provider_tracking:[{provider_id:"dexscreener",attempted_assets:1,covered_attempted_assets:1,unmatched_attempted_assets:0,deferred_assets:0}]},
    parallel_research:protocol==="V3"?{status:"RETRY_CHECK",reason:"GITHUB_NETWORK_OR_TIMEOUT"}:{status:"NOT_ACTIVATED"}})};
  },setInterval(){}};
  const script=html.split("<script>")[1].split("</script>")[0];const entry='$("candidateSearch").addEventListener';const context=vm.createContext(sandbox);vm.runInContext(script.slice(0,script.indexOf(entry)),context);await vm.runInContext("refreshStrategy()",context);
@@ -74,6 +78,9 @@ test("dashboard API and actual HTML script show fills, blocked signals and unava
  assert.match(nodes.get("researchMeta").textContent,/Letzte Auftragsänderung/);
  assert.match(nodes.get("researchProgress").textContent,/Letzte Koordinatorprüfung/);
  assert.equal(nodes.get("researchHeading").textContent,"Research Control · V2");
+ assert.match(nodes.get("coverageMeta").textContent,/1 übernommene Kursmessungen.*Gesamtmarktabdeckung unbekannt/);
+ assert.equal(nodes.get("coverageVenues").children[0].children[2].textContent,"Unbekannt");
+ assert.equal(nodes.get("coverageTracking").children[0].children[1].textContent,"1");
  await vm.runInContext("refresh()",context);assert.match(nodes.get("paperCash").textContent,/450,00/);assert.match(nodes.get("updated").textContent,/GitHub-Daten/);
  currentRole=2;await vm.runInContext("refreshStrategy()",context);
  assert.deepEqual(nodes.get("researchSteps").children.slice(0,2).map(x=>x.dataset.state),["ACCEPTED","WAITING"]);
@@ -86,6 +93,9 @@ test("dashboard API and actual HTML script show fills, blocked signals and unava
  assert.match(nodes.get("parallelScope").textContent,/ohne Freigabe zur Paper-Buchung/);
  assert.match(nodes.get("paperCash").textContent,/450,00/);
  localDown=true;await vm.runInContext("refreshStrategy()",context);assert.equal(nodes.get("paperCash").textContent,"–");assert.match(nodes.get("localPaperStatus").textContent,/NICHT AKTUELL/);
+ assert.match(nodes.get("coverageMeta").textContent,/vorübergehend nicht verfügbar/);
+ assert.equal(nodes.get("coverageChains").children.length,1); // Empty table placeholder.
+ assert.equal(nodes.get("coverageChains").children[0].children[0].textContent,"Keine Daten vorhanden.");
  assert.equal(nodes.get("researchSteps").children[0].dataset.state,"UNAVAILABLE");
  assert.match(nodes.get("researchHeading").textContent,/V2-Archiv \(inaktiv\)/);
  assert.match(nodes.get("parallelMeta").textContent,/Zuletzt konfiguriert: V3 · UNAVAILABLE/);

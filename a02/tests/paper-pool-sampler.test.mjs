@@ -6,6 +6,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {createPaperPoolSampler,readPaperPoolSamples,writePaperPoolWatch} from "../src/runtime/paper-pool-sampler.mjs";
 import {persistPoolLead} from "../src/runtime/pool-event-inbox.mjs";
 import {MarketCollector} from "../src/runtime/index.mjs";
+import {readMarketCoverage} from "../src/runtime/market-coverage.mjs";
 import {readJsonl} from "../src/storage/index.mjs";
 
 const start=Date.parse("2026-12-06T16:00:00.000Z");
@@ -92,13 +93,13 @@ test("unused new-pool capacity tracks more ranked watch assets in the same reque
  assert.equal(status.pumpswap_targets,1);
 }));
 
-test("collector publishes a local watch list before a slow remote catalog write",()=>inData(async dataDir=>{
+test("collector publishes a local watch list and coverage before a slow remote catalog write",()=>inData(async dataDir=>{
  const enter=Promise.withResolvers(),release=Promise.withResolvers();
  const catalog={schema_version:"1.0.0",mode:"PAPER_ONLY",generated_at:iso(start),candidates:[]};
  const transport={async readFile(){return {content:JSON.stringify(catalog),blobSha:"before"};},
   async writeLocalFile(){enter.resolve();await release.promise;return {readbackVerified:true};}};
  const provider={providerId:"dexscreener",async getHealth(){return {status:"AVAILABLE"};},async getMarketSnapshots(){
-  return [{chain_id:chain,contract_address:mint,pool_address:pool,observed_at:iso(start),received_at:iso(start),
+  return [{chain_id:chain,contract_address:mint,pool_address:pool,dex_id:"pumpswap",observed_at:iso(start),received_at:iso(start),
    price_usd:1,liquidity_usd:40_000,volume_5m_usd:20_000,buys_5m:40,sells_5m:10}];
  }};
  const collector=new MarketCollector({dataDir,transport,providerRegistry:{list:()=>[provider]},
@@ -106,6 +107,16 @@ test("collector publishes a local watch list before a slow remote catalog write"
  const run=collector.runOnce();
  try {
   await Promise.race([enter.promise,run.then(()=>assert.fail("Collector returned before publishing"))]);
+  const coverage=await readMarketCoverage(dataDir,start);
+  assert.equal(coverage.status,"READY");
+  assert.equal(coverage.global_market_coverage,"UNKNOWN");
+  assert.equal(coverage.catalog.known_assets,1);
+  assert.equal(coverage.catalog.by_chain[0].fresh_90s,1);
+  assert.equal(coverage.observations.by_venue[0].dex_id,"pumpswap");
+  assert.equal(coverage.observations.unique_pools,1);
+  const journal=await readJsonl(path.join(dataDir,"coverage","2026-12-06.jsonl"));
+  assert.equal(journal.length,1);
+  assert.equal(journal[0].observations.accepted,1);
   const sampler=createPaperPoolSampler({dataDir,clock:()=>start,fetchImpl:async()=>Response.json([pair()])});
   const output=await sampler();
   assert.equal(output.targets,1);assert.equal(output.observed,1);assert.equal(output.pumpswap_targets,0);

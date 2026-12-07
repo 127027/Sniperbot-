@@ -32,6 +32,10 @@ Mature pools use the 5–7 and 60–70 minute comparison windows. A pool with a 
 The supervisor starts bounded PumpSwap program-log sessions, with a connection rate limit, capped transaction fallback, bounded durable lead queue, collector intake and independent UI status. Only tracking identities for supported WSOL/USDC pairs are imported; no price, classification or risk pass is inferred. Reconnect gaps, capped queues and unknown coverage are explicit. Backfill, multi-DEX coverage and measured autonomous live latency are still missing. Milestone 3 remains open.
 
 
+The collector measures the local catalog by chain and its accepted observations by provider, chain and reported DEX. A provider identifies the venue using its own pool record. Missing DEX information has a separate bucket. The age columns intersect the local catalog with usable exact-pool observations. The five-minute count includes the 90-second count. Provider tracking counts use the mints actually requested in that round. Global coverage remains unknown without an independent denominator.
+
+The local dashboard reads `.a02-data/status/market-coverage.json`. Compact summaries go to the UTC-day journal under `.a02-data/coverage` before the collector attempts GitHub publication. The collector log records the separate publication outcome, including any successful ref-conflict recovery.
+
 ## Parallel V3 protocol (partial milestone 4)
 
 The supervisor supports a single V3 coordinator alongside the `PAPER_LOCAL` strategy or the `SHADOW_ONLY` preview. The normal Windows configuration selects V2. V3 uses separate request and result paths and sends five independent role requests from one immutable input. It tracks each role independently and checks its pinned request, result bytes and GitHub comment. The confirmed roles and their findings appear in the research section of the dashboard. Dot 2 and Dot 3 can submit address-bound discovery leads. The local strategy makes booking decisions from its own market, risk and executable quote evidence.

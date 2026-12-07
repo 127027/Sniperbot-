@@ -4,6 +4,7 @@ import {makeAssetId,normalizeContractAddress} from "../core/index.mjs";
 import {validateMarketPoint} from "../contracts/index.mjs";
 import {PROVIDER_CHAIN_MAPS,mapDexScreenerChain,mapGeckoTerminalChain} from "./chain-mapping.mjs";
 import {requestJson,asNumber,asInteger} from "./provider-http.mjs";
+import {geckoDexId,normalizeDexId} from "./pool-venue.mjs";
 const providers=["dexscreener","geckoterminal"];
 const safeAddress=x=>typeof x==="string"&&/^[A-Za-z0-9_:-]{1,256}$/.test(x);
 const iso=clock=>new Date(clock()).toISOString();
@@ -13,7 +14,7 @@ const optional=(key,v)=>v===null||v===undefined?{}:{[key]:v};
 function point(target,source,response,url,raw){
  const price=asNumber(raw.price),buys=asInteger(raw.buys),sells=asInteger(raw.sells);
  const result={chain_id:target.chain_id,contract_address:target.contract_address,pool_address:target.pool_address,source_id:source,source_url:url,observed_at:response.requested_at,received_at:response.received_at,price_usd:price,
- ...optional("liquidity_usd",asNumber(raw.liquidity)),...optional("volume_5m_usd",asNumber(raw.volume5)),...optional("volume_1h_usd",asNumber(raw.volume1h)),...optional("buys_5m",buys),...optional("sells_5m",sells),...optional("unique_buyers_5m",asInteger(raw.buyers)),...optional("unique_sellers_5m",asInteger(raw.sellers)),...(buys!==null&&sells!==null?{transactions_5m:buys+sells}:{}),data_quality:{observation_time_basis:"REQUEST_STARTED_AT"}};
+ ...optional("dex_id",raw.dexId),...optional("liquidity_usd",asNumber(raw.liquidity)),...optional("volume_5m_usd",asNumber(raw.volume5)),...optional("volume_1h_usd",asNumber(raw.volume1h)),...optional("buys_5m",buys),...optional("sells_5m",sells),...optional("unique_buyers_5m",asInteger(raw.buyers)),...optional("unique_sellers_5m",asInteger(raw.sellers)),...(buys!==null&&sells!==null?{transactions_5m:buys+sells}:{}),data_quality:{observation_time_basis:"REQUEST_STARTED_AT"}};
  if(validateMarketPoint(result).length)throw Object.assign(Error("QUOTE_FIELDS_INVALID"),{code:"INVALID_RESPONSE"});
  return result;
 }
@@ -37,7 +38,7 @@ function pickPool(rows,match,address,liquidity,chain){
 function extractDex(target,response,url){
  const match=p=>mapDexScreenerChain(p?.chainId)===target.chain_id&&eq(target.chain_id,p?.baseToken?.address,target.contract_address);
  const x=target.pool_address===null?pickPool(response.data,match,p=>p?.pairAddress,p=>p?.liquidity?.usd,target.chain_id):uniqueMatch(response.data,p=>match(p)&&eq(target.chain_id,p?.pairAddress,target.pool_address));
- return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,x.pairAddress)}:target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells});
+ return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,x.pairAddress)}:target,"dexscreener",response,url,{price:x.priceUsd,liquidity:x.liquidity?.usd,volume5:x.volume?.m5,volume1h:x.volume?.h1,buys:x.txns?.m5?.buys,sells:x.txns?.m5?.sells,dexId:normalizeDexId(x.dexId)});
 }
 const SOLANA="solana:mainnet-beta";
 const solanaAddress=x=>typeof x==="string"&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
@@ -67,7 +68,7 @@ function extractGecko(target,response,url){
  };
  const x=target.pool_address===null?pickPool(response.data?.data,match,p=>p?.attributes?.address,p=>p?.attributes?.reserve_in_usd,target.chain_id):uniqueMatch(response.data?.data,p=>match(p)&&eq(target.chain_id,p?.attributes?.address,target.pool_address));
  const a=x.attributes,t=a.transactions?.m5;
- return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,a.address)}:target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers});
+ return point(target.pool_address===null?{...target,pool_address:normalizeContractAddress(target.chain_id,a.address)}:target,"geckoterminal",response,url,{price:a.base_token_price_usd,liquidity:a.reserve_in_usd,volume5:a.volume_usd?.m5,volume1h:a.volume_usd?.h1,buys:t?.buys,sells:t?.sells,buyers:t?.buyers,sellers:t?.sellers,dexId:geckoDexId(x.relationships)});
 }
 export class TargetedMarketRefresh{
  constructor({fetchImpl=globalThis.fetch,rateLimiter,clock=()=>new Date(),maxTargets=3}={}){

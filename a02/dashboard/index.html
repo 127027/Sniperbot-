@@ -52,6 +52,19 @@ details summary{cursor:pointer;color:#aabed2}a{color:#9bcaff}
 <div id="researchProgress" class="sub"></div>
 <div class="steps" id="researchSteps"></div><div id="researchReason" class="warning"></div>
 <div class="sub">Forschungsmodus: keine Kauf- oder Verkaufsfreigabe. Angezeigte Resultate stammen aus lokal gespeicherten Empfangsbestätigungen, nicht aus einer direkten Live-Verbindung zu den ChatGPT-Aufgaben.</div></section>
+<section class="card" id="marketCoverage">
+ <h2>Marktabdeckung und Datenalter</h2>
+ <div class="sub" id="coverageMeta">Warte auf die erste lokale Messung.</div>
+ <details><summary>Katalogbestand nach Blockchain</summary>
+  <div class="table-wrap"><table><thead><tr><th>Blockchain</th><th>Bekannte Assets</th><th>Kurs ≤ 90 s</th><th title="Enthält auch Kurse bis 90 Sekunden">Kurs ≤ 5 min</th><th>Kurs älter</th><th>Ohne Pool</th><th>Zeit fehlt/ungültig</th></tr></thead><tbody id="coverageChains"></tbody></table></div>
+ </details>
+ <details><summary>Kursmessungen nach Provider, Blockchain und DEX</summary>
+  <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Blockchain</th><th>DEX laut Quelle</th><th>Messungen</th><th>Pools</th><th>Datenalter p95</th></tr></thead><tbody id="coverageVenues"></tbody></table></div>
+ </details>
+ <details><summary>Bestandsabfragen nach Provider</summary>
+  <div class="table-wrap"><table><thead><tr><th>Provider</th><th>Versucht</th><th>Mit Kurstreffer</th><th>Ohne Treffer</th><th>Zurückgestellt</th></tr></thead><tbody id="coverageTracking"></tbody></table></div>
+ </details>
+</section>
 <div class="grid">
  <div class="card"><div class="muted">Collector</div><div id="collector" class="value">–</div><div id="lastScan" class="sub">Letzter Scan: –</div><div id="collectorError" class="sub"></div></div>
  <div class="card"><div class="muted">Legacy-Engine / Transport</div><div id="engine" class="value">–</div><div id="positions" class="sub">Offene Positionen: –</div><div id="engineError" class="sub"></div></div>
@@ -170,6 +183,23 @@ async function refresh(){
 }
 let supervisorBusy=false;
 async function refreshSupervisor(){if(supervisorBusy)return;supervisorBusy=true;try{const response=await fetch("/api/supervisor",{cache:"no-store",signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error("HTTP "+response.status);const s=await response.json();text("supervisorStatus",s.status);const d=s.data??{};text("supervisorData","Collector: "+(d.collector?.status??"UNKNOWN")+" · Scan-Alter: "+(d.collector?.age_seconds??"–")+" s · Katalog-Publikation: "+(d.collector?.publication_status??"UNKNOWN")+" · Portfolio-Alter: "+(d.engine?.holdings_age_seconds??"–")+" s");renderRows("supervisorRows",(s.workers??[]).map(w=>({...w,phase:[w.phase,w.reason].filter(Boolean).join(" / ")})),["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}catch(e){text("supervisorStatus","UNAVAILABLE");text("supervisorData","Lokale Überwachung nicht erreichbar; vorherige Werte verworfen.");renderRows("supervisorRows",[],["id","state","phase","pid","progress_age_seconds","restarts","retry_in_seconds"]);}finally{supervisorBusy=false;}}
+function renderMarketCoverage(x){
+ const catalog=x?.catalog,observations=x?.observations;
+ const labels={STALE:"Letzte Messung veraltet.",MISSING:"Warte auf die erste lokale Messung.",
+  INVALID:"Lokale Messung ungültig.",UNAVAILABLE:"Lokale Messung vorübergehend nicht verfügbar."};
+ const time=Date.parse(x?.generated_at),when=Number.isFinite(time)?researchTime.format(time):"–";
+ const info=x?.status==="READY"&&catalog&&observations?
+  "Letzte Collector-Runde · "+when+" · "+catalog.known_assets+" bekannte Assets · "+
+  observations.accepted+" übernommene Kursmessungen · "+observations.unique_pools+" beobachtete Pools":
+  (labels[x?.status]??labels.UNAVAILABLE)+(x?.status==="STALE"?" · "+when:"");
+ text("coverageMeta",info+" · Gesamtmarktabdeckung unbekannt.");
+ const chainColumns=["chain_id","known_assets","fresh_90s","fresh_300s","stale","without_exact_pool","missing_or_invalid_time"];
+ renderRows("coverageChains",catalog?.by_chain??[],chainColumns);
+ const venues=(observations?.by_venue??[]).map(row=>({...row,dex_label:row.dex_id??"Unbekannt",
+  p95:Number.isFinite(row.age?.p95_ms)?Math.round(row.age.p95_ms/1000)+" s":"–"}));
+ renderRows("coverageVenues",venues,["provider_id","chain_id","dex_label","accepted","unique_pools","p95"]);
+ renderRows("coverageTracking",x?.provider_tracking??[],["provider_id","attempted_assets","covered_attempted_assets","unmatched_attempted_assets","deferred_assets"]);
+}
 let strategyBusy=false;
 async function refreshStrategy(){
  if(strategyBusy)return;
@@ -181,6 +211,7 @@ async function refreshStrategy(){
   researchProtocol=x.research_protocol??"V2";
   renderLocalPaper(x.local_paper,x.paper_hourly);
   renderResearch(x.research,x.coordinator_progress);
+  renderMarketCoverage(x.market_coverage);
   const parallelSelected=researchProtocol==="V3";
   text("parallelMeta",(parallelSelected?"V3 konfiguriert · ":"")+(pr.status??"UNAVAILABLE")+" · "+(pr.reason??"Research")+" · Zyklus: "+(pr.cycle_id??"–")+" · Frische Rollen: "+(pr.fresh_role_count??"–"));
   text("parallelScope",parallelSelected?"Forschungsbefunde ohne Freigabe zur Paper-Buchung.":"");
@@ -204,6 +235,7 @@ async function refreshStrategy(){
  }catch{
   renderLocalPaper();
   renderResearch();
+  renderMarketCoverage();
   text("strategyPreviewMeta","UNAVAILABLE – kein aktueller Strategiescan");
   renderRows("strategyPreviewRows",[],["rank","mint","pool","score","decision","reasons"]);
   text("strategyPreviewGaps","–");text("strategyChecks","–");

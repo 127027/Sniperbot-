@@ -1,6 +1,7 @@
 import {requestJson,asNumber,asInteger} from "./provider-http.mjs";
 import {mapGeckoTerminalChain} from "./chain-mapping.mjs";
 import {selectTracking} from "./tracking.mjs";
+import {geckoDexId} from "./pool-venue.mjs";
 
 const BASE="https://api.geckoterminal.com/api/v2";
 function isoNow(clock){const value=clock();const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))throw new TypeError("PROVIDER_CLOCK_INVALID");return d.toISOString();}
@@ -47,10 +48,12 @@ export class GeckoTerminalProvider{
       const buys=asInteger(tx.buys),sells=asInteger(tx.sells);
       const buyers=asInteger(tx.buyers),sellers=asInteger(tx.sellers);
       const liquidity=asNumber(attrs.reserve_in_usd);
+      const dexId=typeof attrs.address==="string"&&attrs.address.trim()?geckoDexId(relations):undefined;
       const snapshot={
         chain_id:chainId,contract_address:address,observed_at:response.requested_at,received_at:response.received_at,
         source_id:this.providerId,price_usd:price,
         ...(typeof attrs.address==="string"?{pool_address:attrs.address}:{}),
+        ...(dexId?{dex_id:dexId}:{}),
         ...(liquidity!==null?{liquidity_usd:liquidity}:{}),
         ...(asNumber(volume.m5)!==null?{volume_5m_usd:asNumber(volume.m5)}:{}),
         ...(asNumber(volume.h1)!==null?{volume_1h_usd:asNumber(volume.h1)}:{}),

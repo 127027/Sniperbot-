@@ -8,9 +8,9 @@ function jsonResponse(data,status=200){
 const fixture={
   data:[{
     id:"solana_PoolA",type:"pool",
-    attributes:{base_token_price_usd:"0.125",reserve_in_usd:"42000",volume_usd:{m5:"3400",h1:"19000"},
+    attributes:{address:"PoolA",base_token_price_usd:"0.125",reserve_in_usd:"42000",volume_usd:{m5:"3400",h1:"19000"},
       transactions:{m5:{buys:17,sells:6,buyers:11,sellers:4}},market_cap_usd:"1250000"},
-    relationships:{network:{data:{id:"solana",type:"network"}},base_token:{data:{id:"solana_MintA",type:"token"}}}
+    relationships:{network:{data:{id:"solana",type:"network"}},base_token:{data:{id:"solana_MintA",type:"token"}},dex:{data:{id:"raydium_clmm",type:"dex"}}}
   }],
   included:[{id:"solana_MintA",type:"token",attributes:{address:"MintA",name:"Test",symbol:"TST"}}]
 };
@@ -26,6 +26,7 @@ test("GeckoTerminal new pools maps price, liquidity, volume, transactions and di
   const s=snapshots[0];
   assert.equal(s.chain_id,"solana:mainnet-beta");
   assert.equal(s.contract_address,"MintA");
+  assert.equal(s.dex_id,"raydium_clmm");
   assert.equal(s.price_usd,0.125);
   assert.equal(s.liquidity_usd,42000);
   assert.equal(s.volume_5m_usd,3400);

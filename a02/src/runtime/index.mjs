@@ -2,6 +2,8 @@ import path from "node:path";
 import {buildLocalMarketShadow} from "../core/local-market-shadow.mjs";
 import {persistTargetedHistory} from "./targeted-history.mjs";
 import {writePaperPoolWatch} from "./paper-pool-sampler.mjs";
+import {buildMarketCoverage,persistMarketCoverage} from "./market-coverage.mjs";
+import {normalizeDexId} from "../adapters/pool-venue.mjs";
 import {ingestDiscoveryReceipts} from "./discovery-inbox.mjs";
 import {ingestPoolLeads} from "./pool-event-inbox.mjs";
 import {mkdir,stat} from "node:fs/promises";
@@ -147,6 +149,7 @@ export class MarketCollector{
   }
   for(const [id,c] of candidates)candidates.set(id,guardHolderEvidence(c,startedAt,this.config.runtime?.chain_evidence_refresh_seconds??900));
   let accepted=0,rejected=0,received=0,trackingUpdates=0;
+  const acceptedObservations=[];
   for(const provider of providers){
    const result={provider_id:provider.providerId,status:"UNKNOWN",snapshots_received:0,snapshots_accepted:0,issues:[],data_field_gaps:[]};
    let report={};
@@ -167,8 +170,10 @@ export class MarketCollector{
       const receivedAt=s.received_at??nowIso(this.clock);parseUtc(receivedAt,"received_at");
       if(inspectClock(s.observed_at,Date.parse(receivedAt),(this.config.max_future_clock_skew_seconds??60)*1000).status==="FUTURE")throw new Error("OBSERVATION_TIMESTAMP_IN_FUTURE");
       if(!Number.isFinite(s.price_usd)||s.price_usd<=0)throw new Error("PRICE_USD_INVALID");
+      const dexId=normalizeDexId(s.dex_id);
       const point={chain_id:chainId,contract_address:address,observed_at:s.observed_at,received_at:receivedAt,
        source_id:typeof s.source_id==="string"&&s.source_id.trim()?s.source_id:provider.providerId,
+       ...(dexId?{dex_id:dexId}:{}),
        ...(s.pool_address?{pool_address:s.pool_address}:{}),
        ...(s.source_url?{source_url:s.source_url}:{}),price_usd:s.price_usd,
        ...(s.liquidity_usd===undefined?{}:{liquidity_usd:s.liquidity_usd}),
@@ -199,6 +204,7 @@ export class MarketCollector{
       merged.market_history=history;merged.sources=mergeSources(existing?.sources,incoming.sources);
       const errors=validateCandidate(merged);if(errors.length)throw new Error("CANDIDATE_INVALID:"+errors.join(","));
       candidates.set(merged.asset_id,merged);await this.index.upsert(merged);accepted++;result.snapshots_accepted++;
+      acceptedObservations.push({...point,provider_id:provider.providerId});
      }catch(error){rejected++;result.issues.push(error.code?error.code+":"+error.message:(error.message??"SNAPSHOT_REJECTED"));}
     }
     const missing=Object.values(result.data_fields).includes("DATENFELD_FEHLT");
@@ -220,6 +226,15 @@ export class MarketCollector{
     }
    }
    providerResults.push(result);
+  }
+  let marketCoverage;
+  try{
+   const report=buildMarketCoverage({now:Date.parse(nowIso(this.clock)),scanStartedAt:startedAt,
+    catalogCandidates:candidates.values(),acceptedObservations,providerReports:providerResults});
+   await persistMarketCoverage(this.dataDir,report);
+   marketCoverage={status:"READY",generated_at:report.generated_at,global_market_coverage:report.global_market_coverage};
+  }catch{
+   marketCoverage={status:"ERROR",reason:"MARKET_COVERAGE_PERSIST_FAILED"};
   }
   // Research-only local assessment before any GitHub catalog upload. A
   // failed shadow analysis does not block the collector or confer trade authority.
@@ -319,7 +334,7 @@ export class MarketCollector{
   }
   const dataFieldGaps=[...gapMap.values()];
   return this.#status({process:"collector",status,generated_at:nowIso(this.clock),mode:"PAPER_ONLY",providers:providerResults,
-   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,
+   snapshots_received:received,snapshots_accepted:accepted,snapshots_rejected:rejected,tracking_updates:trackingUpdates,local_catalog_recovered:recoveredDiff,run_duration_seconds:(Date.parse(nowIso(this.clock))-Date.parse(startedAt))/1000,data_field_gaps:dataFieldGaps,market_coverage:marketCoverage,
    discovery_intake:discoveryIntake,pool_event_intake:poolLeadIntake,local_market_shadow:localMarketShadow,opportunity_screen:opportunityScreen,...(paperPoolWatch?{paper_pool_watch:paperPoolWatch}:{}),catalog_read_status:remote?"VERIFIED":"FAILED",publication_status:publicationError?"FAILED":publication?"VERIFIED":"NOT_ATTEMPTED",...(publicationError?{last_error:publicationError}:{}),source_quotas:[...providerResults.flatMap(p=>p.quota??[]),...this.chainQuotaEvents],...(publication?{publication}:{})});
  }
 }

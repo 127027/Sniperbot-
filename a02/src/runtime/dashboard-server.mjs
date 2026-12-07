@@ -8,6 +8,7 @@ import {DashboardService,readPaperStrategyStatus} from "./dashboard.mjs";
 import {readStrategyPreview} from "./strategy-preview.mjs";
 import {readPoolEventStatus} from "./pool-event-inbox.mjs";
 import {readParallelStatus} from "./parallel-research-runtime.mjs";
+import {readMarketCoverage} from "./market-coverage.mjs";
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(here,"../..");
@@ -32,14 +33,15 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.url==="/api/strategy"){
   const paper=config.runtime?.integration_stage==="PAPER_LOCAL";
-  const [strategy,poolEvents,parallel,paperState,{research,coordinator_progress}]=await Promise.all([
+  const [strategy,poolEvents,parallel,paperState,{research,coordinator_progress},marketCoverage]=await Promise.all([
    paper?readPaperStrategyStatus(dataDir):readStrategyPreview(dataDir),
    readPoolEventStatus(dataDir),
    readParallelStatus(dataDir,researchProtocol),
    service.getLocalPaperState(),
    service.getLocalResearchState(),
+   readMarketCoverage(dataDir),
   ]);
-  const body={...strategy,...paperState,research,coordinator_progress,research_protocol:researchProtocol,strategy_mode:paper?"PAPER_LOCAL":"SHADOW_ONLY",pool_events:poolEvents,parallel_research:parallel};
+  const body={...strategy,...paperState,research,coordinator_progress,research_protocol:researchProtocol,strategy_mode:paper?"PAPER_LOCAL":"SHADOW_ONLY",pool_events:poolEvents,parallel_research:parallel,market_coverage:marketCoverage};
   res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(body));return;
  }
  if(req.url==="/api/diag"||req.url==="/api/state"){
