@@ -24,8 +24,10 @@ export function selectWorkers(config){
  const stage=configuredStage??"SHADOW_ONLY";
  const protocol=config?.runtime?.research_protocol??"V2";
  if(!["SHADOW_ONLY","PAPER_LOCAL"].includes(stage)||stage==="PAPER_LOCAL"&&config?.mode!=="PAPER_ONLY")throw Error("INTEGRATION_STAGE_CONFIG_INVALID");
- if(!["V2","V3"].includes(protocol)||protocol==="V3"&&(config?.mode!=="PAPER_ONLY"||configuredStage==null))throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
+ if(!["V2","V3","COIN_REVIEW_V1"].includes(protocol)||protocol==="V3"&&(config?.mode!=="PAPER_ONLY"||configuredStage==null)||
+    protocol==="COIN_REVIEW_V1"&&(config.mode!=="PAPER_ONLY"||configuredStage!=="SHADOW_ONLY"||config.runtime?.coin_review_dispatch_approved!==true))throw Error("RESEARCH_PROTOCOL_CONFIG_INVALID");
  return WORKERS.map(worker=>{
+  if(worker.id==="coordinator"&&protocol==="COIN_REVIEW_V1")return {...worker,script:"src/runtime/coin-review-process.mjs",args:[]};
   if(worker.id==="coordinator"&&protocol==="V3")return {...worker,script:"scripts/research-v3-pilot.mjs",args:[]};
   if(worker.id==="strategy-preview"&&stage==="PAPER_LOCAL")return PAPER_WORKER;
   return worker;

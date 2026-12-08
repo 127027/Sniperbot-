@@ -37,12 +37,23 @@ function Remove-AbandonedA02Lock([string]$file) {
     }
 }
 
+if ($env:A02_CI_STARTUP_CHECK -ceq '1') {
+    $config = Get-Content -LiteralPath (Join-Path $root 'config/defaults.json') -Raw | ConvertFrom-Json
+    if ($config.mode -cne 'PAPER_ONLY' -or $config.runtime.research_protocol -cne 'COIN_REVIEW_V1' -or
+        $config.runtime.integration_stage -cne 'SHADOW_ONLY' -or $config.runtime.coin_review_dispatch_approved -ne $true) {
+        throw 'Falsches 5x2-Profil im Windows-Paket.'
+    }
+    $npmCheck = Get-Command npm.cmd -ErrorAction Stop
+    & $npmCheck.Source test
+    exit $LASTEXITCODE
+}
+
 try {
     Write-Host 'SNIPERBOT A02 | EIN START | PAPER_ONLY' -ForegroundColor Cyan
     $mutex = [System.Threading.Mutex]::new($false, 'Local\SniperbotA02-OneStart')
     try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { throw 'A02 ist bereits gestartet. Keine zweite Instanz.' }
-    $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|research-v3-pilot|dot1-pilot|strategy-preview-process|strategy-paper-process|pool-event-process|supervisor)\.mjs(?:$|[\s"])'
+    $pattern = '(?i)(?:^|[\\/\s"])(?:collector-process|engine-process|dashboard-server|research-v2-pilot|research-v3-pilot|coin-review-process|dot1-pilot|strategy-preview-process|strategy-paper-process|pool-event-process|supervisor)\.mjs(?:$|[\s"])'
     $old = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -match $pattern })
     if ($old.Count -gt 0) {
         throw ('A02-Prozesse laufen bereits (PID ' + (($old | ForEach-Object {$_.ProcessId}) -join ', ') + '). Alte Instanz kontrolliert beenden. Kein automatisches Toeten fremder Prozesse.')
@@ -61,7 +72,9 @@ try {
     if ($cfg.mode -ne 'PAPER_ONLY' -or $cfg.runtime.data_directory -ne '.a02-data') { throw 'PAPER_ONLY / Datenverzeichnis ungueltig.' }
     $data = Join-Path $root '.a02-data'
     $saved = Join-Path $data 'coordination/research-poll-v2-state.json'
-    if (-not (Test-Path -LiteralPath $saved -PathType Leaf)) {
+    if ($cfg.runtime.research_protocol -eq 'COIN_REVIEW_V1') {
+        Write-Host '5x2-Testmodus: Dot-Empfehlungen im Dashboard, keine neuen Buchungen durch diese Empfehlungen.' -ForegroundColor Cyan
+    } elseif (-not (Test-Path -LiteralPath $saved -PathType Leaf)) {
         Write-Host 'Kein vorhandener Poll-Zustand gefunden. Bei Upgrade: zuerst alten vollstaendigen .a02-data-Ordner kopieren.' -ForegroundColor Yellow
         $answer = Read-Host 'Nur bei bewusster Neuinstallation ohne offenen Altauftrag NEU eingeben (sonst abbrechen)'
         if ($answer -cne 'NEU') { throw 'Start abgebrochen, Daten bleiben unveraendert.' }

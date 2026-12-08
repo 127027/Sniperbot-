@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {expandCatalogFile,CatalogBlobCache,parseCatalogManifest,readVerifiedCatalogFile} from "./catalog-shards.mjs";
 import {ROLES,jobPathV2,parseEventV2,validateResearchJobV2} from "../contracts/research-v2.mjs";
 import {jobPathV3,parseEventV3,validateResearchJobV3} from "../contracts/research-v3.mjs";
+import {coinReviewPath,parseCoinReviewCommand,validateCoinReviewJob} from "../contracts/coin-review-v1.mjs";
 const ROOT="https://api.github.com/repos/127027/Sniperbot-";
 const SHA=/^[a-f0-9]{40}$/;
 const branch="r32-data";
@@ -31,8 +32,9 @@ export class ResearchGitHubTransportV2{
   if(typeof fetchImpl!=="function")throw error("FETCH_NOT_AVAILABLE");
   if(!ROLES.includes(role)||!Number.isSafeInteger(prNumber)||prNumber<1)throw error("V2_CHANNEL_REQUIRED");
   if(!["WORK","POLL"].includes(dispatchMode))throw error("DISPATCH_MODE_INVALID");
-  if(!["V2","V3"].includes(protocol)||protocol==="V3"&&dispatchMode!=="POLL")throw error("RESEARCH_PROTOCOL_INVALID");
-  this.protocol=protocol;this.jobPath=protocol==="V3"?jobPathV3:jobPathV2;this.parseEvent=protocol==="V3"?parseEventV3:parseEventV2;this.validateJob=protocol==="V3"?validateResearchJobV3:validateResearchJobV2;
+  if(!["V2","V3","COIN_REVIEW_V1"].includes(protocol)||protocol!=="V2"&&dispatchMode!=="POLL")throw error("RESEARCH_PROTOCOL_INVALID");
+  this.protocol=protocol;
+  [this.jobPath,this.parseEvent,this.validateJob]=protocol==="COIN_REVIEW_V1"?[coinReviewPath,parseCoinReviewCommand,validateCoinReviewJob]:protocol==="V3"?[jobPathV3,parseEventV3,validateResearchJobV3]:[jobPathV2,parseEventV2,validateResearchJobV2];
   this.dispatchMode=dispatchMode;this.role=role;this.prNumber=prNumber;this.token=token.trim();this.fetchImpl=fetchImpl;this.catalogCache=new CatalogBlobCache(catalogCacheDir);
  }
  async #api(url,{method="GET",body}={}){
