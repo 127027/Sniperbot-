@@ -1,39 +1,39 @@
 {
   "schema": "cleanroom.collector-health.v1",
   "mode": "RESEARCH_ONLY",
-  "run_id": "48205008323",
+  "run_id": "48312450993",
   "event": "schedule",
   "sample": 0,
-  "started_at": "2026-12-09T01:27:43.783Z",
-  "finished_at": "2026-12-09T01:27:56.621Z",
+  "started_at": "2026-12-09T13:27:34.309Z",
+  "finished_at": "2026-12-09T13:27:48.548Z",
   "status": "OK",
   "failed_cycles_in_run": 0,
-  "snapshot": "2026-12-09T01:27:56.295Z",
+  "snapshot": "2026-12-09T13:27:48.327Z",
   "fresh_research_quotes": 78,
   "steps": [
     {
       "file": "market-probe.mjs",
       "exit_code": 0,
       "error": null,
-      "finished_at": "2026-12-09T01:27:44.648Z"
+      "finished_at": "2026-12-09T13:27:35.912Z"
     },
     {
       "file": "evidence.mjs",
       "exit_code": 0,
       "error": null,
-      "finished_at": "2026-12-09T01:27:44.896Z"
+      "finished_at": "2026-12-09T13:27:36.094Z"
     },
     {
       "file": "targeted.mjs",
       "exit_code": 0,
       "error": null,
-      "finished_at": "2026-12-09T01:27:56.345Z"
+      "finished_at": "2026-12-09T13:27:48.365Z"
     },
     {
       "file": "token-registry.mjs",
       "exit_code": 0,
       "error": null,
-      "finished_at": "2026-12-09T01:27:56.605Z"
+      "finished_at": "2026-12-09T13:27:48.536Z"
     }
   ],
   "summary": {
@@ -43,42 +43,48 @@
     "support_selected": 0,
     "support_with_pool": 0,
     "support_fresh_quotes": 0,
-    "contract_quote_eligible": 11,
+    "contract_quote_eligible": 22,
     "contract_quote_candidates": 1,
     "contract_quote_hits": 0,
-    "contract_quote_chain": "avalanche",
-    "contract_quote_status": "OK_NO_FRESH_MATCH",
+    "contract_quote_chain": "bsc",
+    "contract_quote_status": "HTTP_429",
     "contract_quote_provider_error": null,
     "contract_quote_single_retry": false,
-    "raw_new_to_registry": 25,
+    "raw_new_to_registry": 32,
     "raw_first_selected": 48,
     "raw_overlap_previous_cycle": 0,
-    "raw_current_selected": 25,
-    "raw_backlog_selected": 23,
-    "raw_cumulative_selection_keys": 4660,
+    "raw_current_selected": 32,
+    "raw_backlog_selected": 16,
+    "raw_cumulative_selection_keys": 4708,
     "cache_primary_risk": 0,
     "cache_secondary_risk": 0,
-    "cache_kraken_mapping": 1,
+    "cache_kraken_mapping": 0,
     "assets": 240,
     "raw_leads_checked": 48,
-    "raw_leads_with_pool": 20,
-    "raw_leads_with_timestamped_quote": 4,
-    "pool_mapped": 208,
-    "fresh_quote_and_pool": 74,
+    "raw_leads_with_pool": 29,
+    "raw_leads_with_timestamped_quote": 2,
+    "pool_mapped": 215,
+    "fresh_quote_and_pool": 76,
     "security_fields": 23,
-    "raw_leads_with_security_fields": 8,
-    "fallback_quotes": 4,
-    "kraken_quotes": 3,
+    "raw_leads_with_security_fields": 1,
+    "fallback_quotes": 2,
+    "kraken_quotes": 5,
     "news": 30,
-    "registry_total": 7357,
-    "registry_added": 32
+    "registry_total": 7437,
+    "registry_added": 80
   },
   "provider_statuses": {
+    "api.geckoterminal.com": {
+      "OK": 5,
+      "HTTP_429": 1
+    },
     "api.dexscreener.com": {
-      "OK": 18
+      "OK": 17
     },
     "api.coingecko.com": {
-      "OK": 5
+      "OK": 3,
+      "HTTP_429": 1,
+      "SKIPPED_PROVIDER_COOLDOWN": 1
     },
     "www.coindesk.com": {
       "OK": 1
@@ -87,21 +93,17 @@
       "OK": 1
     },
     "api.gopluslabs.io": {
-      "OK": 34
+      "OK": 35
     },
     "api.honeypot.is": {
-      "OK": 7,
-      "HTTP_404": 1
+      "HTTP_404": 10,
+      "OK": 4
     },
     "api.rugcheck.xyz": {
-      "OK": 16
+      "OK": 10
     },
     "api.frankfurter.dev": {
       "OK": 1
-    },
-    "api.geckoterminal.com": {
-      "OK": 5,
-      "HTTP_429": 1
     },
     "api.kraken.com": {
       "OK": 13
