@@ -3,652 +3,6 @@
   "samples": [
     {
       "run_id": "45823538136",
-      "sample": 0,
-      "planned_at": "2026-11-26T12:58:27.421Z",
-      "started_at": "2026-11-26T12:58:27.428Z",
-      "finished_at": "2026-11-26T12:58:34.990Z",
-      "status": "OK",
-      "steps": [
-        {
-          "file": "market-probe.mjs",
-          "exit_code": 0,
-          "error": null,
-          "finished_at": "2026-11-26T12:58:27.955Z"
-        },
-        {
-          "file": "evidence.mjs",
-          "exit_code": 0,
-          "error": null,
-          "finished_at": "2026-11-26T12:58:28.237Z"
-        },
-        {
-          "file": "targeted.mjs",
-          "exit_code": 0,
-          "error": null,
-          "finished_at": "2026-11-26T12:58:34.926Z"
-        },
-        {
-          "file": "token-registry.mjs",
-          "exit_code": 0,
-          "error": null,
-          "finished_at": "2026-11-26T12:58:34.986Z"
-        }
-      ],
-      "summary": {
-        "assets": 82,
-        "pool_mapped": 79,
-        "fresh_quote_and_pool": 69,
-        "security_fields": 28,
-        "fallback_quotes": 0,
-        "kraken_quotes": 6,
-        "news": 30,
-        "registry_total": 238,
-        "registry_added": 238
-      },
-      "source_logs": [
-        {
-          "name": "GeckoTerminal solana",
-          "url": "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.451Z",
-          "finished_at": "2026-11-26T12:58:27.566Z",
-          "status": "OK",
-          "row_count": 20
-        },
-        {
-          "name": "GeckoTerminal eth",
-          "url": "https://api.geckoterminal.com/api/v2/networks/eth/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.566Z",
-          "finished_at": "2026-11-26T12:58:27.599Z",
-          "status": "OK",
-          "row_count": 20
-        },
-        {
-          "name": "GeckoTerminal bsc",
-          "url": "https://api.geckoterminal.com/api/v2/networks/bsc/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.599Z",
-          "finished_at": "2026-11-26T12:58:27.640Z",
-          "status": "OK",
-          "row_count": 20
-        },
-        {
-          "name": "GeckoTerminal base",
-          "url": "https://api.geckoterminal.com/api/v2/networks/base/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.640Z",
-          "finished_at": "2026-11-26T12:58:27.679Z",
-          "status": "OK",
-          "row_count": 20
-        },
-        {
-          "name": "GeckoTerminal arbitrum",
-          "url": "https://api.geckoterminal.com/api/v2/networks/arbitrum/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.679Z",
-          "finished_at": "2026-11-26T12:58:27.718Z",
-          "status": "OK",
-          "row_count": 20
-        },
-        {
-          "name": "GeckoTerminal polygon_pos",
-          "url": "https://api.geckoterminal.com/api/v2/networks/polygon_pos/new_pools?include=base_token,quote_token&page=1",
-          "started_at": "2026-11-26T12:58:27.718Z",
-          "finished_at": "2026-11-26T12:58:27.731Z",
-          "status": "HTTP_429",
-          "row_count": 0
-        },
-        {
-          "name": "DEX Screener profiles",
-          "url": "https://api.dexscreener.com/token-profiles/latest/v1",
-          "started_at": "2026-11-26T12:58:27.731Z",
-          "finished_at": "2026-11-26T12:58:27.828Z",
-          "status": "OK",
-          "row_count": 30
-        },
-        {
-          "name": "CoinGecko EUR meme markets",
-          "url": "https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&category=meme-token&per_page=100&page=1&price_change_percentage=1h",
-          "started_at": "2026-11-26T12:58:27.828Z",
-          "finished_at": "2026-11-26T12:58:27.947Z",
-          "status": "OK",
-          "row_count": 100
-        },
-        {
-          "url": "https://api.coingecko.com/api/v3/coins/list?include_platform=true",
-          "started_at": "2026-11-26T12:58:27.976Z",
-          "finished_at": "2026-11-26T12:58:28.154Z",
-          "status": "OK",
-          "http_status": 200,
-          "row_count": 21239
-        },
-        {
-          "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
-          "started_at": "2026-11-26T12:58:27.997Z",
-          "finished_at": "2026-11-26T12:58:28.222Z",
-          "status": "OK",
-          "http_status": 200,
-          "row_count": 15
-        },
-        {
-          "url": "https://cointelegraph.com/rss",
-          "started_at": "2026-11-26T12:58:27.998Z",
-          "finished_at": "2026-11-26T12:58:28.101Z",
-          "status": "OK",
-          "http_status": 200,
-          "row_count": 15
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/avalanche/0xa659d083b677d6bffe1cb704e1473b896727be6d,0x6f911b6b39bcc665a463129c94b5380a4387b7eb,0x846e52d0dd71c2fdc891538b2d37ff84345c7b9f,0x0f875ae3eb1fc8a3289657676fc2a288585982a5,0xeb2729257280580694a06c499cb8c622e74215c8,0x4586af10ecceed4e383e3f2ec93b6c61e26500b5",
-          "started_at": "2026-11-26T12:58:28.283Z",
-          "finished_at": "2026-11-26T12:58:28.349Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/bsc/0x7bd6fabd64813c48545c9c0e312a0099d9be2540,0xeccbb861c0dda7efd964010085488b69317e4444,0x88b985007d714d1578bccdec2303212c14946cdc,0x7fd94b91dc084ff75e63e373578c9312107eb64b,0x19c018e13cff682e729cc7b5fb68c8a641bf98a4,0x6d5ad1592ed9d6d1df9b93c793ab759573ed6714,0xe054017a2f0ecfa294b08a74af319bce0b985a39,0x82ec31d69b3c289e541b50e30681fd1acad24444",
-          "started_at": "2026-11-26T12:58:28.283Z",
-          "finished_at": "2026-11-26T12:58:28.350Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/ethereum/0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce,0x6982508145454ce325ddbe47a25d4ec3d2311933,0x6418c0dd099a9fda397c766304cdd918233e8847,0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c,0x1151cb3d861920e07a38e03eead12c32178567f6,0xcf0c122c6b73ff809c693db761e7baebe62b6a2e,0x8ed97a637a790be1feff5e888d43629dc05408f6,0xac57de9c1a09fec648e93eb98875b212db0d460b,0xa35923162c49cf95e6bf26623385eb431ad920d3,0xdd3b11ef34cd511a2da159034a05fcb94d806686,0xaaee1a9723aadb7afa2810263653a34ba2c21c7a,0xf017d3690346eb8234b85f74cee5e15821fee1f4,0xfee293840d23b0b2de8c55e1cf7a9f01c157767c,0x7a58c0be72be218b41c608b7fe7c5bb630736c71,0x812ba41e071c7b7fa4ebcfb62df5f45f6fa853ee,0xb131f4a55907b10d1f0a50d8ab8fa09ec342cd74,0xb1dc57ed65b3bce06e1d5645d0304fe84cc8963d,0x9579dde255f9a982d2598ff87fdcf2887ea8a273,0x761d38e5ddf6ccf6cf7c55759d5210750b5d60f3,0xe018d1e8747ac44d87d35197ba1e9a73a721097c,0x4dc26fc5854e7648a064a4abd590bbe71724c277,0x0d37af9d8ae74f35f3a38bd2a08fcb29890ca6d2",
-          "started_at": "2026-11-26T12:58:28.261Z",
-          "finished_at": "2026-11-26T12:58:28.351Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/bsc/0x22b1458e780f8fa71e2f84502cee8b5a3cc731fa,0x25d887ce7a35172c62febfd67a1856f20faebb00,0x924fa68a0fc644485b8df8abfa0a41c2e7744444,0x6418c0dd099a9fda397c766304cdd918233e8847,0xa697e272a73744b343528c3bc4702f2565b2f422,0xfb5b838b6cfeedc2873ab27866079ac55363d37e,0xba2ae424d960c26247dd6c32edc70b295c744c43,0x80f1ff15b887cb19295d88c8c16f89d47f6d8888,0x6bdcce4a559076e37755a78ce0c06214e59e4444,0xfebfa339e44c28e2aa9e62ea1027c9cb4e378605,0xba38b3c706f7a515ff7c8db04daa0a134ec46d2b,0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413,0xbab528425edb1e0e36d3719bc3307d9c8cce8888,0x3d4f0513e8a29669b960f9dbca61861548a9a760,0xc748673057861a797275cd8a068abb95a902e8de,0xbeea1d618e533a387d941f58a7d4c9b7bd377777,0x9daf1a070f882d870a8d58d7a27041c752f3b88d,0x6a2608dabe09bc1128eec7275b92dfb939d5db3f,0x2859e4544c4bb03966803b044a93563bd2d0dd4d,0x20482b0b4d9d8f60d3ab432b92f4c4b901a0d10c,0xa7440029eca41deabd8775ef1d6086b37d4df8d6,0xfe189e97832da1573e4e4ff034f4ffc3a15c7777,0x5c85d6c6825ab4032337f11ee92a72df936b46f6,0x6ec90334d89dbdc89e08a133271be3d104128edb,0x20d6015660b3fe52e6690a889b5c51f69902ce0e,0x94162acc63812d53ac2bcf1f4aef65863273e63b,0x8b953e1b3d563c40f688350eb859575be0989fd7,0x595e21b20e78674f8a64c1566a20b2b316bc3511,0x997a58129890bbda032231a52ed1ddc845fc18e1,0xda05ca5303d75f14e298fb8aeff51fd2f2105803",
-          "started_at": "2026-11-26T12:58:28.282Z",
-          "finished_at": "2026-11-26T12:58:28.352Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/solana/2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv,J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr,6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,BeGY8KqKxboEwRbJd1q9H2K829jS4Rc5dEyNMYXCbV5p,DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY,9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump,Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk,dog1viwbb2vWDpER5FrJ4YFG6gq6XuyFohUe9TXN65u,u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY,FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P,7dUKUopcNWW6CcU4eRxCHh1uiMh32zDrmGf6ufqhxann,9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump,2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm,2Wu1g2ft7qZHfTpfzP3wLdfPeV1is4EwQ3CXBfRYAciD,ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82,vQoYWru2pbUdcVkUrRH74ktQDJgVjRcDvsoDbUzM5n9,ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr,2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump,MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5,7kN5FQMD8ja4bzysEgc5FXmryKd6gCgjiWnhksjHCFb3,A7n89LqW67HJKzJkdWZa2xojuK4N5GBKHz3dfjATCZPz,5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2,8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn,Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump,AiXxRGmRc5oDiFXbEeRX9obPpr3Zir7rks1ef2NjddiF,Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump,HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
-          "started_at": "2026-11-26T12:58:28.353Z",
-          "finished_at": "2026-11-26T12:58:28.383Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/polygon/0xa3f751662e282e83ec3cbc387d225ca56dd63d3a,0xe5b49820e5a1063f6f4ddf851327b5e8b2301048,0xe0339c80ffde91f3e20494df88d4206d86024cdf",
-          "started_at": "2026-11-26T12:58:28.352Z",
-          "finished_at": "2026-11-26T12:58:28.386Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/solana/7ZCm8WBN9aLa3o47SoYctU6iLdj7wkGG5SV2hE5CgtD5,G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG,mtQ5jWgCqrgBiSut29b4HV19RkMBGA6vidwTMqhNmyy,y1AZt42vceCmStjW4zetK3VoNarC1VxJ5iDjpiupump,63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9,2UfBjNeDwzZsoUnr3hNKF4vkzAgiGmBNYCAxLq72cPa2,14zP2ToQ79XWvc7FQpm4bRnp9d6Mp1rFfsUW3gpLcRX,AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump,3vgopg7xm3EWkXfxmWPUpcf7g939hecfqg18sLuXDzVt,Hg8bKz4mvs8KNj9zew1cEF9tDw1x2GViB4RFZjVEmfrD",
-          "started_at": "2026-11-26T12:58:28.353Z",
-          "finished_at": "2026-11-26T12:58:28.387Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/arbitrum/0x25d887ce7a35172c62febfd67a1856f20faebb00,0x09199d9a5f4448d0848e4395d065e1ad9c4a1f74,0x527e8d368298dea5a53be257e5300f4dbafb7a97,0x9f07f8a82cb1af1466252e505b7b7ddee103bc91,0x37a645648df29205c6261289983fb04ecd70b4b3",
-          "started_at": "2026-11-26T12:58:28.352Z",
-          "finished_at": "2026-11-26T12:58:28.388Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.dexscreener.com/tokens/v1/base/0x50da645f148798f68ef2d7db7c1cb22a6819bb2c,0xb166e8b140d35d9d8226e40c09f757bac5a4d87d,0x58ecef26335af7b04a998105a6603b0dc475af33,0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4,0xb3e3c89b8d9c88b1fe96856e382959ee6291ebba,0x2da56acb9ea78330f947bd57c54119debda7af71,0x532f27101965dd16442e59d40670faf5ebb142e4,0x4ed4e862860bed51a9570b96d89af5e1b0efefed,0x5ca35ebc4f25b042d2cae75914c7e882e631fa9a,0x4a9f3ed92892c0168dc194ec3867f8316288b32a,0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825",
-          "started_at": "2026-11-26T12:58:28.388Z",
-          "finished_at": "2026-11-26T12:58:28.419Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce,0x6982508145454ce325ddbe47a25d4ec3d2311933,0x6418c0dd099a9fda397c766304cdd918233e8847,0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c,0x1151cb3d861920e07a38e03eead12c32178567f6,0xcf0c122c6b73ff809c693db761e7baebe62b6a2e,0x8ed97a637a790be1feff5e888d43629dc05408f6,0xac57de9c1a09fec648e93eb98875b212db0d460b,0xa35923162c49cf95e6bf26623385eb431ad920d3,0xdd3b11ef34cd511a2da159034a05fcb94d806686,0xaaee1a9723aadb7afa2810263653a34ba2c21c7a,0xfee293840d23b0b2de8c55e1cf7a9f01c157767c,0x7a58c0be72be218b41c608b7fe7c5bb630736c71,0x812ba41e071c7b7fa4ebcfb62df5f45f6fa853ee,0xb131f4a55907b10d1f0a50d8ab8fa09ec342cd74,0xb1dc57ed65b3bce06e1d5645d0304fe84cc8963d,0x9579dde255f9a982d2598ff87fdcf2887ea8a273,0x761d38e5ddf6ccf6cf7c55759d5210750b5d60f3,0xe018d1e8747ac44d87d35197ba1e9a73a721097c,0x4dc26fc5854e7648a064a4abd590bbe71724c277",
-          "started_at": "2026-11-26T12:58:28.419Z",
-          "finished_at": "2026-11-26T12:58:28.972Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x0d37af9d8ae74f35f3a38bd2a08fcb29890ca6d2",
-          "started_at": "2026-11-26T12:58:28.420Z",
-          "finished_at": "2026-11-26T12:58:28.985Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x22b1458e780f8fa71e2f84502cee8b5a3cc731fa,0x25d887ce7a35172c62febfd67a1856f20faebb00,0x924fa68a0fc644485b8df8abfa0a41c2e7744444,0x6418c0dd099a9fda397c766304cdd918233e8847,0xa697e272a73744b343528c3bc4702f2565b2f422,0xfb5b838b6cfeedc2873ab27866079ac55363d37e,0xba2ae424d960c26247dd6c32edc70b295c744c43,0x80f1ff15b887cb19295d88c8c16f89d47f6d8888,0x6bdcce4a559076e37755a78ce0c06214e59e4444,0xfebfa339e44c28e2aa9e62ea1027c9cb4e378605,0xba38b3c706f7a515ff7c8db04daa0a134ec46d2b,0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413,0xbab528425edb1e0e36d3719bc3307d9c8cce8888,0x3d4f0513e8a29669b960f9dbca61861548a9a760,0xc748673057861a797275cd8a068abb95a902e8de,0xbeea1d618e533a387d941f58a7d4c9b7bd377777,0x9daf1a070f882d870a8d58d7a27041c752f3b88d,0x6a2608dabe09bc1128eec7275b92dfb939d5db3f,0x2859e4544c4bb03966803b044a93563bd2d0dd4d,0x20482b0b4d9d8f60d3ab432b92f4c4b901a0d10c",
-          "started_at": "2026-11-26T12:58:28.421Z",
-          "finished_at": "2026-11-26T12:58:29.165Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/43114?contract_addresses=0xa659d083b677d6bffe1cb704e1473b896727be6d,0x6f911b6b39bcc665a463129c94b5380a4387b7eb,0xeb2729257280580694a06c499cb8c622e74215c8,0x4586af10ecceed4e383e3f2ec93b6c61e26500b5",
-          "started_at": "2026-11-26T12:58:29.165Z",
-          "finished_at": "2026-11-26T12:58:29.424Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/42161?contract_addresses=0x25d887ce7a35172c62febfd67a1856f20faebb00,0x09199d9a5f4448d0848e4395d065e1ad9c4a1f74,0x527e8d368298dea5a53be257e5300f4dbafb7a97,0x37a645648df29205c6261289983fb04ecd70b4b3",
-          "started_at": "2026-11-26T12:58:29.165Z",
-          "finished_at": "2026-11-26T12:58:29.431Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xa7440029eca41deabd8775ef1d6086b37d4df8d6,0xfe189e97832da1573e4e4ff034f4ffc3a15c7777,0x5c85d6c6825ab4032337f11ee92a72df936b46f6,0x6ec90334d89dbdc89e08a133271be3d104128edb,0x20d6015660b3fe52e6690a889b5c51f69902ce0e,0x8b953e1b3d563c40f688350eb859575be0989fd7,0x595e21b20e78674f8a64c1566a20b2b316bc3511,0x997a58129890bbda032231a52ed1ddc845fc18e1,0xda05ca5303d75f14e298fb8aeff51fd2f2105803,0x7bd6fabd64813c48545c9c0e312a0099d9be2540,0xeccbb861c0dda7efd964010085488b69317e4444,0x7fd94b91dc084ff75e63e373578c9312107eb64b,0x19c018e13cff682e729cc7b5fb68c8a641bf98a4,0x6d5ad1592ed9d6d1df9b93c793ab759573ed6714,0xe054017a2f0ecfa294b08a74af319bce0b985a39,0x82ec31d69b3c289e541b50e30681fd1acad24444",
-          "started_at": "2026-11-26T12:58:29.165Z",
-          "finished_at": "2026-11-26T12:58:29.444Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv,J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr,6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,BeGY8KqKxboEwRbJd1q9H2K829jS4Rc5dEyNMYXCbV5p,DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY,9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump,Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk,dog1viwbb2vWDpER5FrJ4YFG6gq6XuyFohUe9TXN65u,u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY,FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P,7dUKUopcNWW6CcU4eRxCHh1uiMh32zDrmGf6ufqhxann,9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump,2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm,2Wu1g2ft7qZHfTpfzP3wLdfPeV1is4EwQ3CXBfRYAciD,ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82,vQoYWru2pbUdcVkUrRH74ktQDJgVjRcDvsoDbUzM5n9,ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
-          "started_at": "2026-11-26T12:58:29.445Z",
-          "finished_at": "2026-11-26T12:58:29.693Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/137?contract_addresses=0xa3f751662e282e83ec3cbc387d225ca56dd63d3a,0xe5b49820e5a1063f6f4ddf851327b5e8b2301048,0xe0339c80ffde91f3e20494df88d4206d86024cdf",
-          "started_at": "2026-11-26T12:58:29.444Z",
-          "finished_at": "2026-11-26T12:58:29.704Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump,MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5,7kN5FQMD8ja4bzysEgc5FXmryKd6gCgjiWnhksjHCFb3,A7n89LqW67HJKzJkdWZa2xojuK4N5GBKHz3dfjATCZPz,5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2,8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn,Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump,AiXxRGmRc5oDiFXbEeRX9obPpr3Zir7rks1ef2NjddiF,Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump,HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR,7ZCm8WBN9aLa3o47SoYctU6iLdj7wkGG5SV2hE5CgtD5,G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG,y1AZt42vceCmStjW4zetK3VoNarC1VxJ5iDjpiupump,63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9,2UfBjNeDwzZsoUnr3hNKF4vkzAgiGmBNYCAxLq72cPa2,14zP2ToQ79XWvc7FQpm4bRnp9d6Mp1rFfsUW3gpLcRX,AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump,3vgopg7xm3EWkXfxmWPUpcf7g939hecfqg18sLuXDzVt,Hg8bKz4mvs8KNj9zew1cEF9tDw1x2GViB4RFZjVEmfrD",
-          "started_at": "2026-11-26T12:58:29.445Z",
-          "finished_at": "2026-11-26T12:58:29.712Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0x50da645f148798f68ef2d7db7c1cb22a6819bb2c,0xb166e8b140d35d9d8226e40c09f757bac5a4d87d,0x58ecef26335af7b04a998105a6603b0dc475af33,0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4,0xb3e3c89b8d9c88b1fe96856e382959ee6291ebba,0x2da56acb9ea78330f947bd57c54119debda7af71,0x532f27101965dd16442e59d40670faf5ebb142e4,0x4ed4e862860bed51a9570b96d89af5e1b0efefed,0x5ca35ebc4f25b042d2cae75914c7e882e631fa9a,0x4a9f3ed92892c0168dc194ec3867f8316288b32a,0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825",
-          "started_at": "2026-11-26T12:58:29.712Z",
-          "finished_at": "2026-11-26T12:58:29.959Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x9579dde255f9a982d2598ff87fdcf2887ea8a273",
-          "started_at": "2026-11-26T12:58:29.960Z",
-          "finished_at": "2026-11-26T12:58:30.218Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0xe018d1e8747ac44d87d35197ba1e9a73a721097c",
-          "started_at": "2026-11-26T12:58:29.959Z",
-          "finished_at": "2026-11-26T12:58:30.219Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
-          "started_at": "2026-11-26T12:58:30.219Z",
-          "finished_at": "2026-11-26T12:58:30.447Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0xb1dc57ed65b3bce06e1d5645d0304fe84cc8963d",
-          "started_at": "2026-11-26T12:58:30.219Z",
-          "finished_at": "2026-11-26T12:58:30.463Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn",
-          "started_at": "2026-11-26T12:58:30.463Z",
-          "finished_at": "2026-11-26T12:58:30.701Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x595e21b20e78674f8a64c1566a20b2b316bc3511",
-          "started_at": "2026-11-26T12:58:30.463Z",
-          "finished_at": "2026-11-26T12:58:30.703Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413",
-          "started_at": "2026-11-26T12:58:30.703Z",
-          "finished_at": "2026-11-26T12:58:30.938Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xbeea1d618e533a387d941f58a7d4c9b7bd377777",
-          "started_at": "2026-11-26T12:58:30.703Z",
-          "finished_at": "2026-11-26T12:58:30.945Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2",
-          "started_at": "2026-11-26T12:58:30.945Z",
-          "finished_at": "2026-11-26T12:58:31.183Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump",
-          "started_at": "2026-11-26T12:58:30.946Z",
-          "finished_at": "2026-11-26T12:58:31.191Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c",
-          "started_at": "2026-11-26T12:58:31.191Z",
-          "finished_at": "2026-11-26T12:58:31.436Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x5c85d6c6825ab4032337f11ee92a72df936b46f6",
-          "started_at": "2026-11-26T12:58:31.191Z",
-          "finished_at": "2026-11-26T12:58:31.436Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P",
-          "started_at": "2026-11-26T12:58:31.436Z",
-          "finished_at": "2026-11-26T12:58:31.666Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
-          "started_at": "2026-11-26T12:58:31.436Z",
-          "finished_at": "2026-11-26T12:58:31.676Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x2859e4544c4bb03966803b044a93563bd2d0dd4d",
-          "started_at": "2026-11-26T12:58:31.676Z",
-          "finished_at": "2026-11-26T12:58:31.906Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY",
-          "started_at": "2026-11-26T12:58:31.676Z",
-          "finished_at": "2026-11-26T12:58:31.916Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xe018d1e8747ac44d87d35197ba1e9a73a721097c&chainID=1&pair=0x796b05002bdfa2aaa9f01fc0ce0ceedbd1e20e0e8e1d1e282e1bbade325646ba",
-          "started_at": "2026-11-26T12:58:31.916Z",
-          "finished_at": "2026-11-26T12:58:32.113Z",
-          "http_status": 404,
-          "status": "HTTP_404"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xb1dc57ed65b3bce06e1d5645d0304fe84cc8963d&chainID=1&pair=0x3193fb534f41522adc9e74bebfe670b38561495c0ed47269b980a15718c4e564",
-          "started_at": "2026-11-26T12:58:31.918Z",
-          "finished_at": "2026-11-26T12:58:32.115Z",
-          "http_status": 404,
-          "status": "HTTP_404"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x9579dde255f9a982d2598ff87fdcf2887ea8a273&chainID=1&pair=0xa373316567ab57f84b9b810658413ce5abce0192cf24e5267a0b12ac7fd2475f",
-          "started_at": "2026-11-26T12:58:31.917Z",
-          "finished_at": "2026-11-26T12:58:32.257Z",
-          "http_status": 404,
-          "status": "HTTP_404"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x595e21b20e78674f8a64c1566a20b2b316bc3511&chainID=56&pair=0x3Ec74c0B38D23c07b042FC3d8073dA71E2c8f276",
-          "started_at": "2026-11-26T12:58:32.258Z",
-          "finished_at": "2026-11-26T12:58:32.414Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn/report/summary",
-          "started_at": "2026-11-26T12:58:32.258Z",
-          "finished_at": "2026-11-26T12:58:32.651Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR/report/summary",
-          "started_at": "2026-11-26T12:58:32.257Z",
-          "finished_at": "2026-11-26T12:58:32.652Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xbeea1d618e533a387d941f58a7d4c9b7bd377777&chainID=56&pair=0xE5Ae318389B8D6d09370a675479c64862152D126",
-          "started_at": "2026-11-26T12:58:32.652Z",
-          "finished_at": "2026-11-26T12:58:32.800Z",
-          "http_status": 404,
-          "status": "HTTP_404"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413&chainID=56&pair=0x38231d4ef9d33EBea944C75a21301ff6986499C3",
-          "started_at": "2026-11-26T12:58:32.652Z",
-          "finished_at": "2026-11-26T12:58:32.810Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x22b1458e780f8fa71e2f84502cee8b5a3cc731fa&chainID=56&pair=0x688aA9136e2d48C4cd4f117a40029C6BC18506F6",
-          "started_at": "2026-11-26T12:58:32.652Z",
-          "finished_at": "2026-11-26T12:58:32.812Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump/report/summary",
-          "started_at": "2026-11-26T12:58:32.812Z",
-          "finished_at": "2026-11-26T12:58:32.925Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2/report/summary",
-          "started_at": "2026-11-26T12:58:32.812Z",
-          "finished_at": "2026-11-26T12:58:32.928Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x5c85d6c6825ab4032337f11ee92a72df936b46f6&chainID=56&pair=0x90A54475D512B8f3852351611c38faD30a513491",
-          "started_at": "2026-11-26T12:58:32.812Z",
-          "finished_at": "2026-11-26T12:58:32.971Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump/report/summary",
-          "started_at": "2026-11-26T12:58:32.971Z",
-          "finished_at": "2026-11-26T12:58:33.085Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv/report/summary",
-          "started_at": "2026-11-26T12:58:32.971Z",
-          "finished_at": "2026-11-26T12:58:33.085Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c&chainID=1&pair=0x52c77b0CB827aFbAD022E6d6CAF2C44452eDbc39",
-          "started_at": "2026-11-26T12:58:32.971Z",
-          "finished_at": "2026-11-26T12:58:33.121Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY/report/summary",
-          "started_at": "2026-11-26T12:58:33.122Z",
-          "finished_at": "2026-11-26T12:58:33.235Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P/report/summary",
-          "started_at": "2026-11-26T12:58:33.121Z",
-          "finished_at": "2026-11-26T12:58:33.235Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x2859e4544c4bb03966803b044a93563bd2d0dd4d&chainID=56&pair=0x98386f283E088ad53048376fc1c3bf2F726f775A",
-          "started_at": "2026-11-26T12:58:33.122Z",
-          "finished_at": "2026-11-26T12:58:33.288Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump/report/summary",
-          "started_at": "2026-11-26T12:58:33.288Z",
-          "finished_at": "2026-11-26T12:58:33.401Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk/report/summary",
-          "started_at": "2026-11-26T12:58:33.288Z",
-          "finished_at": "2026-11-26T12:58:33.402Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xa35923162c49cf95e6bf26623385eb431ad920d3&chainID=1&pair=0x7baecE5d47f1BC5E1953FBE0E9931D54DAB6D810",
-          "started_at": "2026-11-26T12:58:33.288Z",
-          "finished_at": "2026-11-26T12:58:33.439Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm/report/summary",
-          "started_at": "2026-11-26T12:58:33.439Z",
-          "finished_at": "2026-11-26T12:58:33.553Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump/report/summary",
-          "started_at": "2026-11-26T12:58:33.439Z",
-          "finished_at": "2026-11-26T12:58:33.553Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.rugcheck.xyz/v1/tokens/7kN5FQMD8ja4bzysEgc5FXmryKd6gCgjiWnhksjHCFb3/report/summary",
-          "started_at": "2026-11-26T12:58:33.439Z",
-          "finished_at": "2026-11-26T12:58:33.790Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
-          "started_at": "2026-11-26T12:58:33.791Z",
-          "finished_at": "2026-11-26T12:58:33.863Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.geckoterminal.com/api/v2/networks/eth/pools/0x796b05002bdfa2aaa9f01fc0ce0ceedbd1e20e0e8e1d1e282e1bbade325646ba/ohlcv/minute?aggregate=1&limit=5&currency=usd&token=base",
-          "started_at": "2026-11-26T12:58:33.863Z",
-          "finished_at": "2026-11-26T12:58:33.892Z",
-          "http_status": 429,
-          "status": "HTTP_429"
-        },
-        {
-          "url": "https://api.geckoterminal.com/api/v2/networks/eth/pools/0xa373316567ab57f84b9b810658413ce5abce0192cf24e5267a0b12ac7fd2475f/ohlcv/minute?aggregate=1&limit=5&currency=usd&token=base",
-          "started_at": "2026-11-26T12:58:33.892Z",
-          "finished_at": "2026-11-26T12:58:33.921Z",
-          "http_status": 429,
-          "status": "HTTP_429"
-        },
-        {
-          "url": "https://api.coingecko.com/api/v3/exchanges/kraken/tickers?coin_ids=pepe-wojak%2Cpepe-intelligence%2Cnon-playable-shiba%2Canonymous-cat%2Czerebro%2Cbulla-3%2Cmemecore%2Cniu-lai%2Ccheems-token%2Ctroll-2%2Ccomedian%2Cmubarak%2Cspx6900%2Cpudgy-penguins%2Cneet%2Cmelania-meme%2Cordinals%2Cbinance-peg-shib%2Cjobcoin-2%2Cturbo%2Cuseless-3%2Cfartcoin%2Cdogwifcoin%2Cloaded-lions%2Chakimi",
-          "started_at": "2026-11-26T12:58:33.922Z",
-          "finished_at": "2026-11-26T12:58:33.977Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/AssetPairs",
-          "started_at": "2026-11-26T12:58:33.977Z",
-          "finished_at": "2026-11-26T12:58:34.149Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=ZEREBROEUR",
-          "started_at": "2026-11-26T12:58:34.150Z",
-          "finished_at": "2026-11-26T12:58:34.291Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=SPXEUR",
-          "started_at": "2026-11-26T12:58:34.151Z",
-          "finished_at": "2026-11-26T12:58:34.327Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=MELANIAEUR",
-          "started_at": "2026-11-26T12:58:34.329Z",
-          "finished_at": "2026-11-26T12:58:34.467Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=PENGUEUR",
-          "started_at": "2026-11-26T12:58:34.329Z",
-          "finished_at": "2026-11-26T12:58:34.480Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=TURBOEUR",
-          "started_at": "2026-11-26T12:58:34.482Z",
-          "finished_at": "2026-11-26T12:58:34.622Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=USELESSEUR",
-          "started_at": "2026-11-26T12:58:34.482Z",
-          "finished_at": "2026-11-26T12:58:34.625Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=WIFEUR",
-          "started_at": "2026-11-26T12:58:34.626Z",
-          "finished_at": "2026-11-26T12:58:34.765Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=FARTCOINEUR",
-          "started_at": "2026-11-26T12:58:34.626Z",
-          "finished_at": "2026-11-26T12:58:34.771Z",
-          "http_status": 200,
-          "status": "OK"
-        },
-        {
-          "url": "https://api.kraken.com/0/public/Trades?pair=LIONEUR",
-          "started_at": "2026-11-26T12:58:34.773Z",
-          "finished_at": "2026-11-26T12:58:34.913Z",
-          "http_status": 200,
-          "status": "OK"
-        }
-      ]
-    },
-    {
-      "run_id": "45823538136",
       "sample": 1,
       "planned_at": "2026-11-26T13:03:27.421Z",
       "started_at": "2026-11-26T13:03:27.512Z",
@@ -114322,6 +113676,828 @@
           "url": "https://api.kraken.com/0/public/Trades?pair=GOATEUR",
           "started_at": "2026-12-19T14:29:52.327Z",
           "finished_at": "2026-12-19T14:29:52.433Z",
+          "http_status": 200,
+          "status": "OK"
+        }
+      ]
+    },
+    {
+      "run_id": "50525178643",
+      "sample": 0,
+      "planned_at": "2026-12-19T18:42:48.092Z",
+      "started_at": "2026-12-19T18:42:48.128Z",
+      "finished_at": "2026-12-19T18:43:04.685Z",
+      "status": "OK",
+      "steps": [
+        {
+          "file": "market-probe.mjs",
+          "exit_code": 0,
+          "error": null,
+          "finished_at": "2026-12-19T18:42:49.849Z"
+        },
+        {
+          "file": "evidence.mjs",
+          "exit_code": 0,
+          "error": null,
+          "finished_at": "2026-12-19T18:42:50.181Z"
+        },
+        {
+          "file": "targeted.mjs",
+          "exit_code": 0,
+          "error": null,
+          "finished_at": "2026-12-19T18:43:04.437Z"
+        },
+        {
+          "file": "token-registry.mjs",
+          "exit_code": 0,
+          "error": null,
+          "finished_at": "2026-12-19T18:43:04.652Z"
+        }
+      ],
+      "summary": {
+        "support_status": "NO_RECENT_VALID_REPORT",
+        "support_files": [],
+        "support_received": 0,
+        "support_selected": 0,
+        "support_with_pool": 0,
+        "support_fresh_quotes": 0,
+        "contract_quote_eligible": 23,
+        "contract_quote_candidates": 1,
+        "contract_quote_hits": 0,
+        "contract_quote_chain": "base",
+        "contract_quote_status": "OK_NO_FRESH_MATCH",
+        "contract_quote_provider_error": null,
+        "contract_quote_single_retry": false,
+        "raw_new_to_registry": 32,
+        "raw_first_selected": 48,
+        "raw_overlap_previous_cycle": 0,
+        "raw_current_selected": 32,
+        "raw_backlog_selected": 16,
+        "raw_cumulative_selection_keys": 5908,
+        "cache_primary_risk": 0,
+        "cache_secondary_risk": 0,
+        "cache_kraken_mapping": 1,
+        "assets": 240,
+        "raw_leads_checked": 48,
+        "raw_leads_with_pool": 26,
+        "raw_leads_with_timestamped_quote": 3,
+        "pool_mapped": 211,
+        "fresh_quote_and_pool": 82,
+        "security_fields": 22,
+        "raw_leads_with_security_fields": 1,
+        "fallback_quotes": 3,
+        "kraken_quotes": 2,
+        "news": 30,
+        "registry_total": 9043,
+        "registry_added": 78
+      },
+      "source_logs": [
+        {
+          "name": "GeckoTerminal bsc",
+          "url": "https://api.geckoterminal.com/api/v2/networks/bsc/new_pools?include=base_token,quote_token&page=1",
+          "started_at": "2026-12-19T18:42:48.151Z",
+          "finished_at": "2026-12-19T18:42:48.361Z",
+          "status": "OK",
+          "row_count": 20
+        },
+        {
+          "name": "GeckoTerminal base",
+          "url": "https://api.geckoterminal.com/api/v2/networks/base/new_pools?include=base_token,quote_token&page=1",
+          "started_at": "2026-12-19T18:42:48.361Z",
+          "finished_at": "2026-12-19T18:42:48.394Z",
+          "status": "OK",
+          "row_count": 20
+        },
+        {
+          "name": "GeckoTerminal arbitrum",
+          "url": "https://api.geckoterminal.com/api/v2/networks/arbitrum/new_pools?include=base_token,quote_token&page=3",
+          "started_at": "2026-12-19T18:42:48.394Z",
+          "finished_at": "2026-12-19T18:42:48.718Z",
+          "status": "OK",
+          "row_count": 20
+        },
+        {
+          "name": "DEX Screener profiles",
+          "url": "https://api.dexscreener.com/token-profiles/latest/v1",
+          "started_at": "2026-12-19T18:42:48.718Z",
+          "finished_at": "2026-12-19T18:42:48.813Z",
+          "status": "OK",
+          "row_count": 30
+        },
+        {
+          "name": "CoinGecko EUR meme markets",
+          "url": "https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&category=meme-token&per_page=100&page=1&price_change_percentage=1h",
+          "started_at": "2026-12-19T18:42:48.813Z",
+          "finished_at": "2026-12-19T18:42:49.354Z",
+          "status": "OK",
+          "row_count": 100
+        },
+        {
+          "name": "CoinGecko EUR meme markets page 14",
+          "url": "https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&category=meme-token&per_page=100&page=14&price_change_percentage=1h",
+          "started_at": "2026-12-19T18:42:49.354Z",
+          "finished_at": "2026-12-19T18:42:49.785Z",
+          "status": "OK",
+          "row_count": 100
+        },
+        {
+          "url": "https://api.coingecko.com/api/v3/coins/list?include_platform=true",
+          "started_at": "2026-12-19T18:42:49.879Z",
+          "finished_at": "2026-12-19T18:42:50.114Z",
+          "status": "OK",
+          "http_status": 200,
+          "row_count": 20702
+        },
+        {
+          "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+          "started_at": "2026-12-19T18:42:49.900Z",
+          "finished_at": "2026-12-19T18:42:50.148Z",
+          "status": "OK",
+          "http_status": 200,
+          "row_count": 15
+        },
+        {
+          "url": "https://cointelegraph.com/rss",
+          "started_at": "2026-12-19T18:42:49.901Z",
+          "finished_at": "2026-12-19T18:42:50.036Z",
+          "status": "OK",
+          "http_status": 200,
+          "row_count": 15
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/ethereum/0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce,0x6982508145454ce325ddbe47a25d4ec3d2311933,0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c,0x6418c0dd099a9fda397c766304cdd918233e8847,0x1151cb3d861920e07a38e03eead12c32178567f6,0xcf0c122c6b73ff809c693db761e7baebe62b6a2e,0x4602e48a5b2e53f83b9bacf36249ccd443b3a430,0x8ed97a637a790be1feff5e888d43629dc05408f6,0xac57de9c1a09fec648e93eb98875b212db0d460b,0xa35923162c49cf95e6bf26623385eb431ad920d3,0xf017d3690346eb8234b85f74cee5e15821fee1f4,0xaaee1a9723aadb7afa2810263653a34ba2c21c7a,0xb131f4a55907b10d1f0a50d8ab8fa09ec342cd74,0x7a58c0be72be218b41c608b7fe7c5bb630736c71,0xdd3b11ef34cd511a2da159034a05fcb94d806686,0xfee293840d23b0b2de8c55e1cf7a9f01c157767c,0x812ba41e071c7b7fa4ebcfb62df5f45f6fa853ee,0x8de39b057cc6522230ab19c0205080a8663331ef,0x4dc26fc5854e7648a064a4abd590bbe71724c277,0x0d37af9d8ae74f35f3a38bd2a08fcb29890ca6d2,0x761d38e5ddf6ccf6cf7c55759d5210750b5d60f3,0xa21af1050f7b26e0cff45ee51548254c41ed6b5c,0x9813037ee2218799597d83d4a5b6f3b6778218d9,0x7c68e725b0b2ffcba8947fded4198c3d1db041e6,0x7039cd6d7966672f194e8139074c3d5c4e6dcf65,0x7b43495c05581bd2d9326fe9c1c18c62c63dd2fc,0x5888641e3e6cbea6d84ba81edb217bd691d3be38,0x69d85fead9e5ec97d392fa44d9400849bd68d666,0xfefe157c9d0ae025213092ff9a5cb56ab492bab8,0x21cd589a989615a9e901328d3c089bbca16d00b2",
+          "started_at": "2026-12-19T18:42:51.361Z",
+          "finished_at": "2026-12-19T18:42:51.520Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/arbitrum/0x25d887ce7a35172c62febfd67a1856f20faebb00,0x09199d9a5f4448d0848e4395d065e1ad9c4a1f74,0x527e8d368298dea5a53be257e5300f4dbafb7a97,0x9f07f8a82cb1af1466252e505b7b7ddee103bc91,0x37a645648df29205c6261289983fb04ecd70b4b3,0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0x2598c30330d5771ae9f983979209486ae26de875,0x0c10d76bbf8af25eee0d3cb8f3c3b2b1e4548696,0x16dbabc5cdfb6a00e94c82e90a9ba2f941e413a8,0x1b3e0d6191a76a088dc697ecbc8e7e301603b68e,0x5e7cd41aac65357b2b8df944ad57568cd8acaf3c,0x7c1105fa70a73297cba84d5479be1fc151439b9a,0x88121e0fa456e897d8393affe05f918d42310993,0x97226134b0f341b6e59ae4b5b82ff3bca02794f4,0xd428622f405ff4f4506be25af80a818793d4116b,0xfbc3964e4044834e4f21385fd58d5407b9b1e1b1,0xfbe6d83d1c819e4699fe4dee9aed915e2df5da6b",
+          "started_at": "2026-12-19T18:42:51.385Z",
+          "finished_at": "2026-12-19T18:42:51.589Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/avalanche/0xa659d083b677d6bffe1cb704e1473b896727be6d,0x6f911b6b39bcc665a463129c94b5380a4387b7eb,0x846e52d0dd71c2fdc891538b2d37ff84345c7b9f,0xeb2729257280580694a06c499cb8c622e74215c8,0x4586af10ecceed4e383e3f2ec93b6c61e26500b5,0x0f875ae3eb1fc8a3289657676fc2a288585982a5,0x96e1056a8814de39c8c3cd0176042d6cecd807d7,0xcaf5191fc480f43e4df80106c7695eca56e48b18,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:51.384Z",
+          "finished_at": "2026-12-19T18:42:51.597Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/ethereum/0xfa3e941d1f6b7b10ed84a0c211bfa8aee907965e,0x2541a36be4cd39286ed61a3e6afc2307602489d6,0xb794ad95317f75c44090f64955954c3849315ffe,0x4298e4ad48be89bf63a6fdc470a4b4fe9ce633b1,0x01eeffcd9a10266ed00946121df097eed173b43d,0xec21890967a8ceb3e55a3f79dac4e90673ba3c2e,0x77be1ba1cd2d7a63bffc772d361168cc327dd8bc,0xe0a458bf4acf353cb45e211281a334bb1d837885,0x3f382dbd960e3a9bbceae22651e88158d2791550,0xac1d3d7a8878e655cbb063d58e453540641f4117,0x8e42fe26fc1697f57076c9f2a8d1ff69cf7f6fda,0x3301ee63fb29f863f2333bd4466acb46cd8323e6,0x7def4573628021500c3207994935a51801fb56be,0xc77867d630dbe567d219a86fddbe7ef1f0670fdc,0x9e18d5bab2fa94a6a95f509ecb38f8f68322abd3,0xb03eef386a61b5b462051636001485fffdd3d843,0x2c9aceb63181cd08a093d052ec041e191f229692,0x2598c30330d5771ae9f983979209486ae26de875,0xabab3b0db38f2303acbcab672905e41a18e396d8,0x3d806324b6df5af3c1a81acba14a8a62fe6d643f,0x7c9f94a79b6b859dfb1d3312fc2311b39f89c677,0xc0bc84e95864bdfdcd1ccfb8a3aa522e79ca1410,0x6ecf5fe60e27cd03abdba3a19af8dc6845a0da58",
+          "started_at": "2026-12-19T18:42:51.383Z",
+          "finished_at": "2026-12-19T18:42:51.614Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/bsc/0xe054017a2f0ecfa294b08a74af319bce0b985a39,0x7bd6fabd64813c48545c9c0e312a0099d9be2540,0x82ec31d69b3c289e541b50e30681fd1acad24444,0x6d5ad1592ed9d6d1df9b93c793ab759573ed6714,0x11cd72f7a4b699c67f225ca8abb20bc9f8db90c7,0xbe6ad1eb9876cf3d3f9b85feecfb400298e80143,0x86bb94ddd16efc8bc58e6b056e8df71d9e666429,0x2ab8a4dd2191989ac2898006df350b236d2b7777,0x198dba421a7db566a90da5de7901abe3443b4444,0x95c91eef65f50570cfc3f269961a00108cf7bf59,0xf1dc2f7d9b9de5421ee89ef746f482a16e213383,0x54d017c45105333fa0c52ec5c7b89d1d48ac1037,0xe9337dde3dd9e97f1f45a56412767ce5098e7777,0x151fa9ce33a049e4b62e15373a62498f7dd94444,0xe77223430bfb8e497a3c8e126cb5ad5275934444,0x8449740659e5b644b0e4430aa34c46c6a8887777,0xccfbcd3bf85d8657a6bbd10b8c81c99f13207777,0x977c4f40742daca3f1a4c11b44938fc12d714444,0x0a43fc31a73013089df59194872ecae4cae14444,0x49cf3353e2e514cca0f185b916a7d672de9f4444,0xa5b977667117877d06e0e74bd6d85cf7e241ffff,0xd270d4e1ec6e6e0d28c0ecb8be966ec75997ffff,0x800ad6bf6747105e3620d3cb4bced15ab9e47777,0x1a0d665ff8582fe135a8867bfd38b5e48baf7777,0x63dea5acdbe1f27c968907d08610a5f0a0284ba6,0x3e38ce4ab4d70b7f4e0bc05c08dbb3949c7b7777,0xde04da55b74435d7b9f2c5c62d9f1b53929b09aa,0x2db0d5cb907014c67dc201886624716fb5c71123,0x338ede32ef54b28a9a755d07144b4a7061dd4444,0x3cbd513239d9e5538a4caed8ed53ef77009df473",
+          "started_at": "2026-12-19T18:42:51.615Z",
+          "finished_at": "2026-12-19T18:42:51.701Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/bsc/0x25d887ce7a35172c62febfd67a1856f20faebb00,0x22b1458e780f8fa71e2f84502cee8b5a3cc731fa,0x924fa68a0fc644485b8df8abfa0a41c2e7744444,0x6418c0dd099a9fda397c766304cdd918233e8847,0xa697e272a73744b343528c3bc4702f2565b2f422,0xfb5b838b6cfeedc2873ab27866079ac55363d37e,0xba2ae424d960c26247dd6c32edc70b295c744c43,0xba38b3c706f7a515ff7c8db04daa0a134ec46d2b,0x80f1ff15b887cb19295d88c8c16f89d47f6d8888,0x6bdcce4a559076e37755a78ce0c06214e59e4444,0xfebfa339e44c28e2aa9e62ea1027c9cb4e378605,0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413,0x3d4f0513e8a29669b960f9dbca61861548a9a760,0xfe189e97832da1573e4e4ff034f4ffc3a15c7777,0xc748673057861a797275cd8a068abb95a902e8de,0xbeea1d618e533a387d941f58a7d4c9b7bd377777,0x9daf1a070f882d870a8d58d7a27041c752f3b88d,0x2859e4544c4bb03966803b044a93563bd2d0dd4d,0x5c85d6c6825ab4032337f11ee92a72df936b46f6,0xbab528425edb1e0e36d3719bc3307d9c8cce8888,0x6a2608dabe09bc1128eec7275b92dfb939d5db3f,0xa7440029eca41deabd8775ef1d6086b37d4df8d6,0x7fd94b91dc084ff75e63e373578c9312107eb64b,0x20482b0b4d9d8f60d3ab432b92f4c4b901a0d10c,0x6ec90334d89dbdc89e08a133271be3d104128edb,0x20d6015660b3fe52e6690a889b5c51f69902ce0e,0x94162acc63812d53ac2bcf1f4aef65863273e63b,0xda05ca5303d75f14e298fb8aeff51fd2f2105803,0x8b953e1b3d563c40f688350eb859575be0989fd7,0x19c018e13cff682e729cc7b5fb68c8a641bf98a4",
+          "started_at": "2026-12-19T18:42:51.614Z",
+          "finished_at": "2026-12-19T18:42:51.762Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/bsc/0x2598c30330d5771ae9f983979209486ae26de875,0x1606940bb5cd6de59a7e25367f4fb8965f38f122,0x047b714793cfa92c45c539bf81998245eab5ffff,0x0d3a335ae5257b57511dc2f7a05712f6d75e7777,0x1ca1ca5f664f535a8a76e0c8c6732ac5d5b3ffff,0x4298a1836558d7dfd5bc83ca06c4078bb5c17777,0x4cd7aae5dde358370a34036c56a0587d2631ffff,0x500a02a20b0b0a3f3efccfc0559543f5743bd1c4,0x69af734c0bb640883a5b85bce5164e1977b6ffff,0x6e8dbf5e81474b8b0df14a5bc021074e385affff,0x801d916463464624910933d0f68b097a395c6b4c,0x8673df3c45b2444ca864d5499e6b7629a6da04f3,0x98911c3495c03398b160dedb76fdca7b3445ffff,0x9c654e07f0f657d202a57564c325976506007777,0xaa5852a34c76f350db56cdaf0fb4cbf721fb07e9,0xaaab37578dc041734ac5ec0d1ddb5ecd79477777,0xb045df809db0364ab5c3f67a14bac98636c27777,0xb497dd1b52eeec89c2b35270730487cb70607777,0xb51f5b869f616e9b9a3cddc3dd2cd9c627b9ffff,0xba6c529776c6931ffa673ffb2b1cf68d36b1e501,0xbb14fabb3f0e89c561b620e325bc7323639e7777,0xc9ac2c4b533ed902d47d89a39e619cceb61645f7,0xd669ed0007cea15f3b69e6bb6e520b41cf7affff,0xd8ff08428e4478a86118d2bc4aa8dc539ff7b032",
+          "started_at": "2026-12-19T18:42:51.615Z",
+          "finished_at": "2026-12-19T18:42:51.763Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/polygon/0xa3f751662e282e83ec3cbc387d225ca56dd63d3a,0xe5b49820e5a1063f6f4ddf851327b5e8b2301048,0xe0339c80ffde91f3e20494df88d4206d86024cdf,0x11cd72f7a4b699c67f225ca8abb20bc9f8db90c7,0x385eeac5cb85a38a9a07a70c73e0a3271cfb54a7,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:51.616Z",
+          "finished_at": "2026-12-19T18:42:51.776Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/solana/26uqr1EAd5o9czpp3CxWGRPBgzya2733WC7faQX4mqNA,9X2RHtKrBzw3SLYe9E88cBd1kz5RfU1f4JTSn4aRH43d,12SFro5AeU3z4b3exEpLczbwcm49EvwU312j1JvB5ogi,4nswj3o1Lo9iWYvvRJxUD8vbCy9ay7QQoXYcncHNbonk,8TVr3U85V3Uazkxd5DJbmzdUWaxhQdEGNNGJ7eNTpump,BqVHWpwUDgMik5gbTciFfozadpE2oZth5bxCDrgbDt52,9gwTegFJJErDpWJKjPfLr2g2zrE3nL1v5zpwbtsk3c6P,7BC22ppHGeCdhpxNVyJMxV51y1qzkAcEd8YXtzX8pump,zj1jpp7QMveWHLs61vL9KMZf254KvW7j4AAmBF8ry2k,6cvrZWgEUkr82yKAmxp5cQu7wgYYBPULf16EUBp4pump,2wzVMXhLypmP92mXNCq4fuFcd9TCC972AbMfuiH3pump,3TWgDvYBL2YPET2LxnWAwsMeoA8aL4DutNuwat2pKCjC,ERpXkEafaKuKEARBCFsVnLZA1GARWUjBBbQCukXpbonk,HwPtbFpd3VTe3tfyosoVtPf9WPuSk5gAKkN5xp6Npump,9qriMjPPAJTMCtfQnz7Mo9BsV2jAWTr2ff7yc3JWpump,J2bUGZDxRDpsVfjZqKwn6yYCUKFmqzHgt8UajhGtpump,CMx1EUTXhnUKYF5xYMCSkDmJfvRSD7a4iwayW1DVpump,GMvCfcZg8YvkkQmwDaAzCtHDrrEtgE74nQpQ7xNabonk,85ymfLLfeyYA9wV1PorpLBW1pprWfPgnm3cMEx5ppump,bGxHNbsacaVL35pkYWae5PYQDZXSpuQb3QDyW31pump,DpeJ6CkihBJzSNvgMcB9e56NT6Qiu2HL3nAGwYWUJESt,6UmWzmUy1RFa4eRGqpCL9Rat7oY4xXNV5Lt6pa84pump,Hmeju3J16Cbx1D6snGFNDGTV32AS9TYPaXyVYHBqpump,FSkyjfqB26u6c2GSgpACrjbxp9yQAR8rutxprVNppump,7XJiwLDrjzxDYdZipnJXzpr1iDTmK55XixSFAa7JgNEL,Cz7LGKdZPpAxonXx23ZYPW3RtDQvjcf17ZDCZEzFpump,Pj3sX83x2gsxwwfzhUuszdA8EWcJvkJ4g3k3LCfpump,76rTxzztXjJe7AUaBi7jQ5J61MFgpQgB4Cc934sWbonk,4sxxEHW6XqX5YBYs29f1p2RhR7afXFS8wQWcMYQVpump,FeKmTunVrXDKEoDJbuTwZi8vfFFw3MHzpPB79JD8ARYU",
+          "started_at": "2026-12-19T18:42:51.779Z",
+          "finished_at": "2026-12-19T18:42:51.928Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/solana/6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN,J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr,2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk,DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY,BeGY8KqKxboEwRbJd1q9H2K829jS4Rc5dEyNMYXCbV5p,9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump,dog1viwbb2vWDpER5FrJ4YFG6gq6XuyFohUe9TXN65u,9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump,u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY,FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P,7dUKUopcNWW6CcU4eRxCHh1uiMh32zDrmGf6ufqhxann,2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm,ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82,2Wu1g2ft7qZHfTpfzP3wLdfPeV1is4EwQ3CXBfRYAciD,Ho5fkxk9uqUuVN5kt7TUFacduWCpKPAuYkM9HD3KAXA2,8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr,ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY,G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG,MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5,Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump,7kN5FQMD8ja4bzysEgc5FXmryKd6gCgjiWnhksjHCFb3,vQoYWru2pbUdcVkUrRH74ktQDJgVjRcDvsoDbUzM5n9,5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2,A7n89LqW67HJKzJkdWZa2xojuK4N5GBKHz3dfjATCZPz,mtQ5jWgCqrgBiSut29b4HV19RkMBGA6vidwTMqhNmyy,DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+          "started_at": "2026-12-19T18:42:51.777Z",
+          "finished_at": "2026-12-19T18:42:51.944Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/solana/3xvLSHrLcM7246X1vu34cM9gNX741kQrzqj6T2HhLvXp,888R77WmcLJKyGeJjk1WktFAB5u5fkvmokHYsAu6Spyd,FJSKRhn5ZGtv66HtgaqVY9oNsV2KeynngLTq6PX4pump,DDmGnuvroxVrb7CSyjYcezFU8gnAfhKasg4ZZezmpump,BVdbH7PLTSQxBssqvWTxVDoA8qfsztdVtMsZQSS9CScZ,6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump,GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump,E4Q5pLaEiejwEQHcM9GeYSQfMyGy8DJ4bPWgeYthn24v,4rVf66MSzyjpLLVnGEuFMuVikEfa4XLbrQq2Zuexpump,7h7FjNZGZ54KJzUtvx2eS9u61HbPX8XZS8WjyQtrpump,H8aWzESMpR8drxau9QYi95xPBdFZyFix1n5peFQKpump,kMKX8hBaj3BTRBbeYix9c16EieBP5dih8DTSSwCpump,8oQEW25mcVzeWvcjkGup9ob3KafVMNdzAi8XXmmWpump,CN162nCPpq3DxPCyKLbAvEJeB1aCxsnVTEG4ZU8vpump,CZJfrAmMs5Cz4H22PWzfqTJu5FkP7Q2Vvx1oPVL9pump,CZkxnM5PNPak31JSFNzJ76CWcYRu4mgxvBwcHaBJpump,GbUA2PVzxsVmUNfWkjRSzut4kw4y7mit9S6VRLY2CYC,6Bp9LWtyVXcEATi5nuquX5p1hPGUg1cVoUuXGN9Epump,Bs7diZazUH2PgNyWh7qj3kgUFXqumZpkAjTGSzQKx4cV,HeLp6NuQkmYB4pYWo2zYs22mESHXPQYzXbB8n4V98jwC,wUtwjNmjCP9TTTtoc5Xn5h5sZ2cYJm5w2w44b79yr2o,DvyxUPDrDSLLziu5YsTkyirRDTncqkrWTsUdNCuipump,217dt9idH1Q9UXT8rjpknnyFggizXUVD2r5EZNjopump,AD8ra3bPosVujHQDofATvPciT1Q9xY4DLEgXbGzopump,9QT8K685Hrae4k11dhGXirdtpfAaimExtyfwt8cPpump,2fdtCHuvyLcD2q86XZGFmYbDux9ZbbUgMmFhzChqmoon,GpdRNotihwXZJ3z3y6yCRAhecFrALc4J8SX92pxnbonk,g2M4twkhi5uGMdHQS8RbugciyABB2CmngqSUBDupump,2KgAN8nLAU74wjiyKi85m4ZT6Z9MtqrUTGfse8Xapump,FMTG5DSNYSS6Wv6d6bWG8MnK9ncdgVnkUFRj3ksdpump",
+          "started_at": "2026-12-19T18:42:51.780Z",
+          "finished_at": "2026-12-19T18:42:51.948Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/solana/AiXxRGmRc5oDiFXbEeRX9obPpr3Zir7rks1ef2NjddiF,63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9,HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR,7atgF8KQo4wJrD5ATGX7t1V2zVvykPJbFfNeVf1icFv1,2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM,14zP2ToQ79XWvc7FQpm4bRnp9d6Mp1rFfsUW3gpLcRX,7ZCm8WBN9aLa3o47SoYctU6iLdj7wkGG5SV2hE5CgtD5,2UfBjNeDwzZsoUnr3hNKF4vkzAgiGmBNYCAxLq72cPa2,Hg8bKz4mvs8KNj9zew1cEF9tDw1x2GViB4RFZjVEmfrD,NKaTB5vC3srLog8W7jzdjnejig2iH8eDpkDM31Dosak,AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump,CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump,Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump,y1AZt42vceCmStjW4zetK3VoNarC1VxJ5iDjpiupump,9dnDosD15dKqPTJqvFwzB99HXjEuMaVZr2Xju5QuwzkR,6qdzMx4c9rL2X3Ns3SwZ8uEo4zReDPjdXpAEmpo7pump,H7VfCzzPJvnqfs1b8uA9uUuVjXiYfzAUDw5gmyV9pump,H9muD33usLGYv1tHvxCVpFwwVSn27x67tBQYH1ANbonk,G4zwEA9NSd3nMBbEj31MMPq2853Brx2oGsKzex3ebonk,BEgBsVSKJSxreiCE1XmWWq8arnwit7xDqQXSWYgay9xP,FV56CmR7fhEyPkymKfmviKV48uPo51ti9kAxssQqTDLu,DLMmRN9rbZspAAC3a1HgDHMC893Y2Ca9GjoNh9StwnYG,5LafQUrVco6o7KMz42eqVEJ9LW31StPyGjeeu5sKoMtA,AjgSvYmJLhvt3FteiyTqQf8XBj1SVs6T6AmSUfkHpump,TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw,Bs51KdTWAipkjkzAAwbaZrx3WJuVGwgFQpiY5PPELiWH,FvgqHMfL9yn39V79huDPy3YUNDoYJpuLWng2JfmQpump,ngwxpGYdkauMcxLFrNTKp8qBgK7JV53zVvd7F2spump,4btUt5tQrN9MSfiHzZMdHf2ognjQZrWErjSJ9aiApump,FZqdw6oSDCbHtKYxmhnfbi97SnyVy8jaYpdCoMrrjKa2",
+          "started_at": "2026-12-19T18:42:51.779Z",
+          "finished_at": "2026-12-19T18:42:51.954Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/optimism/0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:51.954Z",
+          "finished_at": "2026-12-19T18:42:52.096Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/base/0x36a671e3110d26a1e68b3382aebaccc18488f3b2,0x450b70863a5a4eb4ea282e6e628a2258977d0d01,0x58b8122c789c6e49486637563f7f3cc22666837c,0x6539beec547b208573abf67b30f6fdd7847acccc,0x659bdbfaef683544300152ea5b1772ae587ffa75,0x77d9260c81b7651cd07fc26cf8e3332172a1eba3,0xae57d4a7348c9437ca070cb228acd88e52ed0dc9,0xb200000000000000000000a15e8cb554ba7cb2ae,0xb574a7723c5bdadca49b7ea4e778a4fd13476e93,0xb869b2ffd1e566bd6f04f5043bb91b4140b334cb,0xbf04928ef0037a2f8946ced73586272ced34cccc,0xc7336560e34d87ccde7a88c914caafaf8cde5256,0xd1c5c29e719e114c5d9922d5c3bcbb4ccd804efa,0xfad43b995458fc29c59c4933c68f252bd345fc01",
+          "started_at": "2026-12-19T18:42:51.954Z",
+          "finished_at": "2026-12-19T18:42:52.111Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/base/0x50da645f148798f68ef2d7db7c1cb22a6819bb2c,0xb166e8b140d35d9d8226e40c09f757bac5a4d87d,0x58ecef26335af7b04a998105a6603b0dc475af33,0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4,0x532f27101965dd16442e59d40670faf5ebb142e4,0x2da56acb9ea78330f947bd57c54119debda7af71,0xb3e3c89b8d9c88b1fe96856e382959ee6291ebba,0x4ed4e862860bed51a9570b96d89af5e1b0efefed,0x5ca35ebc4f25b042d2cae75914c7e882e631fa9a,0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825,0x4a9f3ed92892c0168dc194ec3867f8316288b32a,0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0x03ceac3c28e353f5e4626c1242a6c7a41d004354,0xfdcc845c048ad96b5c80b6a55d65c20a98d37777,0x0028e1e60167b48a938b785aa5292917e7eaca8b,0x73ac2806c40ab4741ea7a35b7328aca957755ba3,0x68e284f21d04d4d62398c290ec3ef41c97f80b07,0x3636a7734b669ce352e97780df361ce1f809c58c,0xb20000000000000000000070f6c1a66d7c1e4d01,0xcd2f22236dd9dfe2356d7c543161d4d260fd9bcb,0xfad8cb754230dbfd249db0e8eccb5142dd675a0d,0x8853f0c059c27527d33d02378e5e4f6d5afb574a,0x20ef84969f6d81ff74ae4591c331858b20ad82cd,0xb96cfc6f81f85c58a1eccdd9ec2ad940e2cb8453,0x18a8bd1fe17a1bb9ffb39ecd83e9489cfd17a022,0x368cd1d5af181be4f8b8707559e57c323a119e3a,0x2598c30330d5771ae9f983979209486ae26de875,0xd46e2edc7314ee5cb69f86ab7b0e84e349971efb,0x0d8b89565b6d59f6460a896dc7a6efb1a20d3c30,0x216447653ec7200dcb54324ef08a07e04d30d219",
+          "started_at": "2026-12-19T18:42:51.954Z",
+          "finished_at": "2026-12-19T18:42:52.113Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.dexscreener.com/tokens/v1/solana/GfkfESc5A4EkxCGWsymNY4ZfkCDdvtB7ajCybLfYL1Qq,Ai9HeYDrjpJtrjpHfDwVXfVoCR5ja9Cmt9cHGg2kpump,F5tfztTnE4sYsMhZT5KrFpWvHmYSfJZoRjCuxKPbpump,8ZeTmGGktvSwSSghx8btbTAVGdWogThKM4DQBJgRpump,Ai4CL1SAxVRigxQFwBH8S2JkuL7EqrdiGwTC7JpCpump,HyDKNdnhZNVYQMruBevbNsUWruA9STmAQrS4srXApump,4MMQY9bwkxxTtsK3W227Q5ABT6yFY8Pmn9Ze7wmAXKY8,2sCUCJdVkmyXp4dT8sFaA9LKgSMK4yDPi9zLHiwXpump,69kdRLyP5DTRkpHraaSZAQbWmAwzF9guKjZfzMXzcbAs,93n51i8anR3ziS6kxqXEACjrvJoXpAxt3qbbo3eaRFRz,9tqjeRS1swj36Ee5C1iGiwAxjQJNGAVCzaTLwFY8bonk,7ypCq2CJ4fnbtS3z2B1W1UT2he5E3u7Md6Gy1ri7uGrQ,ACeWC77UeW2DBZMe7YBsuXoxLvk4dHMnPzneApau1Au6,CTPoyCwkjMvoJwU4xvZZqoD8tiYk6yDchySiN5gGpump,HMaJxXp3Ja81jSwigF6zGaMt79hNZuczrw6i7LjTbonk,coqRkaaKeUygDPhuS3mrmrj6DiHjeQJc2rFbT2YfxWn",
+          "started_at": "2026-12-19T18:42:51.954Z",
+          "finished_at": "2026-12-19T18:42:52.159Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0xa21af1050f7b26e0cff45ee51548254c41ed6b5c,0x9813037ee2218799597d83d4a5b6f3b6778218d9,0x7c68e725b0b2ffcba8947fded4198c3d1db041e6,0x7039cd6d7966672f194e8139074c3d5c4e6dcf65,0x7b43495c05581bd2d9326fe9c1c18c62c63dd2fc,0x5888641e3e6cbea6d84ba81edb217bd691d3be38,0x69d85fead9e5ec97d392fa44d9400849bd68d666,0xfefe157c9d0ae025213092ff9a5cb56ab492bab8,0x21cd589a989615a9e901328d3c089bbca16d00b2,0xfa3e941d1f6b7b10ed84a0c211bfa8aee907965e,0x2541a36be4cd39286ed61a3e6afc2307602489d6,0xb794ad95317f75c44090f64955954c3849315ffe,0x4298e4ad48be89bf63a6fdc470a4b4fe9ce633b1,0x01eeffcd9a10266ed00946121df097eed173b43d,0xec21890967a8ceb3e55a3f79dac4e90673ba3c2e,0xe0a458bf4acf353cb45e211281a334bb1d837885,0x3f382dbd960e3a9bbceae22651e88158d2791550,0xac1d3d7a8878e655cbb063d58e453540641f4117,0x8e42fe26fc1697f57076c9f2a8d1ff69cf7f6fda,0x3301ee63fb29f863f2333bd4466acb46cd8323e6",
+          "started_at": "2026-12-19T18:42:52.161Z",
+          "finished_at": "2026-12-19T18:42:52.554Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x7def4573628021500c3207994935a51801fb56be,0xc77867d630dbe567d219a86fddbe7ef1f0670fdc,0x9e18d5bab2fa94a6a95f509ecb38f8f68322abd3,0xb03eef386a61b5b462051636001485fffdd3d843,0x2c9aceb63181cd08a093d052ec041e191f229692,0x2598c30330d5771ae9f983979209486ae26de875,0xabab3b0db38f2303acbcab672905e41a18e396d8,0x3d806324b6df5af3c1a81acba14a8a62fe6d643f,0x7c9f94a79b6b859dfb1d3312fc2311b39f89c677,0x6ecf5fe60e27cd03abdba3a19af8dc6845a0da58",
+          "started_at": "2026-12-19T18:42:52.162Z",
+          "finished_at": "2026-12-19T18:42:52.558Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce,0x6982508145454ce325ddbe47a25d4ec3d2311933,0xe0f63a424a4439cbe457d80e4f4b51ad25b2c56c,0x6418c0dd099a9fda397c766304cdd918233e8847,0x1151cb3d861920e07a38e03eead12c32178567f6,0xcf0c122c6b73ff809c693db761e7baebe62b6a2e,0x4602e48a5b2e53f83b9bacf36249ccd443b3a430,0x8ed97a637a790be1feff5e888d43629dc05408f6,0xac57de9c1a09fec648e93eb98875b212db0d460b,0xa35923162c49cf95e6bf26623385eb431ad920d3,0xf017d3690346eb8234b85f74cee5e15821fee1f4,0xaaee1a9723aadb7afa2810263653a34ba2c21c7a,0xb131f4a55907b10d1f0a50d8ab8fa09ec342cd74,0x7a58c0be72be218b41c608b7fe7c5bb630736c71,0xdd3b11ef34cd511a2da159034a05fcb94d806686,0x812ba41e071c7b7fa4ebcfb62df5f45f6fa853ee,0x8de39b057cc6522230ab19c0205080a8663331ef,0x4dc26fc5854e7648a064a4abd590bbe71724c277,0x0d37af9d8ae74f35f3a38bd2a08fcb29890ca6d2,0x761d38e5ddf6ccf6cf7c55759d5210750b5d60f3",
+          "started_at": "2026-12-19T18:42:52.160Z",
+          "finished_at": "2026-12-19T18:42:52.564Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/43114?contract_addresses=0xa659d083b677d6bffe1cb704e1473b896727be6d,0x6f911b6b39bcc665a463129c94b5380a4387b7eb,0xeb2729257280580694a06c499cb8c622e74215c8,0x4586af10ecceed4e383e3f2ec93b6c61e26500b5,0x96e1056a8814de39c8c3cd0176042d6cecd807d7,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:52.564Z",
+          "finished_at": "2026-12-19T18:42:52.793Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x25d887ce7a35172c62febfd67a1856f20faebb00,0x22b1458e780f8fa71e2f84502cee8b5a3cc731fa,0x924fa68a0fc644485b8df8abfa0a41c2e7744444,0x6418c0dd099a9fda397c766304cdd918233e8847,0xa697e272a73744b343528c3bc4702f2565b2f422,0xfb5b838b6cfeedc2873ab27866079ac55363d37e,0xba2ae424d960c26247dd6c32edc70b295c744c43,0xba38b3c706f7a515ff7c8db04daa0a134ec46d2b,0x80f1ff15b887cb19295d88c8c16f89d47f6d8888,0x6bdcce4a559076e37755a78ce0c06214e59e4444,0xfebfa339e44c28e2aa9e62ea1027c9cb4e378605,0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413,0x3d4f0513e8a29669b960f9dbca61861548a9a760,0xfe189e97832da1573e4e4ff034f4ffc3a15c7777,0xc748673057861a797275cd8a068abb95a902e8de,0xbeea1d618e533a387d941f58a7d4c9b7bd377777,0x9daf1a070f882d870a8d58d7a27041c752f3b88d,0x2859e4544c4bb03966803b044a93563bd2d0dd4d,0x5c85d6c6825ab4032337f11ee92a72df936b46f6,0xbab528425edb1e0e36d3719bc3307d9c8cce8888",
+          "started_at": "2026-12-19T18:42:52.564Z",
+          "finished_at": "2026-12-19T18:42:52.804Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/42161?contract_addresses=0x25d887ce7a35172c62febfd67a1856f20faebb00,0x09199d9a5f4448d0848e4395d065e1ad9c4a1f74,0x527e8d368298dea5a53be257e5300f4dbafb7a97,0x37a645648df29205c6261289983fb04ecd70b4b3,0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:52.564Z",
+          "finished_at": "2026-12-19T18:42:52.821Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xaaab37578dc041734ac5ec0d1ddb5ecd79477777,0xb045df809db0364ab5c3f67a14bac98636c27777,0xb497dd1b52eeec89c2b35270730487cb70607777,0xba6c529776c6931ffa673ffb2b1cf68d36b1e501,0xc9ac2c4b533ed902d47d89a39e619cceb61645f7,0xd8ff08428e4478a86118d2bc4aa8dc539ff7b032",
+          "started_at": "2026-12-19T18:42:52.822Z",
+          "finished_at": "2026-12-19T18:42:53.052Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x6a2608dabe09bc1128eec7275b92dfb939d5db3f,0xa7440029eca41deabd8775ef1d6086b37d4df8d6,0x7fd94b91dc084ff75e63e373578c9312107eb64b,0x20482b0b4d9d8f60d3ab432b92f4c4b901a0d10c,0x6ec90334d89dbdc89e08a133271be3d104128edb,0x20d6015660b3fe52e6690a889b5c51f69902ce0e,0x8b953e1b3d563c40f688350eb859575be0989fd7,0x19c018e13cff682e729cc7b5fb68c8a641bf98a4,0xe054017a2f0ecfa294b08a74af319bce0b985a39,0x7bd6fabd64813c48545c9c0e312a0099d9be2540,0x82ec31d69b3c289e541b50e30681fd1acad24444,0x6d5ad1592ed9d6d1df9b93c793ab759573ed6714,0x11cd72f7a4b699c67f225ca8abb20bc9f8db90c7,0xbe6ad1eb9876cf3d3f9b85feecfb400298e80143,0x86bb94ddd16efc8bc58e6b056e8df71d9e666429,0x2ab8a4dd2191989ac2898006df350b236d2b7777,0x198dba421a7db566a90da5de7901abe3443b4444,0x95c91eef65f50570cfc3f269961a00108cf7bf59,0xf1dc2f7d9b9de5421ee89ef746f482a16e213383,0x54d017c45105333fa0c52ec5c7b89d1d48ac1037",
+          "started_at": "2026-12-19T18:42:52.821Z",
+          "finished_at": "2026-12-19T18:42:53.055Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xe9337dde3dd9e97f1f45a56412767ce5098e7777,0xe77223430bfb8e497a3c8e126cb5ad5275934444,0x8449740659e5b644b0e4430aa34c46c6a8887777,0xccfbcd3bf85d8657a6bbd10b8c81c99f13207777,0x0a43fc31a73013089df59194872ecae4cae14444,0xd270d4e1ec6e6e0d28c0ecb8be966ec75997ffff,0x800ad6bf6747105e3620d3cb4bced15ab9e47777,0x1a0d665ff8582fe135a8867bfd38b5e48baf7777,0x63dea5acdbe1f27c968907d08610a5f0a0284ba6,0xde04da55b74435d7b9f2c5c62d9f1b53929b09aa,0x338ede32ef54b28a9a755d07144b4a7061dd4444,0x3cbd513239d9e5538a4caed8ed53ef77009df473,0x2598c30330d5771ae9f983979209486ae26de875,0x0d3a335ae5257b57511dc2f7a05712f6d75e7777,0x4298a1836558d7dfd5bc83ca06c4078bb5c17777,0x500a02a20b0b0a3f3efccfc0559543f5743bd1c4,0x801d916463464624910933d0f68b097a395c6b4c,0x8673df3c45b2444ca864d5499e6b7629a6da04f3,0x9c654e07f0f657d202a57564c325976506007777,0xaa5852a34c76f350db56cdaf0fb4cbf721fb07e9",
+          "started_at": "2026-12-19T18:42:52.822Z",
+          "finished_at": "2026-12-19T18:42:53.154Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG,MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5,Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump,7kN5FQMD8ja4bzysEgc5FXmryKd6gCgjiWnhksjHCFb3,vQoYWru2pbUdcVkUrRH74ktQDJgVjRcDvsoDbUzM5n9,5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2,A7n89LqW67HJKzJkdWZa2xojuK4N5GBKHz3dfjATCZPz,DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP,63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9,HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR,7atgF8KQo4wJrD5ATGX7t1V2zVvykPJbFfNeVf1icFv1,2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM,14zP2ToQ79XWvc7FQpm4bRnp9d6Mp1rFfsUW3gpLcRX,7ZCm8WBN9aLa3o47SoYctU6iLdj7wkGG5SV2hE5CgtD5,2UfBjNeDwzZsoUnr3hNKF4vkzAgiGmBNYCAxLq72cPa2,Hg8bKz4mvs8KNj9zew1cEF9tDw1x2GViB4RFZjVEmfrD,NKaTB5vC3srLog8W7jzdjnejig2iH8eDpkDM31Dosak,AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump,CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump,Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
+          "started_at": "2026-12-19T18:42:53.155Z",
+          "finished_at": "2026-12-19T18:42:53.375Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/137?contract_addresses=0xa3f751662e282e83ec3cbc387d225ca56dd63d3a,0xe5b49820e5a1063f6f4ddf851327b5e8b2301048,0xe0339c80ffde91f3e20494df88d4206d86024cdf,0x11cd72f7a4b699c67f225ca8abb20bc9f8db90c7,0x385eeac5cb85a38a9a07a70c73e0a3271cfb54a7,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:53.154Z",
+          "finished_at": "2026-12-19T18:42:53.381Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN,J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr,2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk,DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY,BeGY8KqKxboEwRbJd1q9H2K829jS4Rc5dEyNMYXCbV5p,9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump,dog1viwbb2vWDpER5FrJ4YFG6gq6XuyFohUe9TXN65u,9PR7nCP9DpcUotnDPVLUBUZKu5WAYkwrCUx9wDnSpump,u9nmK5sQovm6ACVCQbbq8xUMpFqdPSYxdxVwXUX4sjY,FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P,7dUKUopcNWW6CcU4eRxCHh1uiMh32zDrmGf6ufqhxann,2Dyzu65QA9zdX1UeE7Gx71k7fiwyUK6sZdrvJ7auq5wm,ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82,2Wu1g2ft7qZHfTpfzP3wLdfPeV1is4EwQ3CXBfRYAciD,8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn,7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr,ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY",
+          "started_at": "2026-12-19T18:42:53.155Z",
+          "finished_at": "2026-12-19T18:42:53.406Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=4sxxEHW6XqX5YBYs29f1p2RhR7afXFS8wQWcMYQVpump,FeKmTunVrXDKEoDJbuTwZi8vfFFw3MHzpPB79JD8ARYU,3xvLSHrLcM7246X1vu34cM9gNX741kQrzqj6T2HhLvXp,888R77WmcLJKyGeJjk1WktFAB5u5fkvmokHYsAu6Spyd,DDmGnuvroxVrb7CSyjYcezFU8gnAfhKasg4ZZezmpump,BVdbH7PLTSQxBssqvWTxVDoA8qfsztdVtMsZQSS9CScZ,6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump,GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump,4rVf66MSzyjpLLVnGEuFMuVikEfa4XLbrQq2Zuexpump,H8aWzESMpR8drxau9QYi95xPBdFZyFix1n5peFQKpump,kMKX8hBaj3BTRBbeYix9c16EieBP5dih8DTSSwCpump,8oQEW25mcVzeWvcjkGup9ob3KafVMNdzAi8XXmmWpump,CN162nCPpq3DxPCyKLbAvEJeB1aCxsnVTEG4ZU8vpump,CZkxnM5PNPak31JSFNzJ76CWcYRu4mgxvBwcHaBJpump,HeLp6NuQkmYB4pYWo2zYs22mESHXPQYzXbB8n4V98jwC,wUtwjNmjCP9TTTtoc5Xn5h5sZ2cYJm5w2w44b79yr2o,DvyxUPDrDSLLziu5YsTkyirRDTncqkrWTsUdNCuipump,217dt9idH1Q9UXT8rjpknnyFggizXUVD2r5EZNjopump,AD8ra3bPosVujHQDofATvPciT1Q9xY4DLEgXbGzopump,9QT8K685Hrae4k11dhGXirdtpfAaimExtyfwt8cPpump",
+          "started_at": "2026-12-19T18:42:53.406Z",
+          "finished_at": "2026-12-19T18:42:53.625Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=8TVr3U85V3Uazkxd5DJbmzdUWaxhQdEGNNGJ7eNTpump,BqVHWpwUDgMik5gbTciFfozadpE2oZth5bxCDrgbDt52,9gwTegFJJErDpWJKjPfLr2g2zrE3nL1v5zpwbtsk3c6P,7BC22ppHGeCdhpxNVyJMxV51y1qzkAcEd8YXtzX8pump,zj1jpp7QMveWHLs61vL9KMZf254KvW7j4AAmBF8ry2k,6cvrZWgEUkr82yKAmxp5cQu7wgYYBPULf16EUBp4pump,2wzVMXhLypmP92mXNCq4fuFcd9TCC972AbMfuiH3pump,3TWgDvYBL2YPET2LxnWAwsMeoA8aL4DutNuwat2pKCjC,ERpXkEafaKuKEARBCFsVnLZA1GARWUjBBbQCukXpbonk,HwPtbFpd3VTe3tfyosoVtPf9WPuSk5gAKkN5xp6Npump,9qriMjPPAJTMCtfQnz7Mo9BsV2jAWTr2ff7yc3JWpump,J2bUGZDxRDpsVfjZqKwn6yYCUKFmqzHgt8UajhGtpump,CMx1EUTXhnUKYF5xYMCSkDmJfvRSD7a4iwayW1DVpump,GMvCfcZg8YvkkQmwDaAzCtHDrrEtgE74nQpQ7xNabonk,6UmWzmUy1RFa4eRGqpCL9Rat7oY4xXNV5Lt6pa84pump,Hmeju3J16Cbx1D6snGFNDGTV32AS9TYPaXyVYHBqpump,FSkyjfqB26u6c2GSgpACrjbxp9yQAR8rutxprVNppump,7XJiwLDrjzxDYdZipnJXzpr1iDTmK55XixSFAa7JgNEL,Cz7LGKdZPpAxonXx23ZYPW3RtDQvjcf17ZDCZEzFpump,76rTxzztXjJe7AUaBi7jQ5J61MFgpQgB4Cc934sWbonk",
+          "started_at": "2026-12-19T18:42:53.406Z",
+          "finished_at": "2026-12-19T18:42:53.625Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=y1AZt42vceCmStjW4zetK3VoNarC1VxJ5iDjpiupump,6qdzMx4c9rL2X3Ns3SwZ8uEo4zReDPjdXpAEmpo7pump,H7VfCzzPJvnqfs1b8uA9uUuVjXiYfzAUDw5gmyV9pump,H9muD33usLGYv1tHvxCVpFwwVSn27x67tBQYH1ANbonk,G4zwEA9NSd3nMBbEj31MMPq2853Brx2oGsKzex3ebonk,BEgBsVSKJSxreiCE1XmWWq8arnwit7xDqQXSWYgay9xP,FV56CmR7fhEyPkymKfmviKV48uPo51ti9kAxssQqTDLu,DLMmRN9rbZspAAC3a1HgDHMC893Y2Ca9GjoNh9StwnYG,5LafQUrVco6o7KMz42eqVEJ9LW31StPyGjeeu5sKoMtA,AjgSvYmJLhvt3FteiyTqQf8XBj1SVs6T6AmSUfkHpump,TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw,Bs51KdTWAipkjkzAAwbaZrx3WJuVGwgFQpiY5PPELiWH,FvgqHMfL9yn39V79huDPy3YUNDoYJpuLWng2JfmQpump,ngwxpGYdkauMcxLFrNTKp8qBgK7JV53zVvd7F2spump,4btUt5tQrN9MSfiHzZMdHf2ognjQZrWErjSJ9aiApump,FZqdw6oSDCbHtKYxmhnfbi97SnyVy8jaYpdCoMrrjKa2,26uqr1EAd5o9czpp3CxWGRPBgzya2733WC7faQX4mqNA,9X2RHtKrBzw3SLYe9E88cBd1kz5RfU1f4JTSn4aRH43d,12SFro5AeU3z4b3exEpLczbwcm49EvwU312j1JvB5ogi,4nswj3o1Lo9iWYvvRJxUD8vbCy9ay7QQoXYcncHNbonk",
+          "started_at": "2026-12-19T18:42:53.406Z",
+          "finished_at": "2026-12-19T18:42:53.627Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0xb96cfc6f81f85c58a1eccdd9ec2ad940e2cb8453,0x368cd1d5af181be4f8b8707559e57c323a119e3a,0x2598c30330d5771ae9f983979209486ae26de875,0x36a671e3110d26a1e68b3382aebaccc18488f3b2,0x450b70863a5a4eb4ea282e6e628a2258977d0d01,0x58b8122c789c6e49486637563f7f3cc22666837c,0x659bdbfaef683544300152ea5b1772ae587ffa75,0x77d9260c81b7651cd07fc26cf8e3332172a1eba3,0xae57d4a7348c9437ca070cb228acd88e52ed0dc9,0xb200000000000000000000a15e8cb554ba7cb2ae,0xb574a7723c5bdadca49b7ea4e778a4fd13476e93,0xb869b2ffd1e566bd6f04f5043bb91b4140b334cb,0xbf04928ef0037a2f8946ced73586272ced34cccc,0xc7336560e34d87ccde7a88c914caafaf8cde5256,0xd1c5c29e719e114c5d9922d5c3bcbb4ccd804efa,0xfad43b995458fc29c59c4933c68f252bd345fc01",
+          "started_at": "2026-12-19T18:42:53.628Z",
+          "finished_at": "2026-12-19T18:42:53.842Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0x50da645f148798f68ef2d7db7c1cb22a6819bb2c,0xb166e8b140d35d9d8226e40c09f757bac5a4d87d,0x58ecef26335af7b04a998105a6603b0dc475af33,0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4,0x532f27101965dd16442e59d40670faf5ebb142e4,0x2da56acb9ea78330f947bd57c54119debda7af71,0xb3e3c89b8d9c88b1fe96856e382959ee6291ebba,0x4ed4e862860bed51a9570b96d89af5e1b0efefed,0x5ca35ebc4f25b042d2cae75914c7e882e631fa9a,0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825,0x4a9f3ed92892c0168dc194ec3867f8316288b32a,0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0xfdcc845c048ad96b5c80b6a55d65c20a98d37777,0x0028e1e60167b48a938b785aa5292917e7eaca8b,0x73ac2806c40ab4741ea7a35b7328aca957755ba3,0x68e284f21d04d4d62398c290ec3ef41c97f80b07,0xb20000000000000000000070f6c1a66d7c1e4d01,0xcd2f22236dd9dfe2356d7c543161d4d260fd9bcb,0xfad8cb754230dbfd249db0e8eccb5142dd675a0d,0x8853f0c059c27527d33d02378e5e4f6d5afb574a",
+          "started_at": "2026-12-19T18:42:53.628Z",
+          "finished_at": "2026-12-19T18:42:53.855Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=2fdtCHuvyLcD2q86XZGFmYbDux9ZbbUgMmFhzChqmoon,GpdRNotihwXZJ3z3y6yCRAhecFrALc4J8SX92pxnbonk,g2M4twkhi5uGMdHQS8RbugciyABB2CmngqSUBDupump,2KgAN8nLAU74wjiyKi85m4ZT6Z9MtqrUTGfse8Xapump,FMTG5DSNYSS6Wv6d6bWG8MnK9ncdgVnkUFRj3ksdpump,F5tfztTnE4sYsMhZT5KrFpWvHmYSfJZoRjCuxKPbpump,8ZeTmGGktvSwSSghx8btbTAVGdWogThKM4DQBJgRpump,Ai4CL1SAxVRigxQFwBH8S2JkuL7EqrdiGwTC7JpCpump,HyDKNdnhZNVYQMruBevbNsUWruA9STmAQrS4srXApump,4MMQY9bwkxxTtsK3W227Q5ABT6yFY8Pmn9Ze7wmAXKY8,2sCUCJdVkmyXp4dT8sFaA9LKgSMK4yDPi9zLHiwXpump,69kdRLyP5DTRkpHraaSZAQbWmAwzF9guKjZfzMXzcbAs,93n51i8anR3ziS6kxqXEACjrvJoXpAxt3qbbo3eaRFRz,9tqjeRS1swj36Ee5C1iGiwAxjQJNGAVCzaTLwFY8bonk,7ypCq2CJ4fnbtS3z2B1W1UT2he5E3u7Md6Gy1ri7uGrQ,ACeWC77UeW2DBZMe7YBsuXoxLvk4dHMnPzneApau1Au6,CTPoyCwkjMvoJwU4xvZZqoD8tiYk6yDchySiN5gGpump,HMaJxXp3Ja81jSwigF6zGaMt79hNZuczrw6i7LjTbonk,coqRkaaKeUygDPhuS3mrmrj6DiHjeQJc2rFbT2YfxWn",
+          "started_at": "2026-12-19T18:42:53.627Z",
+          "finished_at": "2026-12-19T18:42:53.861Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/10?contract_addresses=0xbfd5206962267c7b4b4a8b3d76ac2e1b2a5c4d5e,0x2598c30330d5771ae9f983979209486ae26de875",
+          "started_at": "2026-12-19T18:42:53.861Z",
+          "finished_at": "2026-12-19T18:42:54.075Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0x659bdbfaef683544300152ea5b1772ae587ffa75",
+          "started_at": "2026-12-19T18:42:54.076Z",
+          "finished_at": "2026-12-19T18:42:54.292Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0xae57d4a7348c9437ca070cb228acd88e52ed0dc9",
+          "started_at": "2026-12-19T18:42:54.076Z",
+          "finished_at": "2026-12-19T18:42:54.293Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0xc7336560e34d87ccde7a88c914caafaf8cde5256",
+          "started_at": "2026-12-19T18:42:54.294Z",
+          "finished_at": "2026-12-19T18:42:54.513Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0x801d916463464624910933d0f68b097a395c6b4c",
+          "started_at": "2026-12-19T18:42:54.293Z",
+          "finished_at": "2026-12-19T18:42:54.515Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xb045df809db0364ab5c3f67a14bac98636c27777",
+          "started_at": "2026-12-19T18:42:54.515Z",
+          "finished_at": "2026-12-19T18:42:54.731Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xd8ff08428e4478a86118d2bc4aa8dc539ff7b032",
+          "started_at": "2026-12-19T18:42:54.515Z",
+          "finished_at": "2026-12-19T18:42:54.732Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=8oQEW25mcVzeWvcjkGup9ob3KafVMNdzAi8XXmmWpump",
+          "started_at": "2026-12-19T18:42:54.732Z",
+          "finished_at": "2026-12-19T18:42:54.948Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=ngwxpGYdkauMcxLFrNTKp8qBgK7JV53zVvd7F2spump",
+          "started_at": "2026-12-19T18:42:54.732Z",
+          "finished_at": "2026-12-19T18:42:54.948Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xba6c529776c6931ffa673ffb2b1cf68d36b1e501",
+          "started_at": "2026-12-19T18:42:54.948Z",
+          "finished_at": "2026-12-19T18:42:55.162Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xc9ac2c4b533ed902d47d89a39e619cceb61645f7",
+          "started_at": "2026-12-19T18:42:54.948Z",
+          "finished_at": "2026-12-19T18:42:55.165Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/1?contract_addresses=0x6ecf5fe60e27cd03abdba3a19af8dc6845a0da58",
+          "started_at": "2026-12-19T18:42:55.165Z",
+          "finished_at": "2026-12-19T18:42:55.381Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+          "started_at": "2026-12-19T18:42:55.165Z",
+          "finished_at": "2026-12-19T18:42:55.381Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=FSkyjfqB26u6c2GSgpACrjbxp9yQAR8rutxprVNppump",
+          "started_at": "2026-12-19T18:42:55.381Z",
+          "finished_at": "2026-12-19T18:42:55.595Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0xb574a7723c5bdadca49b7ea4e778a4fd13476e93",
+          "started_at": "2026-12-19T18:42:55.382Z",
+          "finished_at": "2026-12-19T18:42:55.605Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0x450b70863a5a4eb4ea282e6e628a2258977d0d01",
+          "started_at": "2026-12-19T18:42:55.605Z",
+          "finished_at": "2026-12-19T18:42:55.822Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw",
+          "started_at": "2026-12-19T18:42:55.606Z",
+          "finished_at": "2026-12-19T18:42:55.822Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x36a671e3110d26a1e68b3382aebaccc18488f3b2&chainID=8453&pair=0x0c5371a572da63287a8d525fa414bda2b6c2bb0bd814b396f8e04850fe3bd104",
+          "started_at": "2026-12-19T18:42:55.825Z",
+          "finished_at": "2026-12-19T18:42:56.236Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x450b70863a5a4eb4ea282e6e628a2258977d0d01&chainID=8453&pair=0xf166419b900ee7c3b5c4a3225ec2557ec781b55fe049baef9711602ea64d2b3f",
+          "started_at": "2026-12-19T18:42:56.236Z",
+          "finished_at": "2026-12-19T18:42:56.443Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x58b8122c789c6e49486637563f7f3cc22666837c&chainID=8453&pair=0x15533dade1c3628785df27f58de9cfb448fad208cbdf39cb2a24ed096a0e6bbc",
+          "started_at": "2026-12-19T18:42:56.443Z",
+          "finished_at": "2026-12-19T18:42:56.599Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x659bdbfaef683544300152ea5b1772ae587ffa75&chainID=8453&pair=0x351daf0c5eb2a4fe08e8ef4db1190397bbd2241f44af6380d79a07d79ae9c4a4",
+          "started_at": "2026-12-19T18:42:56.599Z",
+          "finished_at": "2026-12-19T18:42:56.754Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x77d9260c81b7651cd07fc26cf8e3332172a1eba3&chainID=8453&pair=0x6acfda9947dbe3fc0465ff0b42383f0d1cf409afc583f22a4aedc396b02e83d2",
+          "started_at": "2026-12-19T18:42:56.754Z",
+          "finished_at": "2026-12-19T18:42:56.921Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xae57d4a7348c9437ca070cb228acd88e52ed0dc9&chainID=8453&pair=0x2349d90d036f2ec0a0f6461444d4ce898617b9b4b552d1c7fcc64b133af67002",
+          "started_at": "2026-12-19T18:42:56.921Z",
+          "finished_at": "2026-12-19T18:42:57.075Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xb200000000000000000000a15e8cb554ba7cb2ae&chainID=8453&pair=0xb9c719e866c9d7acc5adbacc46250039eb48285c3ab40137f30a55275ae22a36",
+          "started_at": "2026-12-19T18:42:57.076Z",
+          "finished_at": "2026-12-19T18:42:57.240Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xb574a7723c5bdadca49b7ea4e778a4fd13476e93&chainID=8453&pair=0xcB2FFa7CDAC7D31019bc50d880F99D302ED3F937",
+          "started_at": "2026-12-19T18:42:57.240Z",
+          "finished_at": "2026-12-19T18:42:57.403Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x0028e1e60167b48a938b785aa5292917e7eaca8b&chainID=8453&pair=0x45ABF84CBEecA0F87b450feF6f3A8C1a2Fc0312d",
+          "started_at": "2026-12-19T18:42:57.403Z",
+          "finished_at": "2026-12-19T18:42:57.604Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x73ac2806c40ab4741ea7a35b7328aca957755ba3&chainID=8453&pair=0x0b94ef042317de1c60e1787778f7c46b58e73417cf252e571c8d544de964ab92",
+          "started_at": "2026-12-19T18:42:57.604Z",
+          "finished_at": "2026-12-19T18:42:57.778Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x198dba421a7db566a90da5de7901abe3443b4444&chainID=56&pair=0x8672a5d410C567C1b54703bfedDd7699Ffdb1b3f",
+          "started_at": "2026-12-19T18:42:57.778Z",
+          "finished_at": "2026-12-19T18:42:57.945Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x7b43495c05581bd2d9326fe9c1c18c62c63dd2fc&chainID=1&pair=0xc027c6897dd4Ee14145D01dE9fb2DeA75E8637C7",
+          "started_at": "2026-12-19T18:42:57.946Z",
+          "finished_at": "2026-12-19T18:42:58.140Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0xfefe157c9d0ae025213092ff9a5cb56ab492bab8&chainID=1&pair=0x8580A7b63d48190775c7cEb13EdA5Dd4Cc01a6E2",
+          "started_at": "2026-12-19T18:42:58.141Z",
+          "finished_at": "2026-12-19T18:42:58.322Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/26uqr1EAd5o9czpp3CxWGRPBgzya2733WC7faQX4mqNA/report/summary",
+          "started_at": "2026-12-19T18:42:58.323Z",
+          "finished_at": "2026-12-19T18:42:58.734Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/8TVr3U85V3Uazkxd5DJbmzdUWaxhQdEGNNGJ7eNTpump/report/summary",
+          "started_at": "2026-12-19T18:42:58.735Z",
+          "finished_at": "2026-12-19T18:42:59.205Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/Bs51KdTWAipkjkzAAwbaZrx3WJuVGwgFQpiY5PPELiWH/report/summary",
+          "started_at": "2026-12-19T18:42:59.206Z",
+          "finished_at": "2026-12-19T18:42:59.376Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/FZqdw6oSDCbHtKYxmhnfbi97SnyVy8jaYpdCoMrrjKa2/report/summary",
+          "started_at": "2026-12-19T18:42:59.376Z",
+          "finished_at": "2026-12-19T18:42:59.497Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/H7VfCzzPJvnqfs1b8uA9uUuVjXiYfzAUDw5gmyV9pump/report/summary",
+          "started_at": "2026-12-19T18:42:59.497Z",
+          "finished_at": "2026-12-19T18:42:59.616Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/ngwxpGYdkauMcxLFrNTKp8qBgK7JV53zVvd7F2spump/report/summary",
+          "started_at": "2026-12-19T18:42:59.616Z",
+          "finished_at": "2026-12-19T18:42:59.793Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw/report/summary",
+          "started_at": "2026-12-19T18:42:59.793Z",
+          "finished_at": "2026-12-19T18:42:59.913Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/zj1jpp7QMveWHLs61vL9KMZf254KvW7j4AAmBF8ry2k/report/summary",
+          "started_at": "2026-12-19T18:42:59.913Z",
+          "finished_at": "2026-12-19T18:43:00.048Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.rugcheck.xyz/v1/tokens/12SFro5AeU3z4b3exEpLczbwcm49EvwU312j1JvB5ogi/report/summary",
+          "started_at": "2026-12-19T18:43:00.048Z",
+          "finished_at": "2026-12-19T18:43:00.205Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x2ab8a4dd2191989ac2898006df350b236d2b7777&chainID=56&pair=0xfFCa411CFbcD3194503eFfA80Fd394b55387915c",
+          "started_at": "2026-12-19T18:43:00.205Z",
+          "finished_at": "2026-12-19T18:43:00.374Z",
+          "http_status": 404,
+          "status": "HTTP_404",
+          "provider_error": "pair not found"
+        },
+        {
+          "url": "https://api.honeypot.is/v2/IsHoneypot?address=0x5888641e3e6cbea6d84ba81edb217bd691d3be38&chainID=1&pair=0x2B76272f365D4D44B159e06496EbC77e01eD0d7E",
+          "started_at": "2026-12-19T18:43:00.374Z",
+          "finished_at": "2026-12-19T18:43:00.549Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
+          "started_at": "2026-12-19T18:43:00.550Z",
+          "finished_at": "2026-12-19T18:43:00.667Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.geckoterminal.com/api/v2/networks/bsc/pools/0x1A9B68ca1dCaCB106c4b853e2d9c915f0cFe2e56/trades",
+          "started_at": "2026-12-19T18:43:00.667Z",
+          "finished_at": "2026-12-19T18:43:01.216Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.geckoterminal.com/api/v2/networks/bsc/pools/0xF684Ce5ADCd0bC2312BCDD424967D918c469ca4E/trades",
+          "started_at": "2026-12-19T18:43:01.217Z",
+          "finished_at": "2026-12-19T18:43:02.703Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.geckoterminal.com/api/v2/networks/base/pools/0x2349d90d036f2ec0a0f6461444d4ce898617b9b4b552d1c7fcc64b133af67002/trades",
+          "started_at": "2026-12-19T18:43:02.703Z",
+          "finished_at": "2026-12-19T18:43:02.773Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.geckoterminal.com/api/v2/networks/base/pools/0xa978938b2ecdc55209107fd455a6f544132cc0c4a77596003b3633ac9b4f37cb/trades",
+          "started_at": "2026-12-19T18:43:02.774Z",
+          "finished_at": "2026-12-19T18:43:02.797Z",
+          "http_status": 429,
+          "status": "HTTP_429",
+          "provider_error": "You've exceeded the Rate Limit. Please visit https://www.coingecko.com/en/api/pricing to subscribe to our API plans for higher rate limits and use the onchain endpoints: https://docs.coingecko.com/reference/endpoint-overview"
+        },
+        {
+          "url": "https://api.coingecko.com/api/v3/simple/token_price/base?contract_addresses=0x36a671e3110d26a1e68b3382aebaccc18488f3b2&vs_currencies=eur&include_last_updated_at=true",
+          "started_at": "2026-12-19T18:43:02.798Z",
+          "finished_at": "2026-12-19T18:43:02.945Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.coingecko.com/api/v3/exchanges/kraken/tickers?coin_ids=afroman%2Cduh-2%2Cbobacat%2C3-token%2Ctimmy%2Cpistacio%2C4chan%2Call-your-base-2%2Cai-companions%2Cshit-piss-skin-can%2Cakita-inu%2Cwiki-cat%2Cabu-shalab%2Cany-inu%2Cbelieve-in-something-3%2C4stocks%2Call-will-retire%2C4-2%2Ccatwifhat-2%2Capeonfone%2Cald%2Camerica-party-5%2Camaterasu-omikami%2Caicoin-4",
+          "started_at": "2026-12-19T18:43:02.945Z",
+          "finished_at": "2026-12-19T18:43:03.045Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/AssetPairs",
+          "started_at": "2026-12-19T18:43:03.045Z",
+          "finished_at": "2026-12-19T18:43:03.154Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=USELESSEUR",
+          "started_at": "2026-12-19T18:43:03.154Z",
+          "finished_at": "2026-12-19T18:43:03.315Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=DOGEUR",
+          "started_at": "2026-12-19T18:43:03.155Z",
+          "finished_at": "2026-12-19T18:43:03.363Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=DEGENEUR",
+          "started_at": "2026-12-19T18:43:03.365Z",
+          "finished_at": "2026-12-19T18:43:03.540Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=SPXEUR",
+          "started_at": "2026-12-19T18:43:03.366Z",
+          "finished_at": "2026-12-19T18:43:03.743Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=GOATEUR",
+          "started_at": "2026-12-19T18:43:03.746Z",
+          "finished_at": "2026-12-19T18:43:03.894Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=TRUMPEUR",
+          "started_at": "2026-12-19T18:43:03.746Z",
+          "finished_at": "2026-12-19T18:43:03.901Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=FARTCOINEUR",
+          "started_at": "2026-12-19T18:43:03.903Z",
+          "finished_at": "2026-12-19T18:43:04.054Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=MELANIAEUR",
+          "started_at": "2026-12-19T18:43:03.904Z",
+          "finished_at": "2026-12-19T18:43:04.059Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=FLOKIEUR",
+          "started_at": "2026-12-19T18:43:04.060Z",
+          "finished_at": "2026-12-19T18:43:04.218Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=MOODENGEUR",
+          "started_at": "2026-12-19T18:43:04.061Z",
+          "finished_at": "2026-12-19T18:43:04.234Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=WIFEUR",
+          "started_at": "2026-12-19T18:43:04.236Z",
+          "finished_at": "2026-12-19T18:43:04.394Z",
+          "http_status": 200,
+          "status": "OK"
+        },
+        {
+          "url": "https://api.kraken.com/0/public/Trades?pair=TURBOEUR",
+          "started_at": "2026-12-19T18:43:04.237Z",
+          "finished_at": "2026-12-19T18:43:04.396Z",
           "http_status": 200,
           "status": "OK"
         }
